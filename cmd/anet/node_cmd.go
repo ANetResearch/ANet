@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -86,7 +85,13 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	defer stop()
 	code, err := node.Run(ctx, node.Options{
 		Layout: nl, Requested: []string{name}, All: flags["all"] == "true", Supervisor: sup,
-		Ready: func(n *node.Node) { nodeBanner(n, name, sup == "") },
+		// The banner (AID, control address) is for a terminal: under a service manager it would
+		// go to the journal (security review F-9).
+		Ready: func(n *node.Node) {
+			if sup == "" {
+				nodeBanner(n, name, true)
+			}
+		},
 	})
 	if errors.Is(err, node.ErrRunning) {
 		fmt.Fprintf(os.Stderr, "A node is already running for %s; start an identity in it with `anet up%s`.\n", nl.Root, stopHint(name))
@@ -254,8 +259,8 @@ func spawnNode(nl node.Layout, name, exe string, wait time.Duration, dir string)
 	go func() { died <- c.Wait() }()
 	cl, err := node.WaitAnswering(nl, wait, died)
 	if err != nil {
-		if reason := lastLogLines(filepath.Join(nl.Root, "daemon.log"), 4); reason != "" {
-			return nil, fmt.Errorf("the node did not start: %v\n%s\n(full log: anet logs)", err, reason)
+		if reason := lastLogLines(nl.LogPath(), 4); reason != "" {
+			return nil, fmt.Errorf("the node did not start: %v\n%s\n(full log: %s)", err, reason, nl.LogPath())
 		}
 		return nil, fmt.Errorf("the node did not start: %w", err)
 	}

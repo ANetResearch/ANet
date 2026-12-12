@@ -28,7 +28,7 @@ var _ nodesvc.IdentityHost = (*identityHost)(nil)
 func (ih *identityHost) Name() string          { return ih.h.name }
 func (ih *identityHost) Hubs() nodesvc.HubPool { return ih.n.hubs }
 func (ih *identityHost) AttachPeer(p nodesvc.PeerIdentity) {
-	ih.n.adm.attach(ih.h.name, p)
+	ih.n.adm.attach(ih.h.name, p, ih.h.ownerCtx(ih.n))
 	ih.n.peerAdmission()
 }
 func (ih *identityHost) DetachPeer() {
@@ -57,6 +57,17 @@ func (n *Node) setPeerState(s string) { n.peerState.Store(s) }
 func (n *Node) peerStateNow() string {
 	s, _ := n.peerState.Load().(string)
 	return s
+}
+
+// ownerCtx is a context carrying the identity's safego owner (security review F-6).
+func (h *hosted) ownerCtx(n *Node) context.Context {
+	h.mu.Lock()
+	octx := h.octx
+	h.mu.Unlock()
+	if octx == nil {
+		octx = safego.WithOwner(context.Background(), &identityOwner{n: n, h: h})
+	}
+	return octx
 }
 
 // peerAdmission tells a running peer stack that the admitted sets changed.

@@ -293,6 +293,14 @@ func TestPanickingIdentityStopsAlone(t *testing.T) {
 	if id, err := c.Start("alpha"); err != nil || id.State != StateRunning {
 		t.Fatalf("restart after the panic: %+v %v", id, err)
 	}
+	// A clean stop of the restarted identity is a stop, not a failure: the earlier panic is still
+	// shown, but it belongs to the earlier run.
+	if _, _, err := c.Stop("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if id := tn.waitState(t, "alpha", StateStopped); len(id.Panics) != 1 {
+		t.Fatalf("after a clean stop: %+v", id)
+	}
 }
 
 // A panic in a goroutine of the node layer (no identity owns it) ends the process with ExitPanic:

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // peerDeliverLimit is the receive pipeline's limit for one peer delivery (2.2.1 step 4).
@@ -29,15 +30,34 @@ type admitted struct {
 	aid  string
 	p    nodesvc.PeerIdentity
 	set  map[nodesvc.EndpointID]bool
+	// octx carries the identity's safego owner: every call into the identity's code runs under it
+	// (security review F-6), so a panic there, which an admitted remote contact of that identity
+	// may be able to cause, stops that identity alone and not the node.
+	octx context.Context
+}
+
+// admittedOf asks p for its admitted endpoints under the identity's owner; after a panic the set is
+// empty (the identity is being stopped).
+func admittedOf(octx context.Context, p nodesvc.PeerIdentity) map[nodesvc.EndpointID]bool {
+	var set map[nodesvc.EndpointID]bool
+	if !safego.Run(octx, "identity.peer-admitted", func() { set = toSet(p.PeerAdmitted()) }) {
+		return map[nodesvc.EndpointID]bool{}
+	}
+	return set
 }
 
 func newAdmission() *admission {
 	return &admission{byName: map[string]*admitted{}, byAID: map[string]*admitted{}, union: map[nodesvc.EndpointID]int{}}
 }
 
-// attach registers the running identity name; a second attach replaces the first.
-func (a *admission) attach(name string, p nodesvc.PeerIdentity) {
-	e := &admitted{name: name, aid: p.AID(), p: p, set: toSet(p.PeerAdmitted())}
+// attach registers the running identity name, whose code runs under the owner octx carries; a
+// second attach replaces the first.
+func (a *admission) attach(name string, p nodesvc.PeerIdentity, octx context.Context) {
+	var aid string
+	if !safego.Run(octx, "identity.peer-aid", func() { aid = p.AID() }) {
+		return
+	}
+	e := &admitted{name: name, aid: aid, p: p, set: admittedOf(octx, p), octx: octx}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.removeLocked(name)
@@ -79,7 +99,7 @@ func (a *admission) changed(name string) {
 	if e == nil {
 		return
 	}
-	set := toSet(e.p.PeerAdmitted()) // outside the lock: it calls into the identity
+	set := admittedOf(e.octx, e.p) // outside the lock: it calls into the identity
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.byName[name] != e {
@@ -121,9 +141,16 @@ func (a *admission) inbound(ctx context.Context, from nodesvc.EndpointID, to str
 	if !ok {
 		return nil, nodesvc.ErrTemporary
 	}
-	ctx, cancel := context.WithTimeout(ctx, peerDeliverLimit)
+	// The caller's deadline and cancellation, the identity's owner: what the receive pipeline
+	// starts belongs to the identity.
+	rctx, cancel := context.WithTimeout(safego.WithOwner(ctx, safego.OwnerOf(e.octx)), peerDeliverLimit)
 	defer cancel()
-	return e.p.PeerReceive(ctx, from, env)
+	var dack []byte
+	var err error
+	if !safego.Run(rctx, "identity.peer-receive", func() { dack, err = e.p.PeerReceive(rctx, from, env) }) {
+		return nil, nodesvc.ErrTemporary
+	}
+	return dack, err
 }
 
 // running counts the attached identities.

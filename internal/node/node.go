@@ -73,10 +73,19 @@ type Options struct {
 	exit func(code int)
 	// identityCloseTimeout bounds the close of a stopping identity; tests shorten it.
 	identityCloseTimeout time.Duration
+	// identityReadyWait bounds the wait for a started identity's control API; tests shorten it.
+	identityReadyWait time.Duration
 }
 
 // testHookRunning is set by builds with the anet_testhooks tag (testhooks.go) only.
 var testHookRunning func(n *Node)
+
+// beforeMigrate, set by tests, runs after the control API is bound and written to node.json and
+// before the migration.
+var beforeMigrate func(n *Node)
+
+// identityStartHook, set by tests, runs first in every identity start, under its recovery.
+var identityStartHook func(name string)
 
 // Node is one running node process.
 type Node struct {
@@ -119,9 +128,14 @@ type hosted struct {
 	d       *daemon.Daemon
 	aid     string
 	ctx     context.Context // the identity's run context (its owner is identityOwner)
+	octx    context.Context // carries identityOwner from the start on (calls into the identity's code)
 	cancel  context.CancelFunc
 	ended   chan struct{} // closed when the run goroutine has finished (store closed)
 	panics  []safego.Record
+	// panicked counts this identity's panics since its last start: a run with none ends stopped,
+	// although panics recorded before a restart are still shown.
+	panicked int
+	logFile *os.File // the identity's daemon.log while it runs (its daemon's logger writes there)
 	since   time.Time
 	stopped bool   // stopped on request (not by a failure)
 	refused string // the StartError code of the last refused start ("config", "busy", ...)
@@ -209,9 +223,10 @@ func (n *Node) release() {
 	if n.cancel != nil {
 		n.cancel()
 	}
+	// Closed but kept: a goroutine of an identity whose close timed out may still log or panic,
+	// and reads n.logFile without a lock (review F-10); a write to the closed file fails quietly.
 	if n.logFile != nil {
 		_ = n.logFile.Close()
-		n.logFile = nil
 	}
 	n.lock.Release()
 }
@@ -225,9 +240,11 @@ func (n *Node) logf(format string, args ...any) {
 
 func (n *Node) run(ctx context.Context) (int, error) {
 	n.logf("node: anet %s starting (pid %d, %s)", version.V, os.Getpid(), n.kind())
-	// 3.5.6 steps 1 and 2, at every start: a 0.3.x daemon still holding an identity of this
-	// home is asked to stop, and every identity's config.json loses the removed p2p keys.
-	n.migrated = migrateIdentities(n.l, n.logf)
+	// The control API is bound and written to node.json before anything else (security review
+	// F-5): from the moment node.lock is held, node.json names this node's listener and not the
+	// address of an earlier run. It is served after the migration, so that no identity is
+	// started or stopped through it while a 0.3.x daemon is being stopped; a request that arrives
+	// meanwhile waits in the listener's queue.
 	if err := n.listen(); err != nil {
 		return 1, err
 	}
@@ -240,6 +257,12 @@ func (n *Node) run(ctx context.Context) (int, error) {
 		_ = n.ln.Close()
 		return 1, fmt.Errorf("anet: node.json: %w", err)
 	}
+	if beforeMigrate != nil {
+		beforeMigrate(n)
+	}
+	// 3.5.6 steps 1 and 2, at every start: a 0.3.x daemon still holding an identity of this
+	// home is asked to stop, and every identity's config.json loses the removed p2p keys.
+	n.migrated = migrateIdentities(n.l, n.logf)
 	n.serve()
 	if err := n.hubs.Start(n.ctx, nodesvc.HubPoolConfig{
 		Dir: n.l.Dir(), Prefer: n.cfg.Hubs.Prefer, Exclude: n.cfg.Hubs.Exclude, Push: n.cfg.Push.Enabled,
@@ -458,7 +481,7 @@ func (n *Node) StartIdentity(name string) (IdentityStatus, error) {
 		return n.identityStatus(h), &StartError{Name: name, Code: "busy", Sentences: []string{
 			"The identity failed earlier and did not finish closing; restart the node (anet stop --all, then anet up)."}}
 	}
-	h.state, h.reason, h.since, h.stopped, h.refused, h.ran = StateStarting, "", time.Now(), false, "", false
+	h.state, h.reason, h.since, h.stopped, h.refused, h.ran, h.panicked = StateStarting, "", time.Now(), false, "", false, 0
 	h.mu.Unlock()
 
 	err := n.startLocked(h)
@@ -489,8 +512,38 @@ func (n *Node) checkName(name string) error {
 	return nil
 }
 
-// startLocked runs the daemon of h. Called under n.ops.
+// startLocked runs the daemon of h. Called under n.ops. Everything the start does with the
+// identity's files runs as the identity (security review F-7): a panic there, from a damaged file
+// or a bug, fails this start and stops no other identity.
 func (n *Node) startLocked(h *hosted) error {
+	owner := &identityOwner{n: n, h: h}
+	idctx := safego.WithOwner(context.Background(), owner)
+	h.mu.Lock()
+	h.octx = idctx
+	h.mu.Unlock()
+	var err error
+	if safego.Run(idctx, "identity.start", func() { err = n.startIdentity(h, owner, idctx) }) {
+		return err
+	}
+	// The panic may have come after the daemon was made: its run is being stopped (identityOwner);
+	// wait for its close so that a later start finds the data lock free.
+	h.mu.Lock()
+	ended := h.ended
+	h.mu.Unlock()
+	if ended != nil {
+		select {
+		case <-ended:
+		case <-time.After(n.closeAfter + 5*time.Second):
+		}
+	}
+	return &StartError{Name: h.name, Code: "failed", Sentences: []string{"The identity panicked while it started; see node.log."}}
+}
+
+// startIdentity is startLocked's work, under the identity's recovery.
+func (n *Node) startIdentity(h *hosted, owner *identityOwner, idctx context.Context) error {
+	if identityStartHook != nil {
+		identityStartHook(h.name)
+	}
 	dl := h.layout
 	// The node starts identities; it never creates one (anet id new, anet up and anet daemon do,
 	// before they ask the node): the control API cannot make key material.
@@ -511,17 +564,16 @@ func (n *Node) startLocked(h *hosted) error {
 	if _, _, err := daemon.EnsureLayoutInit(dl); err != nil {
 		return refusalError(h.name, "failed", fmt.Errorf("init: %w", err))
 	}
-	owner := &identityOwner{n: n, h: h}
-	idctx := safego.WithOwner(context.Background(), owner)
-	var d *daemon.Daemon
-	var err error
-	// A panic while the daemon starts is the identity's, not the node's.
-	if !safego.Run(idctx, "identity.start", func() {
-		d, err = daemon.NewWithOptions(dl, daemon.Options{Owner: owner, Host: &identityHost{n: n, h: h}})
-	}) {
-		return &StartError{Name: h.name, Code: "failed", Sentences: []string{"The identity panicked while it started; see node.log."}}
-	}
+	// The identity's own log, in its own data directory (3.5.1, 6.3; security review F-2): the
+	// daemon and its modules write there, not to the process's standard logger.
+	lf, err := os.OpenFile(dl.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		return refusalError(h.name, "failed", fmt.Errorf("open daemon.log: %w", err))
+	}
+	lg := log.New(lf, "", log.LstdFlags)
+	d, err := daemon.NewWithOptions(dl, daemon.Options{Owner: owner, Host: &identityHost{n: n, h: h}, Logger: lg})
+	if err != nil {
+		_ = lf.Close()
 		if errors.Is(err, daemon.ErrDataLockHeld) {
 			return &StartError{Name: h.name, Code: "busy", Sentences: []string{"Another process holds this identity's data directory; stop it first."}}
 		}
@@ -530,13 +582,13 @@ func (n *Node) startLocked(h *hosted) error {
 	runCtx, cancel := context.WithCancel(idctx)
 	ended := make(chan struct{})
 	h.mu.Lock()
-	h.d, h.aid, h.ctx, h.cancel, h.ended = d, d.AID(), runCtx, cancel, ended
+	h.d, h.aid, h.ctx, h.cancel, h.ended, h.logFile = d, d.AID(), runCtx, cancel, ended, lf
 	h.mu.Unlock()
-	n.identityLog(h, "anet: %s runs in the anet node of %s (pid %d); the process log is %s",
-		h.name, n.l.Root, os.Getpid(), processLogPath(n.l))
+	lg.Printf("anet: %s runs in the anet node of %s (pid %d); the node's own log is %s",
+		h.name, n.l.Root, os.Getpid(), n.l.LogPath())
 	safego.Go(idctx, "node.identity", func() { n.runIdentity(h, d, runCtx, ended) })
 	// Ready when the identity's control API accepts connections, or failed when the run ended.
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(n.readyWait())
 	for time.Now().Before(deadline) {
 		select {
 		case <-ended:
@@ -560,7 +612,27 @@ func (n *Node) startLocked(h *hosted) error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return &StartError{Name: h.name, Code: "failed", Sentences: []string{"The identity's control API did not answer within 30 seconds; see anet logs."}}
+	// A start that timed out stops the daemon it made (security review F-8): no identity runs
+	// under the state "failed", and its data lock is free for the next start.
+	h.mu.Lock()
+	h.reason = fmt.Sprintf("its control API did not answer within %s", n.readyWait())
+	h.mu.Unlock()
+	d.RequestStop()
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(n.closeAfter + 5*time.Second):
+	}
+	return &StartError{Name: h.name, Code: "failed", Sentences: []string{
+		fmt.Sprintf("The identity's control API did not answer within %s, and the start was stopped; see anet logs.", n.readyWait())}}
+}
+
+// readyWait bounds the wait for a started identity's control API.
+func (n *Node) readyWait() time.Duration {
+	if n.opts.identityReadyWait > 0 {
+		return n.opts.identityReadyWait
+	}
+	return 30 * time.Second
 }
 
 // runIdentity is the identity's run goroutine: its control API until it stops, then its close.
@@ -580,7 +652,7 @@ func (n *Node) runIdentity(h *hosted, d *daemon.Daemon, ctx context.Context, end
 	}
 	h.mu.Lock()
 	switch {
-	case !ok || len(h.panics) > 0:
+	case !ok || h.panicked > 0:
 		h.state = StateFailed
 		if h.reason == "" {
 			h.reason = "a goroutine of this identity panicked"
@@ -595,6 +667,10 @@ func (n *Node) runIdentity(h *hosted, d *daemon.Daemon, ctx context.Context, end
 		h.reason += "; its close did not finish within " + n.closeAfter.String()
 	} else {
 		h.d = nil // the data lock is released: the identity may start again
+		if h.logFile != nil {
+			_ = h.logFile.Close() // nothing of the daemon runs any more
+			h.logFile = nil
+		}
 	}
 	if closeErr != nil {
 		n.logf("node: %s close: %v", h.name, oneLine(closeErr))
@@ -669,15 +745,9 @@ func (n *Node) stopIdentity(name string, _ bool) error {
 	}
 }
 
-// identityLog writes a line to the identity's own daemon.log (named identities: the process log
-// is the node root's daemon.log, see processLogPath).
+// identityLog writes a line about the identity, from the node, to the identity's own daemon.log.
 func (n *Node) identityLog(h *hosted, format string, args ...any) {
-	p := daemon.Layout{Root: h.layout.Root}.LogPath()
-	if p == processLogPath(n.l) {
-		log.Printf(format, args...)
-		return
-	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(h.layout.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return
 	}
@@ -685,16 +755,14 @@ func (n *Node) identityLog(h *hosted, format string, args ...any) {
 	log.New(f, "", log.LstdFlags).Printf(format, args...)
 }
 
-// processLogPath is the log the process's standard logger writes to: the daemon.log of the node
-// root (the default identity's, or the standalone data directory's), where it was before 0.4.0.
-func processLogPath(l Layout) string { return daemon.Layout{Root: l.Root}.LogPath() }
-
-// ProcessLog opens the process log for the standard logger.
+// ProcessLog opens the log of the process's standard logger and of its standard output and error
+// (a detached start): the node's own log, node/node.log. The identities write to their own
+// daemon.log (security review F-2); what reaches the standard logger is the node's.
 func ProcessLog(l Layout) (io.WriteCloser, error) {
-	if err := os.MkdirAll(l.Root, 0o700); err != nil {
+	if err := ensureDir(l); err != nil {
 		return nil, err
 	}
-	return os.OpenFile(processLogPath(l), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	return os.OpenFile(l.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 }
 
 // refusalError turns a start refusal of the daemon into a StartError with its sentences.
@@ -751,6 +819,7 @@ func (o *identityOwner) Panicked(r safego.Record) {
 	h := o.h
 	h.mu.Lock()
 	h.panics = append(h.panics, r)
+	h.panicked++
 	if len(h.panics) > 8 {
 		h.panics = h.panics[len(h.panics)-8:]
 	}

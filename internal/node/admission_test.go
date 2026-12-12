@@ -7,14 +7,32 @@ import (
 	"testing"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 type fakePeerIdentity struct {
-	aid string
-	mu  sync.Mutex
-	set []nodesvc.EndpointID
-	got []string
+	aid   string
+	mu    sync.Mutex
+	set   []nodesvc.EndpointID
+	got   []string
+	panic bool // PeerReceive panics
 }
+
+// recOwner records the panics of an identity's code.
+type recOwner struct {
+	name string
+	mu   sync.Mutex
+	recs []safego.Record
+}
+
+func (o *recOwner) OwnerName() string { return o.name }
+func (o *recOwner) Panicked(r safego.Record) {
+	o.mu.Lock()
+	o.recs = append(o.recs, r)
+	o.mu.Unlock()
+}
+
+func ownerCtx(o safego.Owner) context.Context { return safego.WithOwner(context.Background(), o) }
 
 func (f *fakePeerIdentity) AID() string { return f.aid }
 func (f *fakePeerIdentity) PeerAdmitted() []nodesvc.EndpointID {
@@ -25,6 +43,9 @@ func (f *fakePeerIdentity) PeerAdmitted() []nodesvc.EndpointID {
 func (f *fakePeerIdentity) PeerReceive(ctx context.Context, from nodesvc.EndpointID, env []byte) ([]byte, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		return nil, errors.New("no deadline")
+	}
+	if f.panic {
+		panic("receive pipeline of " + f.aid)
 	}
 	f.mu.Lock()
 	f.got = append(f.got, string(env))
@@ -40,8 +61,8 @@ func TestAdmission(t *testing.T) {
 	a := newAdmission()
 	alpha := &fakePeerIdentity{aid: "aid-alpha", set: []nodesvc.EndpointID{ep(1), ep(2)}}
 	beta := &fakePeerIdentity{aid: "aid-beta", set: []nodesvc.EndpointID{ep(2), ep(3)}}
-	a.attach("alpha", alpha)
-	a.attach("beta", beta)
+	a.attach("alpha", alpha, ownerCtx(&recOwner{name: "alpha"}))
+	a.attach("beta", beta, ownerCtx(&recOwner{name: "beta"}))
 	for _, c := range []struct {
 		from nodesvc.EndpointID
 		conn bool
@@ -85,4 +106,37 @@ func TestAdmission(t *testing.T) {
 	if a.conn(ep(5)) || len(a.union) != 0 {
 		t.Errorf("union left %v", a.union)
 	}
+}
+
+// A panic in one identity's receive pipeline, which an admitted remote contact may cause, is that
+// identity's: its owner gets it, the delivery is a temporary refusal, and the node (the caller,
+// here this test's goroutine) goes on (security review F-6).
+func TestInboundPanicIsTheIdentitys(t *testing.T) {
+	a := newAdmission()
+	gamma := &fakePeerIdentity{aid: "aid-gamma", set: []nodesvc.EndpointID{ep(9)}, panic: true}
+	o := &recOwner{name: "gamma"}
+	a.attach("gamma", gamma, ownerCtx(o))
+	// The caller is the peer stack: its context has the node's owner, which must not be told.
+	node := &recOwner{name: "node"}
+	if _, err := a.inbound(ownerCtx(node), ep(9), "aid-gamma", []byte("x")); !errors.Is(err, nodesvc.ErrTemporary) {
+		t.Fatalf("inbound after a panic: %v", err)
+	}
+	if len(o.recs) != 1 || o.recs[0].Goroutine != "identity.peer-receive" || len(node.recs) != 0 {
+		t.Fatalf("identity owner %v, node owner %v", o.recs, node.recs)
+	}
+	// PeerAdmitted that panics: the identity's too, and an empty set.
+	bad := &panickyAdmitted{aid: "aid-delta"}
+	od := &recOwner{name: "delta"}
+	a.attach("delta", bad, ownerCtx(od))
+	if len(od.recs) != 1 || a.pair(ep(1), "aid-delta") {
+		t.Fatalf("PeerAdmitted panic: %v", od.recs)
+	}
+}
+
+type panickyAdmitted struct{ aid string }
+
+func (p *panickyAdmitted) AID() string                        { return p.aid }
+func (p *panickyAdmitted) PeerAdmitted() []nodesvc.EndpointID { panic("admitted set") }
+func (p *panickyAdmitted) PeerReceive(context.Context, nodesvc.EndpointID, []byte) ([]byte, error) {
+	return nil, nil
 }

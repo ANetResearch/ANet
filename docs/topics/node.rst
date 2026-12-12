@@ -277,11 +277,15 @@ Logs
 
 ``node/node.log`` records the node's own events: start, migration, identities
 started, stopped or failed, panics with their stacks, and the end with its
-status. The process's standard log remains the ``daemon.log`` of the node root
-(the default identity's data directory, or the standalone data directory), so
-``anet logs`` shows it as before. A named identity's own ``daemon.log``
-records when it starts in the node, why it was stopped, and where the process
-log is.
+status. The standard output and standard error of a node started in the
+background are written there as well.
+
+Each identity writes to its own ``daemon.log`` in its own data directory (the
+node root for the default identity, ``ids/<name>`` for a named one, or the
+standalone data directory): the lines of its daemon and its modules, when it
+started in the node, and why it was stopped. No identity's lines are written
+to the log of another identity. ``anet logs`` shows the log of the selected
+identity (``--id`` or ``ANET_ID``).
 
 
 Migration from 0.3.x
