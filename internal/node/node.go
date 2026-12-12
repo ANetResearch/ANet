@@ -150,7 +150,8 @@ func open(opts Options) (*Node, error) {
 	if err := ensureDir(l); err != nil {
 		return nil, fmt.Errorf("anet: node directory %s: %w", l.Dir(), err)
 	}
-	lock, err := daemon.AcquireLockFile(l.LockPath())
+	// A client's probe holds a shared lock for a moment (daemon.LockFileHeld); retry past it.
+	lock, err := daemon.AcquireLockFileWithin(l.LockPath(), time.Second)
 	if errors.Is(err, daemon.ErrDataLockHeld) {
 		return nil, ErrRunning
 	}
