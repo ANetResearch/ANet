@@ -83,15 +83,15 @@ func (s *server) precheckExtendedCard(w http.ResponseWriter, r *http.Request, ai
 		var ref *a2ashape.Refusal
 		switch {
 		case errors.As(err, &ref) && jsonrpc:
-			writeRefusalRPC(w, id, ref, a2ashape.Lang())
+			writeRefusalRPC(s.lg, w, id, ref, a2ashape.Lang())
 		case errors.As(err, &ref):
-			writeRefusalREST(w, ref, a2ashape.Lang())
+			writeRefusalREST(s.lg, w, ref, a2ashape.Lang())
 		default:
 			err = toSDKError(s.lg, err)
 			if jsonrpc {
-				writeRPCErrorFor(w, id, err)
+				writeRPCErrorFor(s.lg, w, id, err)
 			} else {
-				writeError(w, restStatus(err), err, err.Error())
+				writeError(s.lg, w, restStatus(err), err, err.Error())
 			}
 		}
 		return true

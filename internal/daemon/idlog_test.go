@@ -34,6 +34,13 @@ func TestDaemonWritesToItsIdentityLogger(t *testing.T) {
 	if d.logger() != lg || idlog.From(d.ctx) != lg {
 		t.Fatal("the daemon does not use the logger it was given")
 	}
+	// The key ring's lines (an overwrite that failed names a key file) are the identity's too.
+	d.mu.Lock()
+	ring := d.enc
+	d.mu.Unlock()
+	if ring == nil || ring.logger() != lg {
+		t.Fatal("the key ring does not use the identity's logger")
+	}
 	if !strings.Contains(buf.String(), "modules compiled in") {
 		t.Fatalf("the daemon's own lines are not in its logger: %q", buf.String())
 	}

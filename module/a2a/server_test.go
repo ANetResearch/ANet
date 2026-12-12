@@ -10,12 +10,14 @@ package a2a
 // side of the seam has its own tests.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1344,5 +1346,26 @@ func TestProxyCardSignerOnlyWhenPayable(t *testing.T) {
 	e.seam.mu.Unlock()
 	if ok, _ := declares(); ok {
 		t.Fatal("the declaration stayed after the node could no longer pay")
+	}
+}
+
+// failingWriter is a response whose body cannot be written (the client went away).
+type failingWriter struct{ h http.Header }
+
+func (f *failingWriter) Header() http.Header {
+	if f.h == nil {
+		f.h = http.Header{}
+	}
+	return f.h
+}
+func (f *failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+func (f *failingWriter) WriteHeader(int)           {}
+
+// A response that cannot be written is logged to the identity's logger, not to the process's.
+func TestWriteFailureGoesToTheIdentityLog(t *testing.T) {
+	var buf bytes.Buffer
+	writeJSON(log.New(&buf, "", 0), &failingWriter{}, http.StatusOK, map[string]string{"a": "b"})
+	if !strings.Contains(buf.String(), "anet: a2a: write response: broken pipe") {
+		t.Fatalf("logged %q", buf.String())
 	}
 }

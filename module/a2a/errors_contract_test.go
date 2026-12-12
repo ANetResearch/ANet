@@ -51,9 +51,9 @@ func newRefusalServer(t *testing.T) *refusalServer {
 				ID any `json:"id"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			writeRefusalRPC(rec, req.ID, ref, a2ashape.English)
+			writeRefusalRPC(nil, rec, req.ID, ref, a2ashape.English)
 		} else {
-			writeRefusalREST(rec, ref, a2ashape.English)
+			writeRefusalREST(nil, rec, ref, a2ashape.English)
 		}
 		s.body, s.retry = rec.Body.Bytes(), rec.Header().Get("Retry-After")
 		for k, v := range rec.Header() {

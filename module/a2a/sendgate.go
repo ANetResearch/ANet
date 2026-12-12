@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -64,21 +65,21 @@ func (s *server) precheckSendGate(w http.ResponseWriter, r *http.Request, aid st
 	lang := a2ashape.Lang()
 	switch {
 	case !jsonrpc:
-		writeRefusalREST(w, ref, lang)
+		writeRefusalREST(s.lg, w, ref, lang)
 	case streaming:
 		// A streaming call's 200 is read as an event stream by a2a-go's
 		// JSON-RPC client (precheck.go): the refusal goes with the status
 		// the HTTP+JSON binding gives its error, so the client sees it.
-		writeRefusalRPCStatus(w, id, ref, lang)
+		writeRefusalRPCStatus(s.lg, w, id, ref, lang)
 	default:
-		writeRefusalRPC(w, id, ref, lang)
+		writeRefusalRPC(s.lg, w, id, ref, lang)
 	}
 	return true
 }
 
 // writeRefusalRPCStatus is writeRefusalRPC with the HTTP status of the
 // error rather than 200.
-func writeRefusalRPCStatus(w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2ashape.Language) {
+func writeRefusalRPCStatus(lg *log.Logger, w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2ashape.Language) {
 	e := r.A2A(lang)
 	if e.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(e.RetryAfter))
@@ -88,7 +89,7 @@ func writeRefusalRPCStatus(w http.ResponseWriter, id any, r *a2ashape.Refusal, l
 		Message string               `json:"message"`
 		Data    []a2ashape.ErrorInfo `json:"data"`
 	}
-	writeJSON(w, e.HTTPStatus, struct {
+	writeJSON(lg, w, e.HTTPStatus, struct {
 		JSONRPC string   `json:"jsonrpc"`
 		ID      any      `json:"id"`
 		Error   rpcError `json:"error"`

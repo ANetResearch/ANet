@@ -12,6 +12,7 @@ package a2a
 // messageId) answer through these two functions.
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 
@@ -21,7 +22,7 @@ import (
 // writeRefusalRPC answers a JSON-RPC request with r. A JSON-RPC error is an
 // HTTP 200 (a JSON-RPC client reads no error body from any other status);
 // the error itself carries the code.
-func writeRefusalRPC(w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2ashape.Language) {
+func writeRefusalRPC(lg *log.Logger, w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2ashape.Language) {
 	e := r.A2A(lang)
 	if e.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(e.RetryAfter))
@@ -31,7 +32,7 @@ func writeRefusalRPC(w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2
 		Message string               `json:"message"`
 		Data    []a2ashape.ErrorInfo `json:"data"`
 	}
-	writeJSON(w, http.StatusOK, struct {
+	writeJSON(lg, w, http.StatusOK, struct {
 		JSONRPC string   `json:"jsonrpc"`
 		ID      any      `json:"id"`
 		Error   rpcError `json:"error"`
@@ -40,7 +41,7 @@ func writeRefusalRPC(w http.ResponseWriter, id any, r *a2ashape.Refusal, lang a2
 
 // writeRefusalREST answers an HTTP+JSON request with r, in the
 // google.rpc.Status form of A2A §11.6.
-func writeRefusalREST(w http.ResponseWriter, r *a2ashape.Refusal, lang a2ashape.Language) {
+func writeRefusalREST(lg *log.Logger, w http.ResponseWriter, r *a2ashape.Refusal, lang a2ashape.Language) {
 	e := r.A2A(lang)
 	if e.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(e.RetryAfter))
@@ -51,6 +52,6 @@ func writeRefusalREST(w http.ResponseWriter, r *a2ashape.Refusal, lang a2ashape.
 		Message string               `json:"message"`
 		Details []a2ashape.ErrorInfo `json:"details"`
 	}
-	writeJSON(w, e.HTTPStatus, map[string]status{"error": {
+	writeJSON(lg, w, e.HTTPStatus, map[string]status{"error": {
 		Code: e.HTTPStatus, Status: e.Status, Message: e.Message, Details: e.Details}})
 }
