@@ -1,0 +1,252 @@
+{
+ "meta": {
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "os": "linux/amd64",
+  "mode": "loopback",
+  "provisional": "provisional: development runs on loopback (no lab delay, loss or NAT) while the host's 1-minute load average was between 13 and 37, with short windows; campaign-anet.sh in the lab replaces these numbers",
+  "runs": [
+   {
+    "started": "2026-12-12T17:46:00Z",
+    "finished": "2026-12-12T17:47:04Z",
+    "args": [
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "push",
+     "-messages",
+     "20",
+     "-late-replies",
+     "3",
+     "-late-reply",
+     "10s",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/func6.json"
+    ],
+    "load": [
+     30.82,
+     28.25
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 742.765
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1485.477
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1524.222
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 100.911
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 278.405
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1140.063
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1664.622
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1993.686
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 2684.742
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 1738.277
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 2114.764
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 20
+    },
+    "n": 20,
+    "path": "hub"
+   },
+   "value": 2762.68
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 3
+    },
+    "n": 3,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 1706.205
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 3
+    },
+    "n": 3,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 1820.746
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 3
+    },
+    "n": 3,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 1820.746
+  }
+ ]
+}

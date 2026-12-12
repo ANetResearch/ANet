@@ -96,6 +96,42 @@ func TestAnetIdleHub(t *testing.T) {
 	}
 	need(t, rows, "http_kb_per_h.i1")
 	need(t, rows, "node_rss_per_identity.i3")
+	if c := need(t, rows, "push_connections.i1"); c.Value != 0 || !strings.Contains(c.Note, "polls") {
+		t.Fatalf("push connections %v", c)
+	}
+}
+
+// TestAnetV4Rows runs idle-hub and p2p-matrix against a fake whose nodes
+// have a push channel and peer links (as ANet 0.4.0 will): the rows of 8.4
+// that 0.3.x cannot fill.
+func TestAnetV4Rows(t *testing.T) {
+	t.Setenv("NETBENCH_FAKE_P2P", "1")
+	e := fakeEnv(t)
+	o := shortOptions()
+	o.IdentitySets = []int{2}
+	o.Pairs, o.PairMessages = 2, 2
+	for _, sc := range []string{"idle-hub", "p2p-matrix"} {
+		if err := e.Run("fake", sc, o); err != nil {
+			t.Fatal(sc, err)
+		}
+	}
+	idle := rowsOf(e, "idle-hub")
+	// A ping each way every 30 s: 120 per hour per connection.
+	if p := need(t, idle, "push_pings_per_h_to_hub.i2"); p.Value < 100 || p.Value > 140 {
+		t.Fatalf("pings %v", p)
+	}
+	need(t, idle, "push_pings_per_h_from_hub.i2")
+	if k := need(t, idle, "push_kb_per_h_per_conn.i2"); k.Value <= 0 || k.Value > 10 {
+		t.Fatalf("push KB/h %v", k)
+	}
+	pm := rowsOf(e, "p2p-matrix")
+	if need(t, pm, "share.direct").Value != 100 {
+		t.Fatalf("p2p-matrix %v", pm)
+	}
+	need(t, pm, "first_delivery_relay.p50")
+	if r := need(t, pm, "relay_retired.max"); r.Value != 31 {
+		t.Fatalf("relay retired %v", r)
+	}
 }
 
 func TestAnetFailover(t *testing.T) {
@@ -172,6 +208,9 @@ func TestAnetLossDialSoakMatrix(t *testing.T) {
 		t.Fatalf("p2p-matrix %v", pm)
 	}
 	need(t, pm, "first_delivery.p50")
+	if r := need(t, pm, "relay_retired.max"); !math.IsNaN(r.Value) || !strings.Contains(r.Note, "not measured") {
+		t.Fatalf("relay retired on the hub path %v", r)
+	}
 	if r := need(t, pm, "send.4MiB"); r.Value <= 0 || r.Params["path"] != "hub" {
 		t.Fatalf("matrix send %v", r)
 	}

@@ -1,0 +1,150 @@
+{
+ "meta": {
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "os": "linux/amd64",
+  "mode": "loopback",
+  "provisional": "provisional: development runs on loopback (no lab delay, loss or NAT) while the host's 1-minute load average was between 13 and 37, with short windows; campaign-anet.sh in the lab replaces these numbers",
+  "runs": [
+   {
+    "started": "2026-12-12T17:15:01Z",
+    "finished": "2026-12-12T17:20:27Z",
+    "args": [
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "failover-7h,soak",
+     "-long-outage",
+     "2m",
+     "-probe",
+     "30s",
+     "-soak",
+     "3m",
+     "-soak-every",
+     "20s",
+     "-soak-change",
+     "1m",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/func3.json"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "messages",
+   "unit": "",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "network_changes": 0
+   },
+   "value": 20
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "failed",
+   "unit": "",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "network_changes": 0
+   },
+   "note": "messages whose result did not arrive within 5 minutes (stuck)",
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "round_trip.p50",
+   "unit": "ms",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "n": 20,
+    "network_changes": 0
+   },
+   "value": 1177.512
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "round_trip.p95",
+   "unit": "ms",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "n": 20,
+    "network_changes": 0
+   },
+   "value": 1824.098
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "round_trip.p99",
+   "unit": "ms",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "n": 20,
+    "network_changes": 0
+   },
+   "value": 2245.407
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "rss_growth.node_a",
+   "unit": "KiB",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "network_changes": 0
+   },
+   "note": "resident memory, mean of the last sixth of the run minus the mean of the first sixth",
+   "value": 656
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "rss_growth.node_b",
+   "unit": "KiB",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "network_changes": 0
+   },
+   "note": "resident memory, mean of the last sixth of the run minus the mean of the first sixth",
+   "value": 844
+  },
+  {
+   "stack": "anet",
+   "scenario": "soak",
+   "metric": "rss_growth.hub",
+   "unit": "KiB",
+   "params": {
+    "every_s": 20,
+    "hours": 0.05,
+    "hub_restarts": 1,
+    "network_changes": 0
+   },
+   "note": "resident memory, mean of the last sixth of the run minus the mean of the first sixth",
+   "value": 504
+  }
+ ]
+}

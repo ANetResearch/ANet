@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,8 @@ type daemon struct {
 
 	proc    *child
 	allowMu sync.Mutex
+
+	noPeer, peerSeen atomic.Bool // `anet node peer` missing / seen working
 }
 
 // baseConfig is the config.json every bench identity starts with: its
@@ -492,6 +495,48 @@ func (d *daemon) counters(ctx context.Context) map[string]float64 {
 
 // stop asks the daemon to shut down through its control API and waits for
 // the process; one that does not exit is signalled by its recorded PID.
+// peerStatus runs `anet node peer --json` (ANet 0.4.0, section 4.1.9: the
+// node's peer links and its node-level counters) with the daemon's
+// environment. ok is false when the program has no such command, as anet
+// 0.3.x has not; once a call has failed before any succeeded, the command is
+// not tried again.
+func (d *daemon) peerStatus(ctx context.Context) (map[string]any, bool) {
+	if d.noPeer.Load() {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, d.bin, "node", "peer", "--json")
+	cmd.Env = append(d.env(), "ANET_DATA_DIR="+d.data)
+	cmd.Dir = d.home
+	out, err := cmd.Output()
+	var m map[string]any
+	if err == nil {
+		err = json.Unmarshal(out, &m)
+	}
+	if err != nil {
+		if !d.peerSeen.Load() {
+			d.noPeer.Store(true)
+		}
+		return nil, false
+	}
+	d.peerSeen.Store(true)
+	return m, true
+}
+
+// nodeCounters is the "counters" object of the peer status, numbers only.
+func nodeCounters(st map[string]any) map[string]float64 {
+	out := map[string]float64{}
+	if c, ok := st["counters"].(map[string]any); ok {
+		for k, v := range c {
+			if f, ok := v.(float64); ok {
+				out[k] = f
+			}
+		}
+	}
+	return out
+}
+
 func (d *daemon) stop() {
 	if d.proc == nil || d.proc.exited() {
 		return

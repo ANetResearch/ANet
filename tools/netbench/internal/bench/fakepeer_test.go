@@ -192,8 +192,14 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 		if reset, _ := req["reset"].(bool); reset {
 			_ = os.WriteFile(filepath.Join(f.me, "reset"), []byte(fmt.Sprint(fakeNow())), 0o600)
 		}
-		return map[string]any{"requests": polls, "bytes_in": polls * 300, "bytes_out": polls * 200, "window_s": window,
-			"routes": map[string]any{"POST /relay/poll": map[string]any{"n": polls}}}, nil
+		res := map[string]any{"requests": polls, "bytes_in": polls * 300, "bytes_out": polls * 200, "window_s": window,
+			"routes": map[string]any{"POST /relay/poll": map[string]any{"n": polls}}}
+		if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+			// One push channel per identity: a ping each way every 30 s, 20 bytes each.
+			res["websocket"] = map[string]any{"open": ids, "upgrades": ids, "ping_in": window / 30 * ids, "ping_out": window / 30 * ids,
+				"bytes_in": window / 30 * ids * 20, "bytes_out": window / 30 * ids * 20}
+		}
+		return res, nil
 	case "rx_log":
 		since, _ := req["since_us"].(float64)
 		var out []any
@@ -215,7 +221,16 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 		if _, err := f.deliver(to, ix, fakeMS(req["timeout_ms"], 15*time.Second)); err != nil {
 			return nil, err
 		}
-		return map[string]any{"conn": c, "ms": float64(time.Since(t0).Microseconds()) / 1000, "path": "hub"}, nil
+		path := "hub"
+		if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+			path = "relay"
+		}
+		return map[string]any{"conn": c, "ms": float64(time.Since(t0).Microseconds()) / 1000, "path": path}, nil
+	case "relay_retired":
+		if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+			return map[string]any{"available": true, "direct": true, "retired_ms": 31000.0}, nil
+		}
+		return map[string]any{"available": false, "reason": "no peer-to-peer configuration"}, nil
 	case "close":
 		return map[string]any{}, nil
 	case "send":
@@ -237,6 +252,9 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 		t0 := time.Now()
 		waited, err := f.deliver(to, ix, fakeMS(req["timeout_ms"], 2*time.Minute))
 		res := map[string]any{"ix": ix, "t0_us": t0.UnixMicro(), "path": "hub", "confirmed_ms": nil, "completed_ms": nil}
+		if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+			res["path"] = "direct"
+		}
 		if waited {
 			res["wait_reason"] = "home_unreachable"
 		}

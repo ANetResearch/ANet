@@ -1,0 +1,294 @@
+{
+ "meta": {
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "os": "linux/amd64",
+  "mode": "loopback",
+  "provisional": "provisional: development runs on loopback (no lab delay, loss or NAT) while the host's 1-minute load average was between 13 and 37, with short windows; campaign-anet.sh in the lab replaces these numbers",
+  "runs": [
+   {
+    "started": "2026-12-12T17:43:46Z",
+    "finished": "2026-12-12T17:45:49Z",
+    "args": [
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "idle-hub,p2p-matrix",
+     "-identities",
+     "1",
+     "-hub-idle",
+     "60s",
+     "-idle-settle",
+     "10s",
+     "-pairs",
+     "2",
+     "-pair-messages",
+     "3",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/func5.json"
+    ],
+    "load": [
+     35.84,
+     31.62
+    ]
+   },
+   {
+    "started": "2026-12-12T17:34:41Z",
+    "finished": "2026-12-12T17:42:02Z",
+    "args": [
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "idle-hub",
+     "-identities",
+     "4,16",
+     "-hub-idle",
+     "120s",
+     "-idle-settle",
+     "15s",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/func4.json"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h.i1",
+   "unit": "1/h",
+   "params": {
+    "identities": 1,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 59.9,
+     "POST /relay/poll": 3596.3
+    },
+    "window_s": 60
+   },
+   "note": "HTTP requests the hub received from the idle node, counted at the hub's front",
+   "value": 3656.196571500332
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h_per_identity.i1",
+   "unit": "1/h",
+   "params": {
+    "identities": 1,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 59.9,
+     "POST /relay/poll": 3596.3
+    },
+    "window_s": 60
+   },
+   "value": 3656.196571500332
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "http_kb_per_h.i1",
+   "unit": "KB/h",
+   "params": {
+    "identities": 1,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 59.9,
+     "POST /relay/poll": 3596.3
+    },
+    "window_s": 60
+   },
+   "note": "HTTP bytes at the hub's front, both directions, request and status lines, headers and bodies",
+   "value": 4563.952261260538
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "sqlite_writes_per_h_per_identity.i1",
+   "unit": "1/h",
+   "params": {
+    "identities": 1,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 59.9,
+     "POST /relay/poll": 3596.3
+    },
+    "window_s": 60
+   },
+   "note": "derived: anet-hub 0.3.3 writes agent.last_seen_at once per POST /relay/poll (internal/aghub/liveness.go:58-69); the push channel of 0.4.0 reports its own counter",
+   "value": 3596.258922787212
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "push_connections.i1",
+   "unit": "",
+   "params": {
+    "identities": 1,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 59.9,
+     "POST /relay/poll": 3596.3
+    },
+    "window_s": 60
+   },
+   "note": "no push or watch channel reached the hub's front: the node polls (anet 0.3.x)",
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "node_rss_per_identity.i1",
+   "unit": "KiB",
+   "params": {
+    "identities": 1
+   },
+   "value": 28532
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h.i4",
+   "unit": "1/h",
+   "params": {
+    "identities": 4,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 119.9,
+     "POST /relay/poll": 14388.1
+    },
+    "window_s": 120
+   },
+   "note": "HTTP requests the hub received from the idle node, counted at the hub's front",
+   "value": 14508.001071512099
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h_per_identity.i4",
+   "unit": "1/h",
+   "params": {
+    "identities": 4,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 119.9,
+     "POST /relay/poll": 14388.1
+    },
+    "window_s": 120
+   },
+   "value": 3627.0002678780247
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "http_kb_per_h.i4",
+   "unit": "KB/h",
+   "params": {
+    "identities": 4,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 119.9,
+     "POST /relay/poll": 14388.1
+    },
+    "window_s": 120
+   },
+   "note": "HTTP bytes at the hub's front, both directions, request and status lines, headers and bodies",
+   "value": 18201.5463029826
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "sqlite_writes_per_h_per_identity.i4",
+   "unit": "1/h",
+   "params": {
+    "identities": 4,
+    "routes_per_h": {
+     "GET /x402/issuance/head": 119.9,
+     "POST /relay/poll": 14388.1
+    },
+    "window_s": 120
+   },
+   "note": "derived: anet-hub 0.3.3 writes agent.last_seen_at once per POST /relay/poll (internal/aghub/liveness.go:58-69); the push channel of 0.4.0 reports its own counter",
+   "value": 3597.0250590525866
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "node_rss_per_identity.i4",
+   "unit": "KiB",
+   "params": {
+    "identities": 4
+   },
+   "value": 29268
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h.i16",
+   "unit": "1/h",
+   "params": {
+    "identities": 16,
+    "routes_per_h": {
+     "POST /relay/poll": 57623.5
+    },
+    "window_s": 120
+   },
+   "note": "HTTP requests the hub received from the idle node, counted at the hub's front",
+   "value": 57623.472999816324
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "requests_per_h_per_identity.i16",
+   "unit": "1/h",
+   "params": {
+    "identities": 16,
+    "routes_per_h": {
+     "POST /relay/poll": 57623.5
+    },
+    "window_s": 120
+   },
+   "value": 3601.4670624885202
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "http_kb_per_h.i16",
+   "unit": "KB/h",
+   "params": {
+    "identities": 16,
+    "routes_per_h": {
+     "POST /relay/poll": 57623.5
+    },
+    "window_s": 120
+   },
+   "note": "HTTP bytes at the hub's front, both directions, request and status lines, headers and bodies",
+   "value": 72663.19945276839
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "sqlite_writes_per_h_per_identity.i16",
+   "unit": "1/h",
+   "params": {
+    "identities": 16,
+    "routes_per_h": {
+     "POST /relay/poll": 57623.5
+    },
+    "window_s": 120
+   },
+   "note": "derived: anet-hub 0.3.3 writes agent.last_seen_at once per POST /relay/poll (internal/aghub/liveness.go:58-69); the push channel of 0.4.0 reports its own counter",
+   "value": 3601.4670624885202
+  },
+  {
+   "stack": "anet",
+   "scenario": "idle-hub",
+   "metric": "node_rss_per_identity.i16",
+   "unit": "KiB",
+   "params": {
+    "identities": 16
+   },
+   "value": 29459.75
+  }
+ ]
+}

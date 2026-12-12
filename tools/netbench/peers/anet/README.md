@@ -38,6 +38,8 @@ when they are missing.
 | `TestBackend` | the bench capabilities, the bearer token, the receive log |
 | `TestDaemonCall`, `TestCallOutEvents` | a capability call followed on the task's event stream (against a fake control API) |
 | `TestAddrRoundTrip`, `TestConfig`, `TestAllowList`, `TestProtocolErrors` | addr strings, options, the configuration written for each identity, the allow list, protocol errors |
+| `TestWSFrames`, `TestProxyWebSocket` | WebSocket frames counted per direction and opcode, in any chunking; an upgrade through the front counted while open and as closed afterwards |
+| `TestPathOf`, `TestPeerStatus`, `TestBuildTags` | the path of a message from the identity and node counters; `anet node peer --json` against stand-ins for 0.4.0 and 0.3.x; build tags read from a program |
 
 ## Roles
 
@@ -73,7 +75,7 @@ AID and the home hub.
 | Request | Meaning for `anet` |
 |---|---|
 | `dial` | The contact exchange, once per pair of identities: the remote AID goes on the local allow list and `bench.hello` carries the first contact (a session at the sender's hub); the reply brings a contact credential. Then the timed part: one `bench.echo` message, from the request until the sending daemon holds the delivery confirmation (dack). `ms` is that time; `exchange_ms` the exchange (0 when done before); `path` the path that delivered. Optional `from`: the local identity. |
-| `path` | the path that delivered the timed message, from the identity's delivery counters: `direct` when `dack-confirmed-p2p` moved, otherwise `hub` |
+| `path` | the path that delivered the last message on the handle. With peer-to-peer configured, the node's counters from `anet node peer --json` (ANet 0.4.0, section 4.1.9) decide: `direct` when `peer-bytes-direct-*` moved, `relay` when `peer-bytes-relay-*` moved; without them `direct` when the identity's `dack-confirmed-p2p` moved; otherwise `hub` |
 | `wait_direct` | `timeout` at once when no peer-to-peer path is configured |
 | `rtt` | `count` messages to `bench.echo` with `size` bytes each, one after the other; each sample runs from the request until the result arrived |
 | `send` | one `bench.sink` message carrying `bytes`; `ms` until the receiver's count arrived. The bytes travel base64 in the call's arguments (4/3 of their size in the envelope), not as a file attachment: attachments of capability calls need the files admission of a public capability |
@@ -94,7 +96,9 @@ Used by the scenarios in `internal/bench/anet_scenarios.go`.
 | `msg` | peer | `conn`, `cap` (`echo`, `sink`, `note`), `bytes`, `delay_ms`, `wait` (`confirmed`, `completed`, `both`), `timeout_ms`, `from` | `ix`, `t0_us`, `submit_ms`, `confirmed_ms`, `completed_ms`, `path`, `confirmed_by` (`p2p`, `hub`: fetched with `/relay/status`, `implicit`: a later message of the recipient on the task), `wait_reason`, `state`; on a timeout after the message left, the same with `error` |
 | `rx_log` | peer | `since_us` | the calls the backend received: `ix`, `cap`, `identity`, `caller`, `t_us`, `bytes` |
 | `node_status` | peer | `identity` | the identity's `hub`, `identity` and `delivery` sections of `/status` |
-| `hub_stats` | relay | `reset` | `requests`, `bytes_in`, `bytes_out`, `routes` (per route `n`, `in`, `out`), `clients`, `window_s`, `open` |
+| `peer_status` | peer | `identity` | `available` and `status`: the output of `anet node peer --json` (ANet 0.4.0); `available: false` with 0.3.x |
+| `relay_retired` | peer | `conn`, `timeout_ms` | after the handle's first direct delivery, waits until the node's `peer-relay-retired` counter moves: `retired_ms` since that delivery (null at the limit); `available: false` and `reason` without peer status; `direct: false` when no message took the direct path |
+| `hub_stats` | relay | `reset` | `requests`, `bytes_in`, `bytes_out`, `routes` (per route `n`, `in`, `out`), `clients`, `window_s`, `open`; `websocket`: live counts of the upgraded connections (the push and watch channels of 0.4.0) in the window: `open`, `upgrades`, `bytes_in`, `bytes_out`, `ping_in`, `ping_out`, `pong_in`, `pong_out`, `frames_in`, `frames_out` (`in`: from the node) |
 | `hub_events` | relay | `since_us`, `route` (prefix), `limit` | the requests that ended since then: `t0_us`, `t1_us`, `route`, `status`, `client` |
 | `hub_stop` | relay | `mode`: `process` (default; the front answers 502, as nginx does) or `host` (the front closes too) | the hub process is stopped by its recorded PID |
 | `hub_start` | relay | | the hub is started again on the same data directory and port |
@@ -123,9 +127,12 @@ The parts of ANet 0.4.0 plug in through these options when they land:
 `layout: "node"` starts one node process with `identities` identities
 (D1, `node.json` instead of one `config.json` each); `node_config` carries
 `push` and `peer` (D2, D3; `peer.enabled` switches path detection to the
-peer counters); `standby` becomes `standby_hubs` (D2); `hub_args` carries
-the hub's push, relay and QAD listeners (H1, H3). The scenarios do not
-change.
+node's peer counters and enables `relay_retired`); `standby` becomes
+`standby_hubs` (D2); `hub_args` carries the hub's push, relay and QAD
+listeners (H1, H3). The front counts a push channel that reaches the hub
+through it (the secondary endpoint, `/v4/push` on the API port); one on
+the hub's own TLS listener is seen only in the lab's interface counters.
+The scenarios do not change.
 
 ## Processes
 

@@ -31,6 +31,9 @@ type proxy struct {
 	open atomic.Int64 // requests in progress (WebSocket upgrades included)
 	in   atomic.Int64 // bytes received from clients
 	out  atomic.Int64 // bytes sent to clients
+	ws   wsCount      // upgraded connections, live
+
+	wsBase map[string]int64 // ws at the start of the counting window
 
 	mu     sync.Mutex
 	since  time.Time
@@ -138,6 +141,9 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := routeOf(r.Method, r.URL.Path)
 	client := clientHost(r.RemoteAddr)
 	cw := &countWriter{ResponseWriter: w, status: http.StatusOK}
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		cw.ws = &p.ws
+	}
 	cw.out += headerBytes(r.Proto, "", nil) // the status line, approximately
 	in := requestHeadBytes(r)
 	if r.Body != nil && r.Body != http.NoBody {
@@ -207,7 +213,10 @@ func (p *proxy) stats(reset bool) result {
 		"window_s": time.Since(p.since).Seconds(), "requests": total, "bytes_in": in, "bytes_out": out,
 		"routes": routes, "clients": clients, "open": p.open.Load(),
 	}
+	now := p.ws.snapshot()
+	res["websocket"] = wsDelta(now, p.wsBase)
 	if reset {
+		p.wsBase = now
 		p.since = time.Now()
 		p.routes = map[string]*routeCount{}
 		p.client = map[string]int64{}
@@ -283,6 +292,7 @@ type countWriter struct {
 	out       int64
 	hijackIn  atomic.Int64
 	hijackOut atomic.Int64
+	ws        *wsCount // set for a WebSocket upgrade request
 }
 
 func (c *countWriter) WriteHeader(code int) {
@@ -315,6 +325,13 @@ func (c *countWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		c.status = http.StatusSwitchingProtocols
 	}
 	cc := &countConn{Conn: conn, in: &c.hijackIn, out: &c.hijackOut}
+	if w := c.ws; w != nil {
+		w.upgrades.Add(1)
+		w.open.Add(1)
+		cc.ws = w
+		cc.rx = newWSFrames(false, &w.pingIn, &w.pongIn, &w.framesIn)
+		cc.tx = newWSFrames(true, &w.pingOut, &w.pongOut, &w.framesOut)
+	}
 	// The server's reader may hold bytes the client sent after its request;
 	// it is kept, and only writes go through the counting connection.
 	return cc, bufio.NewReadWriter(rw.Reader, bufio.NewWriter(cc)), nil
@@ -325,16 +342,34 @@ func (c *countWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 type countConn struct {
 	net.Conn
 	in, out *atomic.Int64
+	ws      *wsCount  // nil unless a WebSocket
+	rx, tx  *wsFrames // frames from and to the client
+	closed  atomic.Bool
 }
 
 func (c *countConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	c.in.Add(int64(n))
+	if c.ws != nil && n > 0 {
+		c.ws.bytesIn.Add(int64(n))
+		c.rx.feed(b[:n]) // one reader goroutine per connection
+	}
 	return n, err
 }
 
 func (c *countConn) Write(b []byte) (int, error) {
 	n, err := c.Conn.Write(b)
 	c.out.Add(int64(n))
+	if c.ws != nil && n > 0 {
+		c.ws.bytesOut.Add(int64(n))
+		c.tx.feed(b[:n]) // one writer goroutine per connection
+	}
 	return n, err
+}
+
+func (c *countConn) Close() error {
+	if c.ws != nil && c.closed.CompareAndSwap(false, true) {
+		c.ws.open.Add(-1)
+	}
+	return c.Conn.Close()
 }

@@ -130,6 +130,7 @@ type hubCount struct {
 	requests, in, out float64
 	window            float64 // seconds
 	routes            map[string]float64
+	ws                map[string]float64 // upgraded connections (push and watch channels), live
 }
 
 func hubStats(r *peer.Proc, reset bool) (hubCount, error) {
@@ -137,7 +138,12 @@ func hubStats(r *peer.Proc, reset bool) (hubCount, error) {
 	if err != nil {
 		return hubCount{}, err
 	}
-	h := hubCount{routes: map[string]float64{}}
+	h := hubCount{routes: map[string]float64{}, ws: map[string]float64{}}
+	if ws, ok := res["websocket"].(map[string]any); ok {
+		for k := range ws {
+			h.ws[k], _ = peer.Num(ws, k)
+		}
+	}
 	h.requests, _ = peer.Num(res, "requests")
 	h.in, _ = peer.Num(res, "bytes_in")
 	h.out, _ = peer.Num(res, "bytes_out")
@@ -362,6 +368,18 @@ func (e *Env) anetIdleOnce(stack string, n int, o Options) error {
 	polls := h.routes["POST /relay/poll"]
 	e.add(Row{Stack: stack, Scenario: "idle-hub", Metric: "sqlite_writes_per_h_per_identity" + suffix, Value: polls / hours / float64(n), Unit: "1/h", Params: params,
 		Note: "derived: anet-hub 0.3.3 writes agent.last_seen_at once per POST /relay/poll (internal/aghub/liveness.go:58-69); the push channel of 0.4.0 reports its own counter"})
+	if conns := h.ws["open"]; conns > 0 || h.ws["upgrades"] > 0 {
+		conns = max(conns, 1)
+		wp := map[string]any{"identities": n, "window_s": math.Round(h.window), "connections": h.ws["open"], "upgrades": h.ws["upgrades"]}
+		note := "WebSocket frames at the hub's front, per open connection; a channel on the hub's own TLS listener does not pass the front (node_kb_per_h includes it)"
+		e.add(Row{Stack: stack, Scenario: "idle-hub", Metric: "push_kb_per_h_per_conn" + suffix, Value: (h.ws["bytes_in"] + h.ws["bytes_out"]) / 1000 / hours / conns,
+			Unit: "KB/h", Params: wp, Note: note})
+		e.add(Row{Stack: stack, Scenario: "idle-hub", Metric: "push_pings_per_h_to_hub" + suffix, Value: h.ws["ping_in"] / hours / conns, Unit: "1/h", Params: wp, Note: note})
+		e.add(Row{Stack: stack, Scenario: "idle-hub", Metric: "push_pings_per_h_from_hub" + suffix, Value: h.ws["ping_out"] / hours / conns, Unit: "1/h", Params: wp, Note: note})
+	} else {
+		e.add(Row{Stack: stack, Scenario: "idle-hub", Metric: "push_connections" + suffix, Value: 0, Params: params,
+			Note: "no push or watch channel reached the hub's front: the node polls (anet 0.3.x)"})
+	}
 	if e.Counter != nil {
 		l1tx, l1rx, err := e.Counter("peer", 0)
 		if err != nil {
@@ -846,7 +864,8 @@ func (e *Env) anetP2PMatrix(stack string, o Options) error {
 	defer stopAll([]*peer.Proc{r})
 	counts := map[string]int{}
 	total := 0
-	var first []float64
+	var first, firstRelay, retired []float64
+	retireNote := ""
 	for i := 0; i < o.Pairs; i++ {
 		a, b, err := e.anetPair(stack, r, nil)
 		if err != nil {
@@ -866,6 +885,9 @@ func (e *Env) anetP2PMatrix(stack string, o Options) error {
 		}
 		if err == nil {
 			first = append(first, ms)
+			if path == "relay" {
+				firstRelay = append(firstRelay, ms)
+			}
 			for j := 0; j < o.PairMessages; j++ {
 				out, err := sendMsg(a, c, map[string]any{"cap": "echo", "wait": "confirmed"}, o.Timeout)
 				if err != nil || out.Error != "" {
@@ -874,6 +896,23 @@ func (e *Env) anetP2PMatrix(stack string, o Options) error {
 					counts[out.Path]++
 				}
 				total++
+			}
+			// F10: the relay path closes once the direct path is stable.
+			res, rerr := call(a, "relay_retired", map[string]any{"conn": c, "timeout_ms": (o.RetireWait + 15*time.Second).Milliseconds()},
+				o.RetireWait+30*time.Second)
+			switch {
+			case rerr != nil:
+				retireNote = "relay_retired: " + rerr.Error()
+			case res["available"] != true:
+				retireNote = "not measured: " + peer.Str(res, "reason")
+			case res["direct"] != true:
+				// the pair never took the direct path: nothing to retire
+			default:
+				if v, ok := peer.Num(res, "retired_ms"); ok {
+					retired = append(retired, v/1000)
+				} else {
+					retired = append(retired, math.NaN())
+				}
 			}
 		} else {
 			fmt.Fprintf(e.Log, "   pair %d: %v\n", i+1, err)
@@ -887,6 +926,34 @@ func (e *Env) anetP2PMatrix(stack string, o Options) error {
 		e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "share." + p, Value: pct(counts[p], total), Unit: "%", Params: params})
 	}
 	samplesRows(e, stack, "p2p-matrix", "first_delivery", first, params)
+	if len(firstRelay) > 0 {
+		samplesRows(e, stack, "p2p-matrix", "first_delivery_relay", firstRelay, params)
+	} else {
+		e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "first_delivery_relay.p50", Value: math.NaN(), Unit: "ms", Params: params,
+			Note: "no first delivery took the relay path"})
+	}
+	switch {
+	case len(retired) > 0:
+		closed, worst := 0, 0.0
+		for _, v := range retired {
+			if !math.IsNaN(v) {
+				closed++
+				worst = max(worst, v)
+			}
+		}
+		rp := map[string]any{"direct_pairs": len(retired), "closed": closed, "limit_s": (o.RetireWait + 15*time.Second).Seconds()}
+		note := ""
+		if closed < len(retired) {
+			worst = math.NaN()
+			note = fmt.Sprintf("the relay path of %d of %d direct pairs was not seen closed within the limit", len(retired)-closed, len(retired))
+		}
+		e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "relay_retired.max", Value: worst, Unit: "s", Params: rp, Note: note})
+	case retireNote != "":
+		e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "relay_retired.max", Value: math.NaN(), Unit: "s", Params: params, Note: retireNote})
+	default:
+		e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "relay_retired.max", Value: math.NaN(), Unit: "s", Params: params,
+			Note: "no pair took the direct path"})
+	}
 	return nil
 }
 

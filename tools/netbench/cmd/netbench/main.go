@@ -275,7 +275,7 @@ func run(args []string) error {
 	if lc != nil {
 		e.Lab = lc
 	}
-	started := time.Now().UTC()
+	started, loadStart := time.Now().UTC(), loadAvg()
 	for _, st := range strings.Split(*stacks, ",") {
 		st = strings.TrimSpace(st)
 		for _, sc := range strings.Split(*scen, ",") {
@@ -296,7 +296,13 @@ func run(args []string) error {
 		_ = os.MkdirAll(filepath.Join(root(), "results"), 0o755)
 		*out = filepath.Join(root(), "results", started.Format("20060102-150405")+".json")
 	}
-	doc := map[string]any{"meta": meta(started, mode, args), "rows": e.Rows()}
+	m := meta(started, mode, args)
+	if l := loadAvg(); l >= 0 && loadStart >= 0 {
+		// Timing on a busy host is not comparable (campaign-anet.sh starts
+		// only below 4): the 1-minute load average at the start and the end.
+		m["load"] = []float64{loadStart, l}
+	}
+	doc := map[string]any{"meta": m, "rows": e.Rows()}
 	b, err := json.MarshalIndent(doc, "", " ")
 	if err != nil {
 		return err
@@ -306,6 +312,23 @@ func run(args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "results:", *out)
 	return nil
+}
+
+// loadAvg is the 1-minute load average, or -1 where /proc/loadavg is missing.
+func loadAvg() float64 {
+	b, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return -1
+	}
+	f := strings.Fields(string(b))
+	if len(f) == 0 {
+		return -1
+	}
+	v, err := strconv.ParseFloat(f[0], 64)
+	if err != nil {
+		return -1
+	}
+	return v
 }
 
 func meta(started time.Time, mode string, args []string) map[string]any {

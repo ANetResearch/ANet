@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -38,6 +39,11 @@ type conn struct {
 	to   peerAddr
 	from int
 	path string
+
+	// The first delivery seen on the direct path, and the node's
+	// peer-relay-retired counter then (ANet 0.4.0; see relayRetired).
+	directAt    time.Time
+	retiredBase float64
 }
 
 // exchange is the contact exchange between one local identity and one
@@ -174,6 +180,8 @@ func (n *node) dispatch(req *request) (result, error) {
 		if err != nil {
 			return nil, err
 		}
+		n.mu.Lock()
+		defer n.mu.Unlock()
 		return result{"path": c.path, "rtt_ms": nil}, nil
 	case "wait_direct":
 		return n.waitDirect(req)
@@ -202,6 +210,17 @@ func (n *node) dispatch(req *request) (result, error) {
 		return result{}, nil
 	case "msg":
 		return n.msg(req)
+	case "relay_retired":
+		return n.relayRetired(req)
+	case "peer_status":
+		d, err := n.identity(req.Identity)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		st, ok := d.peerStatus(ctx)
+		return result{"available": ok, "status": st}, nil
 	case "rx_log":
 		var since int64
 		if req.SinceUS != nil {
@@ -296,40 +315,61 @@ func (n *node) dial(req *request) (result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
-	path, by := n.pathAfter(ctx, d, before)
+	path, by, after := n.pathAfter(ctx, d, before)
 	n.mu.Lock()
 	n.next++
-	c := &conn{id: "c" + strconv.Itoa(n.next), to: to, from: d.idx, path: path}
+	c := &conn{id: "c" + strconv.Itoa(n.next), to: to, from: d.idx}
 	n.conns[c.id] = c
 	n.mu.Unlock()
+	n.sawPath(c, path, after)
 	res := out.result()
 	res["conn"], res["ms"], res["path"], res["exchange_ms"], res["confirmed_by"] = c.id, num(out.Confirmed), path, exMS, by
 	return res, nil
 }
 
 // pathBefore and pathAfter tell which path delivered a message and what
-// confirmed it, from the identity's delivery counters (/status, which does
-// not make the daemon poll): dack-confirmed-p2p (the dack came back on the
-// direct path), dack-confirmed-hub (the sender fetched it from the hub with
+// confirmed it. They read the identity's delivery counters (/status, which
+// does not make the daemon poll): dack-confirmed-p2p (the dack came back on
+// a peer link), dack-confirmed-hub (the sender fetched it from the hub with
 // /relay/status) or dack-confirmed-implicit (a later message of the
-// recipient on the same task confirmed it). Telling a relayed peer
-// connection from a direct one needs the node's peer status of anet 0.4.0
-// (section 4.1.9); until then a peer-link delivery reports "direct".
+// recipient on the same task confirmed it). With peer-to-peer configured
+// they also read the node's counters from `anet node peer --json` (ANet
+// 0.4.0, section 4.1.9; keys prefixed "node:"), whose peer-bytes-direct-*
+// and peer-bytes-relay-* tell a direct link from a relayed one. Without
+// them a peer-link delivery reports "direct".
 func (n *node) pathBefore(ctx context.Context, d *daemon) map[string]float64 {
-	return d.counters(ctx)
+	m := d.counters(ctx)
+	if m != nil && n.p2p {
+		if st, ok := d.peerStatus(ctx); ok {
+			for k, v := range nodeCounters(st) {
+				m["node:"+k] = v
+			}
+		}
+	}
+	return m
 }
 
 var confirmKinds = []struct{ counter, kind string }{
 	{"dack-confirmed-p2p", "p2p"}, {"dack-confirmed-hub", "hub"}, {"dack-confirmed-implicit", "implicit"},
 }
 
-func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float64) (path, confirmedBy string) {
-	after := d.counters(ctx)
-	if after == nil || before == nil {
-		if n.p2p {
-			return "unknown", ""
+func moved(after, before map[string]float64, keys ...string) bool {
+	for _, k := range keys {
+		if after[k] > before[k] {
+			return true
 		}
-		return "hub", ""
+	}
+	return false
+}
+
+// pathOf classifies one message from the counters before and after it.
+func pathOf(after, before map[string]float64) (path, confirmedBy string) {
+	nodeKnown := false // node counters on both sides: a failed status read is no movement
+	for k := range before {
+		if strings.HasPrefix(k, "node:") {
+			nodeKnown = true
+			break
+		}
 	}
 	for _, k := range confirmKinds {
 		if after[k.counter] > before[k.counter] {
@@ -337,10 +377,79 @@ func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float
 			break
 		}
 	}
-	if confirmedBy == "p2p" {
+	switch {
+	case nodeKnown && moved(after, before, "node:peer-bytes-direct-tx", "node:peer-bytes-direct-rx"):
+		return "direct", confirmedBy
+	case nodeKnown && moved(after, before, "node:peer-bytes-relay-tx", "node:peer-bytes-relay-rx"):
+		return "relay", confirmedBy
+	case confirmedBy == "p2p":
 		return "direct", confirmedBy
 	}
 	return "hub", confirmedBy
+}
+
+func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float64) (path, confirmedBy string, after map[string]float64) {
+	after = n.pathBefore(ctx, d)
+	if after == nil || before == nil {
+		if n.p2p {
+			return "unknown", "", after
+		}
+		return "hub", "", after
+	}
+	path, confirmedBy = pathOf(after, before)
+	return path, confirmedBy, after
+}
+
+// sawPath records on c the path a message took, and the first time one
+// took the direct path.
+func (n *node) sawPath(c *conn, path string, after map[string]float64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	c.path = path
+	if path == "direct" && c.directAt.IsZero() {
+		c.directAt = time.Now()
+		c.retiredBase = after["node:peer-relay-retired"]
+	}
+}
+
+// relayRetired waits until the node's peer-relay-retired counter moves past
+// its value at the conn's first direct delivery (F10: the relay path is
+// closed once the direct path has been stable), and reports how long after
+// that delivery it saw the move. It needs the node's peer status.
+func (n *node) relayRetired(req *request) (result, error) {
+	c, err := n.conn(req.Conn)
+	if err != nil {
+		return nil, err
+	}
+	d := n.ids[c.from]
+	timeout, err := durationArg("timeout_ms", req.TimeoutMS, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if !n.p2p {
+		return result{"available": false, "reason": "no peer-to-peer configuration"}, nil
+	}
+	if _, ok := d.peerStatus(ctx); !ok {
+		return result{"available": false, "reason": "the node reports no peer status (anet node peer --json)"}, nil
+	}
+	n.mu.Lock()
+	at, base := c.directAt, c.retiredBase
+	n.mu.Unlock()
+	if at.IsZero() {
+		return result{"available": true, "direct": false}, nil
+	}
+	for {
+		if st, ok := d.peerStatus(ctx); ok && nodeCounters(st)["peer-relay-retired"] > base {
+			return result{"available": true, "direct": true, "retired_ms": ms(time.Since(at))}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return result{"available": true, "direct": true, "retired_ms": nil}, nil
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // waitDirect answers at once when no peer-to-peer path is configured: a
@@ -350,7 +459,10 @@ func (n *node) waitDirect(req *request) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.path == "direct" {
+	n.mu.Lock()
+	direct := c.path == "direct"
+	n.mu.Unlock()
+	if direct {
 		return result{"ms": 0}, nil
 	}
 	if !n.p2p {
@@ -369,8 +481,8 @@ func (n *node) waitDirect(req *request) (result, error) {
 		if _, err := d.call(ctx, c.to.AID, "bench.echo", map[string]any{"data": ""}, "confirmed"); err != nil {
 			break
 		}
-		if p, _ := n.pathAfter(ctx, d, before); p == "direct" {
-			c.path = p
+		if p, _, after := n.pathAfter(ctx, d, before); p == "direct" {
+			n.sawPath(c, p, after)
 			return result{"ms": ms(time.Since(t0))}, nil
 		}
 		select {
@@ -529,7 +641,11 @@ func (n *node) msg(req *request) (result, error) {
 	res := out.result()
 	res["path"] = "unknown"
 	if err == nil {
-		res["path"], res["confirmed_by"] = n.pathAfter(ctx, d, before)
+		path, by, after := n.pathAfter(ctx, d, before)
+		res["path"], res["confirmed_by"] = path, by
+		if d.idx == c.from {
+			n.sawPath(c, path, after)
+		}
 		if v, ok := out.Metrics["bytes"]; ok {
 			res["bytes"] = v
 		}
