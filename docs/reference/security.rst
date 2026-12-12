@@ -162,10 +162,13 @@ the operator of the hub, and sender hiding gives no protection toward it.
 Direct connections
 ------------------
 
-A direct address is given only to peers on an allow list or a trust list, who therefore
-learn the address of the node. The connection between two ``anetpeer`` processes is plain
-TCP: the content is encrypted, but an observer on the network sees the size of the
-envelope, the recipient and the number of the credential.
+A peer locator (endpoint identifier, relay URL and public addresses) is given only to peers on an
+allow list or a trust list, who therefore learn where the node can be reached. Every identity of a
+node issues the same endpoint identifier, so a contact holding locators from two identities of one
+node can link them, and so can the operator of the relay. The connection is QUIC with TLS 1.3; an
+observer on the network sees the size and timing of the packets. A node closes every connection
+from an endpoint none of its identities admits, and answers a delivery for an identity it does not
+host exactly as one for an identity that does not admit the sender.
 
 
 Delivery

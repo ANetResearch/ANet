@@ -51,6 +51,7 @@ Getting help
    topics/node
    topics/hubs
    topics/hub-pool
+   topics/peer-to-peer
    topics/messaging
    topics/capabilities
    topics/delegation

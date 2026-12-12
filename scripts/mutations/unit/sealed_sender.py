@@ -1466,57 +1466,62 @@ MUTS += [
   tests=[('ANet:./internal/daemon', '^TestDirectoryKELStopsAtACursorThatDoesNotMove$')], full=S10_FULL),
 ]
 
-# ---- SS-11: the daemon's p2p and anetpeer (SSR-P1 to SSR-P4, SI-18, M15 on anetpeer's side, core
-# CORE-K13a), and coredet's null and undefined (core CORE-E4, revision 7)
-S11_DAEMON = [('ANet:./internal/daemon', '^(TestReachableNeedsContactGrantWithAddr|TestP2PAddrLiteralPrecheck|TestP2PConfigIsCheckedAtStart)$')]
-S11_MODULE = [('ANet:./module/p2p', '^(TestTheTransportReachesOnlyAnAIDWithAnAddress|TestAnAnswerIsReadStrictly|TestAFrameFromThePeerProcessIsReadStrictly|TestFRAME3RefusedByTheDaemon|TestCardHasNoP2PInterface)$')]
-S11_PEER = [('ANet:./tools/anetpeer', '^(TestDialFilter|TestASendDialsItsAddressOnly|TestStrictFramesOnEveryLeg|TestFRAME3RefusedByThePeer|TestAWriteToTheDaemonHasADeadlineAndHoldsNoLock|TestAPeerConnectionIsBoundedInTimeAndSize|TestReadLineIsBounded)$')]
+# ---- SS-11: the peer link and credential v2 (connectivity v2: SSR-P1 to SSR-P4 revised, SI-18,
+# RT-SSRC-1, SR-3, SR-4, SR-13, SR-18, M15 in internal/peerlink), and coredet's null and undefined
+# (core CORE-E4, revision 7)
+S11_LINK = [('ANet:./internal/peerlink', '^(TestAddressRules|TestAdvertisedOrder|TestResponderBudgetsAfterAdmission|TestIrohUnknownToIdentical|TestIrohStrangerRefused|TestTokenClient.*)$')]
+S11_CRED = [('ANet:./internal/daemon', '^(TestGate.*|TestKey7OnlyInRule5ContactGrants|TestNewestPeerCred.*|TestPeerConfirmed|TestPeerCredRefusesStrangerGrant|TestPeerCredAllowedPeerKept)$')]
+S11_MODULE = [('ANet:./module/p2p', '^(TestReachableConditions|TestSendResults|TestCardHasNoP2PInterface)$')]
 S11_NULL = [('ANetCore:./coredet', '^(TestUnmarshalStrictRefusesNullAndUndefined|TestNullErrorSaysWhereAndWhat)$'),
             ('ANetCore:./identity', '^TestEveryStrictDecoderRefusesNullAndUndefined$')]
 MUTS += [
- # ---- M15, anetpeer's half: the dial filter
- dict(id='ss11-m15-dial-filter', group='SS-M15', repo='ANet', desc='anetpeer 不过滤拨号地址(回环、私网、链路本地照拨)',
-  edits=[('tools/anetpeer/main.go', '\t\tif w := p2paddr.Refused(ip, p.lan); w != "" {', '\t\tif w := p2paddr.Refused(ip, p.lan); false && w != "" {')],
-  tests=S11_PEER, full=['ANet:./tools/anetpeer']),
- dict(id='ss11-literal', group='SS-11', repo='ANet', desc='daemon 把字面回环、私网地址交给 anetpeer(不做字面检查)',
-  edits=[('internal/daemon/p2p_addr.go', '\t\tif err := p2paddr.LiteralRefused(h.P2P, lan); err != nil {', '\t\tif err := p2paddr.LiteralRefused(h.P2P, lan); false && err != nil {')],
-  tests=S11_DAEMON, full=['ANet:./internal/daemon']),
- dict(id='ss11-stranger-addr', group='SS-11', repo='ANet', desc='stranger 级对端能力里的地址也拿来直连',
-  edits=[('internal/daemon/p2p_addr.go', 'h.Scope != interactions.CapScopePeer || h.Class != seal.CapClassContact || h.P2P == ""',
-          'h.Scope != interactions.CapScopePeer || h.Class != seal.CapClassContact && false || h.P2P == ""')],
-  tests=S11_DAEMON, full=['ANet:./internal/daemon']),
- dict(id='ss11-reachable-any', group='SS-11', repo='ANet', desc='Reachable 不看地址,anetpeer 在线即真',
-  edits=[('module/p2p/transport.go', '\tif _, ok := t.addrFor(toAID); !ok {\n\t\treturn false\n\t}', '')],
+ # ---- M15 and SSR-P4: the address rules
+ dict(id='ss11-m15-dial-filter', group='SS-M15', repo='ANet', desc='peerlink 不过滤地址(回环、私网、文档网段照拨照通告)',
+  edits=[('internal/peerlink/filter.go', 'func (r addrRule) allowed(ap netip.AddrPort) bool { return r.refusedAddr(ap) == "" }',
+          'func (r addrRule) allowed(ap netip.AddrPort) bool { return r.refusedAddr(ap) == "" || true }')],
+  tests=S11_LINK, full=['ANet:./internal/peerlink']),
+ # ---- SR-3 and RT-SSRC-1: admission on the link
+ dict(id='ss11-unknown-to-reason', group='SS-11', repo='ANet', desc='unknown_to 带原因句,能区分"不在本节点"与"未准入"',
+  edits=[('internal/peerlink/wire.go', '\t\tr.refuse(s, peerwire.CodeUnknownTo, "")', '\t\tr.refuse(s, peerwire.CodeUnknownTo, "not admitted")')],
+  tests=S11_LINK, full=['ANet:./internal/peerlink']),
+ dict(id='ss11-budget-before-admit', group='SS-11', repo='ANet', desc='未准入的对也先扣字节预算和令牌桶',
+  edits=[('internal/peerlink/wire.go', '\tif !cfg.AdmittedPair(from, d.To) {\n', '\tif r.lim.admitted(from, d.To, d.Size, r.now()); !cfg.AdmittedPair(from, d.To) {\n')],
+  tests=S11_LINK, full=['ANet:./internal/peerlink']),
+ dict(id='ss11-handshake-admit', group='SS-11', repo='ANet', desc='握手后不检查对方端点是否被准入',
+  edits=[('internal/peerlink/iroh.go', '\tif !h.s.admittedConn(endpointOf(c.RemoteID())) {', '\tif false && !h.s.admittedConn(endpointOf(c.RemoteID())) {')],
+  tests=S11_LINK, full=['ANet:./internal/peerlink']),
+ # ---- SSR-P2, SSR-D8, 4.2.4: whose PeerCred is used
+ dict(id='ss11-stranger-cred', group='SS-11', repo='ANet', desc='不在允许名单上的 AID 给的 PeerCred 也拿来拨号和准入',
+  edits=[('internal/daemon/peercred.go', '\tif aid == "" || aid == d.AID() || d.ix == nil || !ps.allowed(aid) {', '\tif aid == "" || aid == d.AID() || d.ix == nil {')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ dict(id='ss11-newest-cred', group='SS-11', repo='ANet', desc='较旧的 PeerCred(轮换前封好的信封)覆盖较新的',
+  edits=[('internal/daemon/peercred.go', '\t\tif err == nil && (msgTS < oldTS || (msgTS == oldTS && pc.Exp <= old.Exp)) {', '\t\tif err == nil && false {')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ dict(id='ss11-key7-rule5', group='SS-11', repo='ANet', desc='key 7 也写进陌生人级与一次性能力的授予',
+  edits=[('internal/daemon/peercred.go', '\tif !oneShotEnv && rule5Contact(dec) {', '\tif !oneShotEnv {')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ # ---- SR-4 (rev 3 N-7): the learned-capability gate
+ dict(id='ss11-gate-oneshot', group='SS-11', repo='ANet', desc='探测放进一次性信封的授予',
+  edits=[('internal/daemon/peercred.go', '\tif !g.carries() || (oneShotEnv && g.state != gateYes) {', '\tif !g.carries() {')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ dict(id='ss11-gate-skew', group='SS-11', repo='ANet', desc='判定不等 dack 后 5 分钟,早于对方处理探测的消息也被判 no',
+  edits=[('internal/daemon/peercred.go', 'msgTS > g.dacked+gateSkewMS:', 'msgTS > g.dacked:')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ dict(id='ss11-gate-reprobe', group='SS-11', repo='ANet', desc='no 状态永不重新探测',
+  edits=[('internal/daemon/peercred.go', '\tif g.state == gateNo && now >= g.since+gateReprobeMS {', '\tif false && g.state == gateNo && now >= g.since+gateReprobeMS {')],
+  tests=S11_CRED, full=['ANet:./internal/daemon']),
+ # ---- SR-13 (4.4.1): Reachable needs the peer's confirmation of this endpoint
+ dict(id='ss11-reachable-unconfirmed', group='SS-11', repo='ANet', desc='Reachable 不要求对方确认过本节点当前端点的 PeerCred',
+  edits=[('module/p2p/transport.go', '\treturn t.h.PeerConfirmed(aid, local.ID)', '\treturn true')],
   tests=S11_MODULE, full=['ANet:./module/p2p']),
- dict(id='ss11-card-iface', group='SS-11', repo='ANet', desc='卡片仍贡献 p2p 直连接口',
+ dict(id='ss11-card-iface', group='SS-11', repo='ANet', desc='网络卡片贡献直连接口(SSR-P1)',
   edits=[('module/p2p/card.go', 'func (m *Module) CardInterfaces(module.CardContext) []map[string]any { return nil }',
-          'func (m *Module) CardInterfaces(c module.CardContext) []map[string]any {\n\tif m.cfg.Advertise == "" {\n\t\treturn nil\n\t}\n\treturn []map[string]any{{"url": "tcp://" + m.cfg.Advertise, "protocolBinding": module.BindingP2PURI, "tenant": c.AID}}\n}')],
+          'func (m *Module) CardInterfaces(c module.CardContext) []map[string]any {\n\treturn []map[string]any{{"url": "iroh://", "tenant": c.AID}}\n}')],
   tests=S11_MODULE, full=['ANet:./module/p2p']),
- dict(id='ss11-socket-relative', group='SS-11', repo='ANet', desc='modules.p2p.socket 相对路径照常启动',
-  edits=[('internal/daemon/p2p_addr.go', '\t\tif s, ok := v.(string); !ok || !filepath.IsAbs(s) {', '\t\tif s, ok := v.(string); !ok || s == "" && !filepath.IsAbs(s) {')],
-  tests=S11_DAEMON, full=['ANet:./internal/daemon']),
- # ---- core CORE-K13a: frames are read strictly
- dict(id='ss11-strict-daemon', group='SS-11', repo='ANet', desc='module/p2p 收下带未登记成员的帧(含其中的 dack)',
-  edits=[('module/p2p/transport.go', '\t\tif m != "op" && !slices.Contains(row.must, m) && !slices.Contains(row.may, m) {',
-          '\t\tif false && m != "op" && !slices.Contains(row.must, m) && !slices.Contains(row.may, m) {')],
-  tests=S11_MODULE, full=['ANet:./module/p2p']),
- dict(id='ss11-empty-dack', group='SS-11', repo='ANet', desc='"dack":"" 当作没有 dack,不计 dack-bad-frame',
-  edits=[('module/p2p/transport.go', '\tif reply.Op == opSend && a.has["dack"] {', '\tif reply.Op == opSend && reply.DAck != "" {')],
-  tests=S11_MODULE, full=['ANet:./module/p2p']),
- dict(id='ss11-strict-peer', group='SS-11', repo='ANet', desc='anetpeer 收下带未登记成员的帧',
-  edits=[('tools/anetpeer/main.go', '\t\tif m != "op" && !slices.Contains(row.must, m) && !slices.Contains(row.may, m) {',
-          '\t\tif false && m != "op" && !slices.Contains(row.must, m) && !slices.Contains(row.may, m) {')],
-  tests=S11_PEER, full=['ANet:./tools/anetpeer']),
- # ---- anetpeer bounds what a peer or its daemon can hold
- dict(id='ss11-peer-read-deadline', group='SS-11', repo='ANet', desc='servePeers 读远端帧没有期限',
-  edits=[('tools/anetpeer/main.go', '\t_ = c.SetReadDeadline(deadline)\n', '')],
-  tests=S11_PEER, full=['ANet:./tools/anetpeer']),
- dict(id='ss11-frame-cap', group='SS-11', repo='ANet', desc='anetpeer 读一行没有长度上限',
-  edits=[('tools/anetpeer/main.go', '\t\tif len(line)+len(chunk) > max+1 {', '\t\tif false && len(line)+len(chunk) > max+1 {')],
-  tests=S11_PEER, full=['ANet:./tools/anetpeer']),
- dict(id='ss11-daemon-write-deadline', group='SS-11', repo='ANet', desc='anetpeer 写 daemon 连接没有期限',
-  edits=[('tools/anetpeer/main.go', '\t_ = d.c.SetWriteDeadline(time.Now().Add(daemonWriteTimeout))\n', '')],
-  tests=S11_PEER, full=['ANet:./tools/anetpeer']),
+ # ---- rev 3 N-4: admission on a fresh connection
+ dict(id='ss11-admit-fresh-conn', group='SS-11', repo='ANet', desc='兑换令牌走签名侧的共享连接(端点 ID 与身份请求同连接)',
+  edits=[('internal/peerlink/tokens.go', 'c.post(ctx, c.anonClient(), h.API+routeAdmit, body, nil)', 'c.post(ctx, c.signedClient(), h.API+routeAdmit, body, nil)')],
+  tests=S11_LINK, full=['ANet:./internal/peerlink']),
  # ---- coredet: null and undefined (core CORE-E4, revision 7)
  dict(id='ss11-null', group='SS-11', repo='ANetCore', desc='UnmarshalStrict 把解进非指针目标的 null 当零值收下(去掉 null 检查)',
   edits=[('coredet/null.go', '\t\tcase tg.t != nil && !nullable(tg.t):\n\t\t\treturn w.errAt(false, tg.t)\n', '')],

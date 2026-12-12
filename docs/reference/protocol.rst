@@ -212,8 +212,9 @@ and the inner signature. Nothing in it names the sender.
   hub.
 
 A recipient hands a capability to a peer inside a sealed message (the *grant*). A
-class ``contact`` capability may carry the direct address of the recipient. A
-one-shot capability is bound to one interaction.
+class ``contact`` peer capability may carry the recipient's peer locator (Grant key 7). Grant
+key 8 lists the recipient's standby mailbox hubs; an empty key 8 states that the issuer parses
+keys 7 and 8. A one-shot capability is bound to one interaction.
 
 Delivery confirmation
 ~~~~~~~~~~~~~~~~~~~~~
@@ -232,12 +233,15 @@ message.
 Direct connections
 ~~~~~~~~~~~~~~~~~~
 
-Nodes can also exchange envelopes directly, over lines of JSON on a TCP connection
-between two ``anetpeer`` processes. Each frame carries ``v: 3``. The operations are
-``hello``, ``send`` (with the answer), ``recv``, ``ack``, ``nack`` and ``error``.
-The envelope inside is the same sealed envelope as on the hub path. The connection is
-plain TCP; the content is encrypted, but an observer sees the size of the envelope, its
-recipient and the credential identifier. A direct address is given only to contacts.
+Nodes can also exchange envelopes directly, over QUIC with the ALPN ``anet/1``, through a relay
+of the node's own hubs first and then on a direct path. One stream carries one delivery: a
+``LinkDeliver`` header (the recipient AID and the envelope size), the envelope, and a
+``LinkAnswer`` (``ack`` with the recipient's ``dack``, ``nack``, ``busy``, ``bad`` or
+``unknown_to``). The envelope is the same sealed envelope as on the hub path. ``unknown_to`` is the
+same answer for an identity that is not hosted and for one that does not admit the sender. The
+locator a contact dials (``PeerCred``: endpoint identifier, relay URL, up to four public
+addresses, expiry) travels only in Grant key 7 of a contact peer capability; Grant key 5 of 0.3.x
+is retired. See :ref:`topics-peer-to-peer`.
 
 
 Signed requests to a hub
