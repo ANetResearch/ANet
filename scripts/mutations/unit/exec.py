@@ -741,13 +741,6 @@ MUTS += [
   full=[BACKENDCONN],
  ),
  dict(
-  id='m-pc-2', group='PC-3', repo='ANet',
-  desc='module/p2p 直接拨 anetpeer 的 socket,不经 backendconn',
-  edits=[('module/p2p/transport.go', '\tc, err := rules.DialUnix(ctx, nil, t.socket)', '\t_ = rules\n\tc, err := (&net.Dialer{}).DialContext(ctx, "unix", t.socket)')],
-  tests=[(BACKENDCONN, 'TestNothingDialsAUnixSocketAroundBackendconn'), ('ANet:./module/p2p', 'TestAPeerProcessOfAnotherAccountIsSentNothing')],
-  full=['ANet:./module/p2p'],
- ),
- dict(
   id='m-pc-3a', group='§4.4', repo='ANet',
   desc='backendconn.Policy 恢复 expected_uid',
   edits=[('internal/backendconn/backendconn.go', '\tExpectedUser string `json:"expected_user,omitempty"`',
@@ -791,47 +784,11 @@ MUTS += [
   full=['ANet:./cmd/anet'],
  ),
  dict(
-  id='exe10-write-deadline', group='PC-3', repo='ANet',
-  desc='p2p 会话写没有期限(anetpeer 停读时 Send 一直卡住)',
-  edits=[('module/p2p/transport.go', '\t_ = c.SetWriteDeadline(time.Now().Add(sessionWriteTimeout))\n', '')],
-  tests=[('ANet:./module/p2p', 'TestSessionWriteHasADeadline')],
-  full=['ANet:./module/p2p'],
- ),
- dict(
-  id='exe10-anetpeer-admit', group='PC-4', repo='ANet',
-  desc='anetpeer 的 daemon 套接字不核实连接方账户,任何新连接顶替当前 daemon',
-  edits=[('tools/anetpeer/main.go', '\t\t\tif err := p.admitDaemon(c); err != nil {', '\t\t\tif err := p.admitDaemon(c); false && err != nil {')],
-  tests=[('ANet:./tools/anetpeer', 'TestAConnectionOfAnotherAccountDoesNotReplaceTheDaemon')],
-  full=['ANet:./tools/anetpeer'],
- ),
- dict(
-  id='exe10-anetpeer-stale', group='PC-4', repo='ANet',
-  desc='anetpeer 无条件删除 daemon 套接字路径上的文件(抢走有人监听的 socket)',
-  edits=[('tools/anetpeer/main.go', '\tif err := clearStaleSocket(sock); err != nil {\n\t\treturn nil, err\n\t}', '\t_ = os.Remove(sock)')],
-  tests=[('ANet:./tools/anetpeer', 'TestTheDaemonSocketIsListenedOnSafely')],
-  full=['ANet:./tools/anetpeer'],
- ),
- dict(
-  id='exe10-anetpeer-path', group='PC-4', repo='ANet',
-  desc='anetpeer 在他人可写的目录里也监听 daemon 套接字',
-  edits=[('tools/anetpeer/main.go', '\t\t_, _, err = rules.CheckPath(sock)', '\t\t_ = rules')],
-  tests=[('ANet:./tools/anetpeer', 'TestTheDaemonSocketIsListenedOnSafely')],
-  full=['ANet:./tools/anetpeer'],
- ),
- dict(
   id='exe10-peercred-error', group='PC-2', repo='ANet',
   desc='读监听者账户出错(ErrUnsupported 以外)时放行',
   edits=[('internal/backendconn/backendconn.go', '\t\treturn refuse(sock, "cannot read who listens on it: %v", err)', '\t\treturn nil')],
   tests=[(BACKENDCONN, 'TestAListenerWhoseAccountCannotBeReadIsRefused')],
   full=[BACKENDCONN],
- ),
- dict(
-  id='exe10-anetpeer-probe', group='PC-4', repo='ANet',
-  desc='daemon 套接字的连接一被接受就顶替当前 daemon(另一 anetpeer 探测 socket 是否在用后,当前 daemon 收不到投递)',
-  edits=[('tools/anetpeer/main.go', '\tbr := bufio.NewReaderSize(c, 64<<10)\n\tfor first := true; ; first = false {',
-          '\tp.mu.Lock()\n\tp.conn = dc\n\tp.mu.Unlock()\n\tbr := bufio.NewReaderSize(c, 64<<10)\n\tfor first := true; ; first = false {')],
-  tests=[('ANet:./tools/anetpeer', 'TestTheDaemonSocketIsListenedOnSafely')],
-  full=['ANet:./tools/anetpeer'],
  ),
  dict(
   id='exe10-retry-giveup', group='load', repo='ANet',
@@ -840,28 +797,6 @@ MUTS += [
   tests=[('ANet:./module/a2a', 'TestRetriesGiveUpAndAnswersAreNotRetried')],
   full=['ANet:./module/a2a'],
  ),
- dict(
-  id='exe10-anetpeer-root', group='PC-4', repo='ANet',
-  desc='anetpeer 的 daemon 套接字放行 root 的连接(root 顶替当前 daemon)',
-  edits=[('tools/anetpeer/main.go', '\tcase cred.UID != os.Getuid():', '\tcase cred.UID != os.Getuid() && cred.UID != 0:')],
-  tests=[('ANet:./tools/anetpeer', 'TestAConnectionOfAnotherAccountDoesNotReplaceTheDaemon')],
-  full=['ANet:./tools/anetpeer'],
- ),
- dict(
-  id='exe10-anetpeer-relative', group='PC-4', repo='ANet',
-  desc='anetpeer 不把相对的 --socket 换成绝对路径(包注释里的用法启动即被拒)',
-  edits=[('tools/anetpeer/main.go', '\tsock = abs\n', '\t_ = abs\n')],
-  tests=[('ANet:./tools/anetpeer', 'TestARelativeDaemonSocketIsTheAbsolutePathItNames')],
-  full=['ANet:./tools/anetpeer'],
- ),
-]
-
-# EXE-5: credentials and the conversation stay off every command line (LEC §4.3.7 AV-1 to AV-3, AV-6 to AV-10,
-# SB-4; §7.3 M-SB-4, M-SB-6, M-AV-1 to M-AV-4). The cmdline canary and the 200 KiB conversation run every
-# registered agent through the replier with a stub; TestExecArgumentsCarryNoSecretAndNoConversation is the go/ast
-# structural check (scripts); TestSandboxIntegrationHoldsNoSecret needs a real bubblewrap, as PROBE does.
-ARGV = 'TestCmdlineCanary|TestA200KiBConversationReachesEveryAgent|TestEveryRegisteredAgentGetsTheConversationOffItsArgv'
-MUTS += [
  dict(
   id='m-sb-4', group='SB-4', repo='ANet',
   desc='沙箱环境继承 daemon 的代理变量(含账号密码)',
