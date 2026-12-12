@@ -56,6 +56,7 @@ Getting help
    topics/preview
    topics/payments
    topics/modules
+   topics/network-bench
    topics/shell
 
 .. toctree::

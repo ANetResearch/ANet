@@ -1,0 +1,1066 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "flat",
+   "-stacks",
+   "tcp,libp2p,iroh,easytier,ironwood,pinecone",
+   "-scenarios",
+   "connect,rtt,throughput,relay",
+   "-warm",
+   "30",
+   "-cold",
+   "5",
+   "-rtt",
+   "100",
+   "-sizes",
+   "1MiB,100MiB",
+   "-relay-runs",
+   "3",
+   "-wait",
+   "20s",
+   "-opts",
+   "{\"stun\":\"11.0.0.10:3478\"}",
+   "-out",
+   "results/lab-flat.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-12T13:27:31Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "mode": "lab:flat",
+  "os": "linux/amd64",
+  "started": "2026-12-12T13:17:15Z",
+  "reruns": [
+   {
+    "stack": "libp2p",
+    "scenario": "connect",
+    "reason": "conn_rate_limit off (go-libp2p default per-IP limit refused the quick dials)",
+    "args": [
+     "-lab",
+     "flat",
+     "-stacks",
+     "libp2p",
+     "-scenarios",
+     "connect",
+     "-warm",
+     "30",
+     "-cold",
+     "5",
+     "-opts",
+     "{\"stun\":\"11.0.0.10:3478\"}",
+     "-out",
+     "results/lab-flat-libp2p-connect.json"
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 82.078
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 90.679
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 122.037
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 81.386
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 82.498
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 82.498
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.423
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 43.015
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 43.846
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 326.259,
+    "path": "direct"
+   },
+   "value": 25.711499146383698
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 1508.567,
+    "path": "direct"
+   },
+   "value": 556.0646626898242
+  },
+  {
+   "stack": "tcp",
+   "scenario": "relay",
+   "metric": "supported",
+   "unit": "bool",
+   "note": "the stack has no relay",
+   "value": 0
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.049
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 44.335
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 45.174
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 228.959,
+    "path": "direct"
+   },
+   "value": 36.63803563083347
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 3426.771,
+    "path": "direct"
+   },
+   "value": 244.79628198090853
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 120.30024121404375
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 428.712
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 100
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 27.869
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 84.960179
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 92.085219
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 97.821909
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 91.361363
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 101.736565
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 101.736565
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.603570999999995
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 43.669267999999995
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 46.628622
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 342.63711,
+    "path": "direct"
+   },
+   "value": 24.48248527428917
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 3774.658948,
+    "path": "direct"
+   },
+   "value": 222.2348592432357
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 124.60193436334747
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 179.394629
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 100
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 82.191802
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 85.413
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 92.921
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 1198.16
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1184.337
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1189.318
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1189.318
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.52
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 45.174
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 46.285
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 2797.408,
+    "path": "direct"
+   },
+   "value": 2.998707374826983
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 273372.325,
+    "path": "direct"
+   },
+   "value": 3.0685651885208207
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 3.1016036176837014
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 248.228
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 100
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 2583.738
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 126.085522
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 176.929394
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 2261.631937
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2260.158894
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2268.986343
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2268.986343
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.894452
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 42.890371
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 43.781526
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 294.463248,
+    "path": "direct"
+   },
+   "value": 28.48779281277234
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 2447.810093,
+    "path": "direct"
+   },
+   "value": 342.6984807354497
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "overlay"
+   },
+   "value": 48.574548809153306
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 1253.913033
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 100
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 0
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "no direct path in any run",
+   "value": null
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 128.116739
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 327.041901
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 328.984193
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 219.687116
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 220.18172
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 220.18172
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.135111
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 43.276971
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 44.455346
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 815.160084,
+    "path": "direct"
+   },
+   "value": 10.290749221719743
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 29686.4051,
+    "path": "direct"
+   },
+   "value": 28.2574059464007
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "overlay"
+   },
+   "value": 20.574617951266895
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 168.742185
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "value": 100
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 0
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 3
+   },
+   "note": "no direct path in any run",
+   "value": null
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 128.281
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 133.618
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 180.489
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 137.898
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 142.883
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 142.883
+  }
+ ]
+}

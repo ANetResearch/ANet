@@ -1,0 +1,471 @@
+.. _topics-network-bench:
+
+=================
+Network benchmark
+=================
+
+ANet delivers through its hub today: every message waits in the
+recipient's mailbox until the recipient fetches it. Direct delivery between
+nodes exists as an optional module
+(`Modules <https://docs.agentnetwork.org.cn/docs/en/latest/topics/modules.html>`_),
+whose reference peer dials a public address and nothing else.
+*ANet-Network-Bench* measures the peer-to-peer stacks that could take that
+place, with NAT traversal and relays, on equal terms: the same scenarios,
+the same simulated networks and the same driver for every candidate. The
+bench lives in ``tools/netbench`` as a separate Go module, so that no
+candidate enters ANet's own dependencies.
+
+Summary
+=======
+
+Results of 2026-12-12, measured in a simulated Internet on one machine
+(:ref:`netbench-method`):
+
+* **Hole punching through cone NATs works** for go-libp2p, iroh and
+  EasyTier: every pair reached a direct path. iroh was fastest (81 ms after
+  the first connection) and its first connection, which starts through the
+  relay, carried data after 176 ms, against 417 ms for go-libp2p.
+* **Symmetric NATs defeat every stack.** With a symmetric NAT on either
+  side, all traffic stayed on the relay. Relays are therefore part of the
+  design, not a fallback: networks in mainland China, mobile networks in
+  particular, use such NATs widely.
+* **Ironwood and Pinecone are not candidates** for the path between
+  devices: they have no NAT traversal, so every byte crosses the overlay;
+  Pinecone is no longer developed and Ironwood describes itself as
+  pre-alpha.
+* **EasyTier traverses NATs well but does not fit ANet's trust model**: a
+  network shares one secret, and the user-space proxy that avoids a TUN
+  device limits throughput. Its NAT techniques are worth adopting, the
+  program is not.
+* **Recommendation**: iroh as the transport between devices, run as an
+  out-of-process peer module, with ANet's hub for discovery and mailbox
+  delivery and ANet-operated iroh relays in mainland China and abroad.
+  go-libp2p remains the alternative written in Go, with equal NAT results
+  and a slower first connection. The decision is confirmed once the same
+  peers have run on real networks in mainland China (:ref:`netbench-next`).
+
+Candidates
+==========
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 30 56
+
+   * - Stack
+     - Version
+     - Model
+   * - ``tcp``
+     - Baseline
+     - Plain TCP, direct only, one connection per stream: the transport of
+       today's reference peer (``tools/anetpeer``).
+   * - ``libp2p``
+     - go-libp2p 0.52.0
+     - QUIC and TCP, Circuit Relay v2 with raised limits, DCUtR hole
+       punching. No DHT, mDNS or rendezvous: addresses travel only in what a
+       peer hands to its contacts.
+   * - ``iroh``
+     - iroh 1.7.0 (Rust)
+     - QUIC; connections start through a relay and move to a direct path
+       when one is found. Minimal preset: nothing is published, no public
+       relay is used.
+   * - ``ironwood``
+     - Ironwood 0712ecc
+     - Overlay that routes datagrams by public key over a spanning tree (the
+       routing core of Yggdrasil); QUIC over its packet connection.
+   * - ``pinecone``
+     - Pinecone b35aec69
+     - Overlay of P2P Matrix (no longer developed); QUIC over its packet
+       connection.
+   * - ``easytier``
+     - EasyTier 2.7.1 (Rust program)
+     - Mesh with NAT traversal tuned for networks in China; driven through
+       its SOCKS5 proxy, without a TUN device, in secure mode.
+
+What is measured
+================
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 44 30
+
+   * - Question
+     - Scenario
+     - Where
+   * - First connection latency (P50, P95, P99)
+     - ``connect``: warm dials between running endpoints and cold dials
+       between fresh endpoints
+     - Loopback; lab ``flat``
+   * - Round trip
+     - ``rtt``: 64-byte frames on one stream
+     - Loopback; lab ``flat``, ``loss1``, ``loss5``, ``loss20``
+   * - Large transfers
+     - ``throughput``: 1 MiB, 100 MiB, 1 GiB (10 GiB on request)
+     - Loopback; lab
+   * - Weak links
+     - ``rtt`` and ``throughput`` with 1 %, 5 % and 20 % loss per uplink
+     - Lab
+   * - NAT traversal and direct success rate
+     - ``relay``: two endpoints that know only each other's identity and a
+       relay, five fresh pairs per topology; share of pairs that reach a
+       direct path, and the time it takes
+     - Lab ``cone-cone``, ``cone-sym``, ``sym-sym``, ``pub-sym``
+   * - Memory per neighbour, keep-alive traffic
+     - ``idle``: one endpoint with 16, 64 and 256 neighbours
+     - Loopback
+   * - Many agents on one device
+     - ``agents``: 10 and 100 agents as streams over one endpoint, against
+       one endpoint per agent
+     - Loopback
+   * - Multi-hop routing
+     - ``multihop``: chains of 2, 4 and 8 links (overlays only)
+     - Loopback
+
+Not measured by this version: networks of 1,000 and 10,000 nodes, routing
+convergence under churn, the switch between Wi-Fi and a mobile network,
+failure of the relay and of name resolution, and attacks (Sybil identities,
+route poisoning, replay, resource exhaustion).
+
+Results
+=======
+
+Each table below is generated from the result files in
+``tools/netbench/published/2026-12-12`` by ``tools/netbench/site/tables.py``.
+A dash marks a measurement that did not complete.
+
+NAT traversal
+-------------
+
+.. list-table:: Direct paths through NAT (five fresh pairs per topology, wait 20 s)
+   :header-rows: 1
+   :widths: 14 21 21 22 22
+
+   * - Stack
+     - Cone and cone
+     - Cone and symmetric
+     - Symmetric and symmetric
+     - Public and symmetric
+   * - ``libp2p``
+     - 100 % in 129 ms
+     - relayed
+     - relayed
+     - 100 % in 127 ms
+   * - ``iroh``
+     - 100 % in 81 ms
+     - relayed
+     - relayed
+     - 100 % in 81 ms
+   * - ``easytier``
+     - 100 % in 3.7 s
+     - relayed
+     - relayed
+     - 100 % in 2.8 s
+   * - ``ironwood``
+     - overlay only
+     - overlay only
+     - overlay only
+     - overlay only
+   * - ``pinecone``
+     - overlay only
+     - overlay only
+     - overlay only
+     - overlay only
+
+.. list-table:: First connection through the relay (P50) and throughput when relayed
+   :header-rows: 1
+   :widths: 14 18 18 22 28
+
+   * - Stack
+     - Cone and cone
+     - Cone and symmetric
+     - Symmetric and symmetric
+     - Cone and symmetric, 10 MiB
+   * - ``libp2p``
+     - 417 ms
+     - 417 ms
+     - 415 ms
+     - 84 Mbit/s (relay)
+   * - ``iroh``
+     - 176 ms
+     - 175 ms
+     - 176 ms
+     - 61 Mbit/s (relay)
+   * - ``easytier``
+     - 249 ms
+     - 166 ms
+     - 166 ms
+     - 1 Mbit/s (relay)
+   * - ``ironwood``
+     - 1.3 s
+     - 1.3 s
+     - 1.3 s
+     - 50 Mbit/s (overlay)
+   * - ``pinecone``
+     - 169 ms
+     - 169 ms
+     - 170 ms
+     - 12 Mbit/s (overlay)
+
+Latency and throughput
+----------------------
+
+.. list-table:: Two public hosts, 20 ms per uplink (40 ms round trip)
+   :header-rows: 1
+   :widths: 14 14 10 10 14 14 14
+
+   * - Stack
+     - Connect, warm P50
+     - P95
+     - P99
+     - Connect, cold P50
+     - Round trip P50
+     - 100 MiB
+   * - ``tcp``
+     - 82 ms
+     - 91 ms
+     - 122 ms
+     - 81 ms
+     - 40 ms
+     - 556 Mbit/s
+   * - ``libp2p``
+     - 128 ms
+     - 134 ms
+     - 180 ms
+     - 138 ms
+     - 41 ms
+     - 245 Mbit/s
+   * - ``iroh``
+     - 85 ms
+     - 92 ms
+     - 98 ms
+     - 91 ms
+     - 41 ms
+     - 222 Mbit/s
+   * - ``easytier``
+     - 85 ms
+     - 93 ms
+     - 1.2 s
+     - 1.2 s
+     - 42 ms
+     - 3 Mbit/s
+   * - ``ironwood``
+     - 126 ms
+     - 177 ms
+     - 2.3 s
+     - 2.3 s
+     - 41 ms
+     - 343 Mbit/s
+   * - ``pinecone``
+     - 128 ms
+     - 327 ms
+     - 329 ms
+     - 220 ms
+     - 41 ms
+     - 28 Mbit/s
+
+.. list-table:: Loss on each uplink: round trip P99 and throughput
+   :header-rows: 1
+   :widths: 14 12 12 12 16 16 16
+
+   * - Stack
+     - 1 %
+     - 5 %
+     - 20 %
+     - 1 %, 10 MiB
+     - 5 %, 10 MiB
+     - 20 %, 1 MiB
+   * - ``tcp``
+     - 283 ms
+     - 296 ms
+     - 1.1 s
+     - 159.6 Mbit/s
+     - 1.5 Mbit/s
+     - 0.1 Mbit/s
+   * - ``libp2p``
+     - 110 ms
+     - 179 ms
+     - 261 ms
+     - 21.4 Mbit/s
+     - 3.3 Mbit/s
+     - 1.2 Mbit/s
+   * - ``iroh``
+     - 46 ms
+     - 155 ms
+     - 1.1 s
+     - 91.5 Mbit/s
+     - 1.6 Mbit/s
+     - 0.5 Mbit/s
+   * - ``easytier``
+     - 45 ms
+     - 2.0 s
+     - –
+     - 2.3 Mbit/s
+     - –
+     - 0.1 Mbit/s
+   * - ``ironwood``
+     - 151 ms
+     - 278 ms
+     - 1.2 s
+     - 4.3 Mbit/s
+     - 1.6 Mbit/s
+     - 0.3 Mbit/s
+   * - ``pinecone``
+     - 43 ms
+     - 350 ms
+     - 2.4 s
+     - 3.5 Mbit/s
+     - 1.4 Mbit/s
+     - –
+
+Idle cost and agents per device
+-------------------------------
+
+The loopback measurements (memory per neighbour, keep-alive traffic, agents
+on one device and multi-hop routing) are in progress; this page is updated
+when they finish.
+
+.. netbench-loopback-tables
+
+Findings
+========
+
+#. **Cone NATs are traversed reliably by three stacks.** go-libp2p (DCUtR),
+   iroh and EasyTier reached a direct path in every run when both sides
+   were behind port-restricted cone NATs, and when one side was public.
+   iroh needed 81 ms after the first connection, go-libp2p 129 ms and
+   EasyTier about 3 s.
+#. **The first connection is fastest with iroh.** iroh connects through the
+   relay first and moves to the direct path without interrupting streams;
+   its first connection carried data after 176 ms in every topology.
+   go-libp2p first reserves a slot on the relay and opens a circuit, which
+   took 417 ms.
+#. **Symmetric NATs need relays.** No stack reached a direct path when
+   either side was behind the lab's symmetric NAT, which gives every
+   destination a random external port. Carrier-grade NATs that allocate
+   ports in sequence or in blocks can sometimes be traversed by port
+   prediction, which none of the measured configurations attempted.
+   Relays near the users therefore decide the experience on such networks.
+#. **A router without an inbound firewall breaks simultaneous hole
+   punching.** In the first lab runs, iroh and EasyTier never reached a
+   direct path between two cone NATs. A capture showed why: the first
+   punching packet from one peer reached the other peer's router before that
+   peer had sent anything; the router's connection tracking recorded it,
+   and the peer's own packet towards the first peer then left from a
+   different external port, which the first peer's router refused. Home
+   routers drop such unsolicited packets in their firewall before connection
+   tracking records them, and the lab's routers now do the same. A NAT
+   without that firewall, such as a bare Linux gateway, can still show this
+   behaviour; go-libp2p's coordinated punching succeeded even then.
+#. **Throughput.** On a clean 40 ms path, go-libp2p and iroh carried
+   100 MiB at 222 to 245 Mbit/s, about 40 % of plain TCP. With 1 % loss,
+   iroh kept 91.5 Mbit/s and go-libp2p fell to 21.4 Mbit/s. At 5 % and 20 %
+   loss every stack is limited to a few megabits per second.
+#. **go-libp2p limits new connections per address.** Its resource manager
+   accepts 0.2 new connections per second from one IPv4 address after a
+   short burst, loopback excepted. The bench turns the limit off; a relay
+   that serves many devices behind one NAT would meet it.
+#. **Overlays.** Ironwood and Pinecone route everything through the overlay:
+   the hub carries every byte, and the first connection between fresh
+   nodes waits for routes to form (2.3 s for Ironwood). Pinecone's
+   throughput stays below 30 Mbit/s.
+#. **EasyTier.** Its traversal reached a direct path in every cone run, but
+   throughput through its user-space proxy stayed near 3 Mbit/s in this
+   harness, and its model of one shared secret per network conflicts with
+   ANet's sealed sender and per-identity keys.
+
+Recommendation
+==============
+
+* **Transport between devices: iroh**, run as an out-of-process peer module
+  that speaks ANet's peer-stack protocol, so that its Rust implementation
+  stays outside ANet's Go binary. go-libp2p is the alternative if the
+  module must be written in Go.
+* **The hub stays the mailbox and the directory.** It delivers while no
+  direct path exists, and it tells peers how to reach each other; it does
+  not need to carry the traffic of direct paths.
+* **ANet operates its own relays** in mainland China and abroad, next to the
+  hubs: symmetric NATs make them carry a large share of traffic, and public
+  relays abroad add latency and depend on cross-border links.
+* **One endpoint per device**, shared by the agents on it, with a stream per
+  agent: one connection then carries the traffic of every agent, so
+  keep-alive traffic and NAT bindings do not grow with the number of agents.
+* **ANet adopts EasyTier's techniques, not the program**: NAT type detection
+  with STUN, port prediction for sequential symmetric NATs, and relays
+  close to users.
+
+.. _netbench-next:
+
+Next measurements
+=================
+
+* The same peers on real networks in mainland China: the broadband and
+  mobile networks of the three carriers, with relays in mainland China and
+  abroad.
+* Networks of 1,000 and 10,000 nodes, routing convergence and churn.
+* The switch between Wi-Fi and a mobile network, and phones that suspend
+  applications in the background.
+* Failure of a relay or a hub, and the attacks listed above.
+
+.. _netbench-method:
+
+Method
+======
+
+Bench peers
+-----------
+
+Each stack is a *bench peer*: a program that reads requests as JSON lines
+on its standard input and answers on its standard output, the way the
+daemon already drives an out-of-process peer stack. The requests are
+``start`` (a peer or a relay), ``dial``, ``path``, ``wait_direct``,
+``rtt``, ``send``, ``hold``, ``close``, ``stats`` and ``stop``; between
+peers every stream starts with one byte that selects echo, sink or hold.
+``tools/netbench/PROTOCOL.md`` is the contract; ``netbench conform`` checks
+a stack against it before it is measured. Time is measured inside each peer
+with a monotonic clock.
+
+The laboratory
+--------------
+
+The lab is a small Internet built from Linux network namespaces on one
+machine (Intel Xeon E5-2603 v4, 8 CPUs, Linux 6.8):
+
+.. code-block:: text
+
+                nb-relay 11.0.0.10
+                      |
+    nb-pub1 11.0.0.21 -+- nb-inet (bridge, 11.0.0.0/24) -+- nb-pub2 11.0.0.22
+                      |                                 |
+          nb-nat1 11.0.0.31                  nb-nat2 11.0.0.32
+              |                                  |
+          nb-lan1 192.168.1.2                nb-lan2 192.168.2.2
+
+The NAT routers translate with the kernel's ``MASQUERADE``, which keeps one
+external port per internal address and port and admits only replies from
+the endpoint that was contacted (a port-restricted cone), or with
+``MASQUERADE --random-fully``, which gives every new destination a new
+external port (a symmetric NAT). Like home routers, they drop unsolicited
+packets from the Internet. A STUN responder on the relay host gives stacks
+that learn their mapped address from STUN what the relays of the other
+stacks tell their clients. ``netem`` adds 20 ms to every uplink, and loss
+where a topology says so.
+
+Running it
+==========
+
+.. code-block:: sh
+
+   cd tools/netbench
+   go build -o bin/netbench ./cmd/netbench
+   ./bin/netbench build                    # every stack
+   ./bin/netbench conform -stack iroh
+   ./bin/netbench run -stacks tcp,libp2p,iroh -scenarios connect,rtt,throughput,idle,agents
+   sudo true && ./bin/netbench lab up cone-sym
+   ./bin/netbench run -lab cone-sym -stacks libp2p,iroh,easytier -scenarios relay
+   ./bin/netbench lab down
+   ./bin/netbench report results/*.json
+
+``campaign.sh`` runs the lab part of this report. The lab needs ``sudo``
+for ``ip``, ``iptables`` and ``tc`` inside the ``nb-*`` namespaces; it never
+changes the host's own interfaces, routes or firewall. The driver stops
+only the processes it started, by their recorded process identifiers, also
+when it is interrupted.

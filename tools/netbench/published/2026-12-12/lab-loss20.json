@@ -1,0 +1,271 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "loss20",
+   "-stacks",
+   "tcp,libp2p,iroh,easytier,ironwood,pinecone",
+   "-scenarios",
+   "rtt,throughput",
+   "-rtt",
+   "100",
+   "-sizes",
+   "1MiB",
+   "-opts",
+   "{\"stun\":\"11.0.0.10:3478\"}",
+   "-out",
+   "results/lab-loss20.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-12T14:40:48Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "mode": "lab:loss20",
+  "os": "linux/amd64",
+  "started": "2026-12-12T14:31:36Z"
+ },
+ "rows": [
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.398
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 887.563
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1091.959
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 82708.945,
+    "path": "direct"
+   },
+   "value": 0.10142322574662269
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.776
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 182.229
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 261.065
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 6844.312,
+    "path": "direct"
+   },
+   "value": 1.2256320284639275
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.728781999999995
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 683.495677
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1105.549752
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 15378.523711,
+    "path": "direct"
+   },
+   "value": 0.5454755058185311
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "error",
+   "unit": "",
+   "note": "easytier/peer14 rtt: round trip 76: read tcp 127.0.0.1:60946-\u003e127.0.0.1:41873: i/o timeout",
+   "value": null
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 130215.656,
+    "path": "direct"
+   },
+   "value": 0.06442088653302949
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.943961
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 726.539333
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1152.052026
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 25930.901418,
+    "path": "direct"
+   },
+   "value": 0.3234985110921376
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.711881
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 899.102808
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 2437.931739
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "error",
+   "unit": "",
+   "note": "pinecone/peer24 dial: timeout: context deadline exceeded",
+   "value": null
+  }
+ ]
+}
