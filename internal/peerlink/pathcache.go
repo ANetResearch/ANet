@@ -31,21 +31,9 @@ const (
 	maxPathCacheBytes = 128 << 10
 )
 
-// pathCacheFile is the CoreDet encoding of paths.cbor: {1: v = 1, 2: [entry, ...]} with the entries
-// in increasing endpoint order.
-type pathCacheFile struct {
-	V       uint64           `cbor:"1,keyasint"`
-	Entries []pathCacheEntry `cbor:"2,keyasint"`
-}
-
-// pathCacheEntry is {1: endpoint bstr 32, 2: addr bstr (6 or 18 bytes, as PeerCred key 4),
-// 3: at uint ms, 4: rtt_ms uint}.
-type pathCacheEntry struct {
-	ID    []byte `cbor:"1,keyasint"`
-	Addr  []byte `cbor:"2,keyasint"`
-	At    uint64 `cbor:"3,keyasint"`
-	RTTMS uint64 `cbor:"4,keyasint"`
-}
+// paths.cbor is {1: v = 1, 2: [entry, ...]} with the entries in increasing endpoint order, each
+// entry {1: endpoint bstr 32, 2: addr bstr (6 or 18 bytes, as PeerCred key 4), 3: at uint ms,
+// 4: rtt_ms uint} (localfile.go).
 
 type pathEntry struct {
 	addr netip.AddrPort
@@ -74,25 +62,37 @@ func (c *pathCache) load(now time.Time) {
 	if err != nil || len(b) > maxPathCacheBytes {
 		return
 	}
-	var f pathCacheFile
-	if coredet.UnmarshalStrict(b, &f) != nil || f.V != 1 {
+	top, err := closedMap(b, []uint64{1, 2}, 1, 2)
+	var v uint64
+	if err != nil || field(top, 1, &v) != nil || v != 1 {
 		return // a damaged cache is no cache
 	}
-	for _, e := range f.Entries {
-		if len(e.ID) != 32 {
-			continue
-		}
-		ap, err := seal.DecodeDirect(e.Addr)
+	items, err := listOf(top, 2)
+	if err != nil {
+		return
+	}
+	for _, raw := range items {
+		e, err := closedMap(raw, []uint64{1, 2, 3, 4}, 1, 2, 3)
 		if err != nil {
 			continue
 		}
-		at := time.UnixMilli(int64(e.At))
+		var idb, addr []uint8
+		var atMS, rttMS uint64
+		if field(e, 1, &idb) != nil || field(e, 2, &addr) != nil || field(e, 3, &atMS) != nil ||
+			field(e, 4, &rttMS) != nil || len(idb) != 32 {
+			continue
+		}
+		ap, err := seal.DecodeDirect(addr)
+		if err != nil {
+			continue
+		}
+		at := time.UnixMilli(int64(atMS))
 		if now.Sub(at) > PathCacheMaxAge {
 			continue
 		}
 		var id EndpointID
-		copy(id[:], e.ID)
-		c.m[id] = pathEntry{addr: ap, at: at, rtt: time.Duration(e.RTTMS) * time.Millisecond}
+		copy(id[:], idb)
+		c.m[id] = pathEntry{addr: ap, at: at, rtt: time.Duration(rttMS) * time.Millisecond}
 	}
 }
 
@@ -137,7 +137,11 @@ func (c *pathCache) fresh(id EndpointID, now time.Time) (netip.AddrPort, bool) {
 // encode returns the file bytes, dropping entries older than PathCacheMaxAge.
 func (c *pathCache) encode(now time.Time) ([]byte, error) {
 	c.mu.Lock()
-	f := pathCacheFile{V: 1, Entries: []pathCacheEntry{}}
+	type row struct {
+		id []byte
+		m  map[uint64]any
+	}
+	rows := []row{}
 	for id, e := range c.m {
 		if now.Sub(e.at) > PathCacheMaxAge {
 			delete(c.m, id)
@@ -147,13 +151,17 @@ func (c *pathCache) encode(now time.Time) ([]byte, error) {
 		if err != nil {
 			continue
 		}
-		f.Entries = append(f.Entries, pathCacheEntry{ID: bytes.Clone(id[:]), Addr: a, At: uint64(e.at.UnixMilli()),
-			RTTMS: uint64(e.rtt.Milliseconds())})
+		idb := bytes.Clone(id[:])
+		rows = append(rows, row{idb, map[uint64]any{1: idb, 2: a, 3: uint64(e.at.UnixMilli()), 4: uint64(e.rtt.Milliseconds())}})
 	}
 	c.dirty = false
 	c.mu.Unlock()
-	sort.Slice(f.Entries, func(i, j int) bool { return bytes.Compare(f.Entries[i].ID, f.Entries[j].ID) < 0 })
-	return coredet.Marshal(&f)
+	sort.Slice(rows, func(i, j int) bool { return bytes.Compare(rows[i].id, rows[j].id) < 0 })
+	entries := make([]map[uint64]any, len(rows))
+	for i, r := range rows {
+		entries[i] = r.m
+	}
+	return coredet.Marshal(map[uint64]any{1: uint64(1), 2: entries})
 }
 
 // flush writes the file when it changed since the last write.

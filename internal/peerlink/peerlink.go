@@ -101,6 +101,12 @@ type AnswerError struct {
 	Reason string // the remote's sentence for logs, at most 64 bytes; decides nothing
 }
 
+// Momentary reports whether an answer code leaves the direct path usable: nack, busy and unknown_to
+// send the envelope to the hub without a backoff; bad starts one (4.4.4).
+func Momentary(code uint64) bool {
+	return code == peerwire.CodeNack || code == peerwire.CodeBusy || code == peerwire.CodeUnknownTo
+}
+
 func (e *AnswerError) Error() string {
 	name := answerName(e.Code)
 	if e.Reason != "" {
@@ -146,7 +152,13 @@ var (
 	ErrLocator = errors.New("peerlink: the locator offers no address this node may dial")
 	// ErrConnect: no connection within the connect budget (4.4.2 step 4); handed is false.
 	ErrConnect = errors.New("peerlink: no connection to the peer within the connect budget")
+	// ErrRelayTooLarge: nothing was sent; only a relayed path (or none yet) exists and the
+	// envelope is larger than peer.relay_max_envelope (4.4.3).
+	ErrRelayTooLarge = errors.New("peerlink: the envelope is larger than a relayed path takes")
 )
+
+// DefaultRelayMaxEnvelope is peer.relay_max_envelope's default (3.5.3).
+const DefaultRelayMaxEnvelope = 8 << 20
 
 // Counter names of the node level (4.1.9).
 const (

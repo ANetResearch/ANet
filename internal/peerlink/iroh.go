@@ -117,6 +117,9 @@ func (s *Stack) Start(ctx context.Context, cfg Config) error {
 	if cfg.RetireRelay <= 0 {
 		cfg.RetireRelay = DefaultRetireRelay
 	}
+	if cfg.RelayMaxEnvelope == 0 {
+		cfg.RelayMaxEnvelope = DefaultRelayMaxEnvelope
+	}
 	s.mu.Lock()
 	if s.started {
 		s.mu.Unlock()
@@ -835,6 +838,13 @@ func (s *Stack) Deliver(ctx context.Context, to Locator, toAID string, env []byt
 	if pc == nil && relayURL == "" && len(direct) == 0 {
 		return nil, false, ErrLocator
 	}
+	// Above peer.relay_max_envelope only an open direct path takes the envelope; a new dial is
+	// relay first, so it goes to the hub (4.4.3).
+	if cfg := s.config(); cfg != nil && uint64(len(env)) > cfg.RelayMaxEnvelope {
+		if open, kind := s.Connected(to.ID); !open || kind != nodesvc.PathDirect {
+			return nil, false, ErrRelayTooLarge
+		}
+	}
 	pc, err := s.connFor(ctx, to.ID, relayURL, direct)
 	if err != nil {
 		return nil, false, err
@@ -861,6 +871,25 @@ func (s *Stack) Deliver(ctx context.Context, to Locator, toAID string, env []byt
 		s.ctr.inc(c)
 	}
 	return dack, handed, err
+}
+
+// Usable reports whether to offers an address this node may dial: the go-iroh profile, no pin, not
+// this node's own endpoint, and a relay of the node's own relay map or the roster, or a direct
+// address that passes the address rules (4.1.5, 4.2.4). It asks nothing of the network.
+func (s *Stack) Usable(to Locator) bool {
+	ep := s.endpoint()
+	if ep == nil || to.Profile != 1 || len(to.Pin) != 0 || to.ID == endpointOf(ep.ID()) {
+		return false
+	}
+	if to.Relay != "" && s.relayAllowed(to.Relay) {
+		return true
+	}
+	for _, a := range to.Direct {
+		if s.o.rule.allowed(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // connFor returns an open connection to id with its outbound count raised, dialling when there is

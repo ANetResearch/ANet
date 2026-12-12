@@ -153,6 +153,14 @@ func (s *FakeStack) Deliver(ctx context.Context, to Locator, toAID string, env [
 	r := s.net.stacks[to.ID]
 	down := s.net.down[to.ID]
 	s.net.mu.Unlock()
+	if max := s.relayMax(); uint64(len(env)) > max {
+		s.net.mu.Lock()
+		kind := s.net.paths[to.ID]
+		s.net.mu.Unlock()
+		if kind != nodesvc.PathDirect {
+			return nil, false, ErrRelayTooLarge
+		}
+	}
 	if r == nil || down || r.isClosed() {
 		s.ctr.inc(CtrDialFail)
 		return nil, false, ErrConnect
@@ -185,6 +193,23 @@ func (s *FakeStack) Deliver(ctx context.Context, to Locator, toAID string, env [
 	case <-time.After(time.Second):
 	}
 	return dack, handed, err
+}
+
+// relayMax is the configured peer.relay_max_envelope, or its default.
+func (s *FakeStack) relayMax() uint64 {
+	if c := s.config(); c != nil && c.RelayMaxEnvelope > 0 {
+		return c.RelayMaxEnvelope
+	}
+	return DefaultRelayMaxEnvelope
+}
+
+// Usable is Stack.Usable for the fake: the profile, no pin, not itself, and a relay or a direct
+// address.
+func (s *FakeStack) Usable(to Locator) bool {
+	s.mu.Lock()
+	self := s.id
+	s.mu.Unlock()
+	return to.Profile == 1 && len(to.Pin) == 0 && to.ID != self && (to.Relay != "" || len(to.Direct) > 0)
 }
 
 func (s *FakeStack) ctxOr(ctx context.Context) context.Context {

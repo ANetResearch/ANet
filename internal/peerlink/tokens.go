@@ -317,18 +317,8 @@ func (c *TokenClient) Step(ctx context.Context) {
 
 // ---- files
 
-type tokenAdmitFile struct {
-	V     uint64            `cbor:"1,keyasint"`
-	Admit []tokenAdmitEntry `cbor:"2,keyasint"`
-}
-
-// tokenAdmitEntry is {1: hub AID, 2: endpoint bstr 32, 3: exp uint ms, 4: ts uint ms}.
-type tokenAdmitEntry struct {
-	Hub      string `cbor:"1,keyasint"`
-	Endpoint []byte `cbor:"2,keyasint"`
-	Exp      uint64 `cbor:"3,keyasint"`
-	TS       uint64 `cbor:"4,keyasint"`
-}
+// admit.cbor is {1: v = 1, 2: [{1: hub AID, 2: endpoint bstr 32, 3: exp uint ms, 4: ts uint ms},
+// ...]} with the entries in hub order (localfile.go).
 
 const maxAdmitFileBytes = 64 << 10
 
@@ -355,13 +345,8 @@ func (c *TokenClient) load() {
 		}
 	}
 	if b, err := os.ReadFile(c.admitPath()); err == nil && len(b) <= maxAdmitFileBytes {
-		var f tokenAdmitFile
-		if coredet.UnmarshalStrict(b, &f) == nil && f.V == 1 {
-			for _, e := range f.Admit {
-				if len(e.Endpoint) == ed25519.PublicKeySize && e.Hub != "" {
-					c.admit[e.Hub] = &admission{Endpoint: e.Endpoint, Exp: e.Exp, TS: e.TS}
-				}
-			}
+		for hub, a := range decodeAdmitFile(b) {
+			c.admit[hub] = a
 		}
 	}
 }
@@ -383,23 +368,52 @@ func (c *TokenClient) saveAdmitLocked() {
 	if c.cfg.Dir == "" {
 		return
 	}
-	f := tokenAdmitFile{V: 1, Admit: []tokenAdmitEntry{}}
 	hubs := make([]string, 0, len(c.admit))
 	for h := range c.admit {
 		hubs = append(hubs, h)
 	}
 	sort.Strings(hubs)
+	entries := []map[uint64]any{}
 	for _, h := range hubs {
 		a := c.admit[h]
-		f.Admit = append(f.Admit, tokenAdmitEntry{Hub: h, Endpoint: a.Endpoint, Exp: a.Exp, TS: a.TS})
+		entries = append(entries, map[uint64]any{1: h, 2: a.Endpoint, 3: a.Exp, 4: a.TS})
 	}
-	b, err := coredet.Marshal(&f)
+	b, err := coredet.Marshal(map[uint64]any{1: uint64(1), 2: entries})
 	if err == nil {
 		err = writeFileAtomic(c.admitPath(), b)
 	}
 	if err != nil {
 		c.logf("node: admit.cbor: %v", err)
 	}
+}
+
+// decodeAdmitFile reads admit.cbor; a damaged file or entry gives nothing.
+func decodeAdmitFile(b []byte) map[string]*admission {
+	out := map[string]*admission{}
+	top, err := closedMap(b, []uint64{1, 2}, 1, 2)
+	var v uint64
+	if err != nil || field(top, 1, &v) != nil || v != 1 {
+		return out
+	}
+	items, err := listOf(top, 2)
+	if err != nil {
+		return out
+	}
+	for _, raw := range items {
+		e, err := closedMap(raw, []uint64{1, 2, 3, 4}, 1, 2, 3, 4)
+		if err != nil {
+			continue
+		}
+		var hub string
+		var ep []uint8
+		var exp, ts uint64
+		if field(e, 1, &hub) != nil || field(e, 2, &ep) != nil || field(e, 3, &exp) != nil || field(e, 4, &ts) != nil ||
+			hub == "" || len(ep) != ed25519.PublicKeySize {
+			continue
+		}
+		out[hub] = &admission{Endpoint: ep, Exp: exp, TS: ts}
+	}
+	return out
 }
 
 func (c *TokenClient) state(hub string) *hubTokens {
