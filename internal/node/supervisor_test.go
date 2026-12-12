@@ -205,3 +205,42 @@ func TestRunRestarting(t *testing.T) {
 		}
 	}
 }
+
+// Remove (anet uninstall) takes the node off each service manager through its own command.
+func TestServiceRemove(t *testing.T) {
+	var calls []string
+	restore := runCmd
+	t.Cleanup(func() { runCmd = restore })
+	runCmd = func(name string, args ...string) ([]byte, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		return []byte("Status: Ready\n"), nil
+	}
+	home := t.TempDir()
+	l := Layout{Root: home}
+	if err := ensureDir(l); err != nil {
+		t.Fatal(err)
+	}
+	plist := filepath.Join(l.Dir(), "launchd.plist")
+	if err := os.WriteFile(plist, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := ServiceSpec{Name: "anet-node-test", Home: home}
+	for _, m := range []ServiceManager{systemdManager{}, launchdManager{}, schtasksManager{}} {
+		if err := m.Remove(spec); err != nil {
+			t.Errorf("%s: %v", m.Kind(), err)
+		}
+	}
+	got := strings.Join(calls, "\n")
+	for _, want := range []string{"systemctl --user reset-failed anet-node-test.service", "launchctl bootout gui/",
+		`schtasks /Delete /F /TN \ANet\anet-node-test`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	if _, err := os.Stat(plist); err == nil {
+		t.Error("launchd.plist kept")
+	}
+	if err := (launchdManager{}).Remove(spec); err != nil {
+		t.Errorf("a second remove: %v", err)
+	}
+}

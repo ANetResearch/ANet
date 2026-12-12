@@ -32,20 +32,17 @@ const nodeStartWait = 20 * time.Second
 // nodeEndWait bounds the wait for a node that ends (anet stop of its last identity, stop --all).
 const nodeEndWait = 45 * time.Second
 
-// extractNodeHome takes the hidden global flag --node-home <dir> (a node started by a Windows
-// scheduled task, which cannot set environment variables) and sets ANET_HOME from it.
+// extractNodeHome takes the hidden global flag --node-home <dir> in the first position (a node
+// started by a Windows scheduled task, which cannot set environment variables) and sets ANET_HOME
+// from it. Elsewhere on the command line the words are left to the command.
 func extractNodeHome(args []string) []string {
-	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		if args[i] == node.NodeHomeFlag && i+1 < len(args) {
-			_ = os.Setenv("ANET_HOME", args[i+1])
-			_ = os.Unsetenv("ANET_DATA_DIR")
-			i++
-			continue
-		}
-		out = append(out, args[i])
+	if len(args) >= 2 && args[0] == node.NodeHomeFlag {
+		_ = os.Setenv("ANET_HOME", args[1])
+		_ = os.Unsetenv("ANET_DATA_DIR")
+		_ = os.Unsetenv("ANET_ID")
+		return args[2:]
 	}
-	return out
+	return args
 }
 
 // runNodeDaemon is `anet daemon [--all]`: the node in the foreground, hosting the selected identity

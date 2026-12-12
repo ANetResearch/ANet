@@ -124,6 +124,9 @@ node is not restarted after a fatal error. ``anet doctor`` reports the
 arrangement in its ``node.service`` check. ``ANET_SUPERVISOR`` may also name
 ``systemd``, ``launchd`` or ``schtasks`` explicitly.
 
+``anet uninstall`` stops the node and takes it off the service manager (it
+unloads the launchd agent and deletes the scheduled task).
+
 ``anet daemon`` runs the node in the foreground, for a service unit written by
 the operator; such a unit should restart on failure and not after status 0 or
 78.

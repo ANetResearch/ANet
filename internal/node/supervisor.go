@@ -24,6 +24,7 @@ package node
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"os"
@@ -76,6 +77,8 @@ type ServiceManager interface {
 	Start(spec ServiceSpec) error
 	// Check reports the service's state.
 	Check(name string) ServiceState
+	// Remove takes the service off the service manager (anet uninstall); the node has ended.
+	Remove(spec ServiceSpec) error
 }
 
 // runCmd runs a service manager's command; tests replace it.
@@ -244,6 +247,12 @@ func (systemdManager) Check(name string) ServiceState {
 	return st
 }
 
+// Remove clears a failed state of the transient unit (a unit that ended is collected already).
+func (systemdManager) Remove(spec ServiceSpec) error {
+	_, _ = runCmd("systemctl", "--user", "reset-failed", spec.Name+".service")
+	return nil
+}
+
 // --- launchd ---------------------------------------------------------------------------------
 
 type launchdManager struct{}
@@ -364,18 +373,26 @@ func (launchdManager) Check(name string) ServiceState {
 			fmt.Sscan(v, &st.PID)
 			st.Active = st.PID > 0
 		}
-		if v, ok := strings.CutPrefix(ln, "runs = "); ok {
-			var runs int
-			fmt.Sscan(v, &runs)
-			if runs > 1 {
-				st.Restarts = runs - 1
-			}
-		}
+		// launchd counts every start in "runs" (a start by anet up after a normal end too), so
+		// it gives no count of restarts after a failure; the last exit status is reported.
 		if v, ok := strings.CutPrefix(ln, "state = "); ok {
-			st.Detail = v
+			st.Detail = v + st.Detail
+		}
+		if v, ok := strings.CutPrefix(ln, "last exit code = "); ok {
+			st.Detail += ", last exit code " + v
 		}
 	}
 	return st
+}
+
+// Remove unloads the agent and deletes its property list.
+func (launchdManager) Remove(spec ServiceSpec) error {
+	_, _ = runCmd("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), launchdLabel(spec.Name)))
+	err := os.Remove(filepath.Join(Layout{Root: spec.Home}.Dir(), "launchd.plist"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // --- Windows scheduled task ------------------------------------------------------------------
@@ -527,6 +544,17 @@ func (schtasksManager) Check(name string) ServiceState {
 
 // restartThrottle is the least time between two starts by RunRestarting; tests shorten it.
 var restartThrottle = 10 * time.Second
+
+// Remove deletes the scheduled task.
+func (schtasksManager) Remove(spec ServiceSpec) error {
+	if st := (schtasksManager{}).Check(spec.Name); !st.Installed {
+		return nil
+	}
+	if out, err := runCmd("schtasks", "/Delete", "/F", "/TN", `\ANet\`+spec.Name); err != nil {
+		return fmt.Errorf("schtasks /Delete: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
 
 // RunRestarting runs the node as a child process (exe with args, the current environment) and
 // starts it again after a non-zero exit status other than ExitConfig, at most once per 10 s; it
