@@ -37,6 +37,10 @@ Results of 2026-12-12, measured in a simulated Internet on one machine
   network shares one secret, and the user-space proxy that avoids a TUN
   device limits throughput. Its NAT techniques are worth adopting, the
   program is not.
+* **Idle connections are cheap with iroh**: about 80 KiB of keep-alive
+  traffic per hour and 110 to 240 KiB of memory per connection. Agents on
+  one device share one endpoint, which keeps a device with 100 agents at
+  17 MiB.
 * **Recommendation**: iroh as the transport between devices, run as an
   out-of-process peer module, with ANet's hub for discovery and mailbox
   delivery and ANet-operated iroh relays in mainland China and abroad.
@@ -319,11 +323,127 @@ Latency and throughput
 Idle cost and agents per device
 -------------------------------
 
-The loopback measurements (memory per neighbour, keep-alive traffic, agents
-on one device and multi-hop routing) are in progress; this page is updated
-when they finish.
+These measurements ran on the loopback interface of the same machine,
+without NAT, delay or loss, so that memory and traffic belong to the stack
+alone. A centre node holds idle connections to 16, 64 and 256 neighbours.
+Memory per neighbour is the growth of the centre's resident memory divided
+by the number of neighbours; keep-alive traffic is what the centre's stack
+counts in both directions, per connection and hour. Plain TCP sends nothing
+while idle and marks the floor.
 
-.. netbench-loopback-tables
+.. list-table:: Idle cost on the loopback interface: memory per neighbour and keep-alive traffic per connection
+   :header-rows: 1
+   :widths: 14 16 14 14 22
+
+   * - Stack
+     - 16 neighbours
+     - 64
+     - 256
+     - Keep-alive (16 neighbours)
+   * - ``tcp``
+     - 24 KiB
+     - 15 KiB
+     - 11 KiB
+     - 0.0 KiB/h
+   * - ``libp2p``
+     - 426 KiB
+     - 196 KiB
+     - 118 KiB
+     - 143.3 KiB/h
+   * - ``iroh``
+     - 242 KiB
+     - 143 KiB
+     - 113 KiB
+     - 79.0 KiB/h
+   * - ``easytier``
+     - 400 KiB
+     - 276 KiB
+     - –
+     - 35,792.7 KiB/h
+   * - ``ironwood``
+     - 404 KiB
+     - 206 KiB
+     - 161 KiB
+     - 52.6 KiB/h
+   * - ``pinecone``
+     - 706 KiB
+     - 461 KiB
+     - –
+     - 456.5 KiB/h
+
+EasyTier and Pinecone did not bring up 256 neighbours: dials of the last
+neighbours timed out. EasyTier exchanges routes with every neighbour, so
+its traffic per connection grows with the size of the network: 35 MiB per
+hour with 16 neighbours and 93 MiB with 64.
+
+A device runs 10 or 100 agents, either through one endpoint that holds one
+connection with a stream per agent, or with an endpoint (a process) per
+agent. The table gives the resident memory of the whole device.
+
+.. list-table:: Agents on one device: resident memory with one shared endpoint and with one endpoint per agent
+   :header-rows: 1
+   :widths: 14 18 16 16 16
+
+   * - Stack
+     - 10 agents, shared
+     - 10, separate
+     - 100, shared
+     - 100, separate
+   * - ``tcp``
+     - 5.6 MiB
+     - 54.6 MiB
+     - 5.8 MiB
+     - 547.3 MiB
+   * - ``libp2p``
+     - 23.7 MiB
+     - 236.5 MiB
+     - 24.0 MiB
+     - 2,361.8 MiB
+   * - ``iroh``
+     - 16.8 MiB
+     - 167.2 MiB
+     - 16.8 MiB
+     - 1,673.9 MiB
+   * - ``easytier``
+     - 29.4 MiB
+     - 297.0 MiB
+     - 32.2 MiB
+     - –
+   * - ``ironwood``
+     - 11.2 MiB
+     - 110.1 MiB
+     - 11.6 MiB
+     - 1,166.0 MiB
+   * - ``pinecone``
+     - 11.5 MiB
+     - 123.8 MiB
+     - 12.3 MiB
+     - 1,375.0 MiB
+
+With a shared endpoint the memory of the device does not depend on the
+number of agents; with an endpoint per agent it grows by the size of one
+endpoint per agent, 17 MiB for iroh and 24 MiB for go-libp2p. EasyTier's run
+with 100 separate endpoints failed: a dial timed out.
+
+Ironwood and Pinecone forward traffic along chains of overlay links; the
+other stacks connect end to end and have no multi-hop mode.
+
+.. list-table:: Overlays: round trip P50 across a chain of links
+   :header-rows: 1
+   :widths: 16 16 16 16
+
+   * - Stack
+     - 2 links
+     - 4 links
+     - 8 links
+   * - ``ironwood``
+     - 0.9 ms
+     - 1.5 ms
+     - 3.1 ms
+   * - ``pinecone``
+     - 1.0 ms
+     - 2.4 ms
+     - 3.9 ms
 
 Findings
 ========
@@ -367,6 +487,15 @@ Findings
    the hub carries every byte, and the first connection between fresh
    nodes waits for routes to form (2.3 s for Ironwood). Pinecone's
    throughput stays below 30 Mbit/s.
+#. **An idle connection is cheap with iroh.** It costs 110 to 240 KiB of
+   memory and about 80 KiB of keep-alive traffic per hour, about 2 MiB a
+   day, the least of the QUIC stacks; go-libp2p needs 120 to 430 KiB and
+   110 to 145 KiB per hour. Pinecone's keep-alive traffic is six times
+   iroh's and EasyTier's several hundred times, and both grow with the
+   network, which rules them out for phones.
+#. **Agents share an endpoint.** With one endpoint per device, a device
+   with 100 agents needs 17 MiB with iroh; with an endpoint per agent it
+   needs 1.6 GiB.
 #. **EasyTier.** Its traversal reached a direct path in every cone run, but
    throughput through its user-space proxy stayed near 3 Mbit/s in this
    harness, and its model of one shared secret per network conflicts with
@@ -386,8 +515,9 @@ Recommendation
   hubs: symmetric NATs make them carry a large share of traffic, and public
   relays abroad add latency and depend on cross-border links.
 * **One endpoint per device**, shared by the agents on it, with a stream per
-  agent: one connection then carries the traffic of every agent, so
-  keep-alive traffic and NAT bindings do not grow with the number of agents.
+  agent: one connection then carries the traffic of every agent, so memory,
+  keep-alive traffic and NAT bindings do not grow with the number of agents
+  (see the table of agents per device).
 * **ANet adopts EasyTier's techniques, not the program**: NAT type detection
   with STUN, port prediction for sequential symmetric NATs, and relays
   close to users.

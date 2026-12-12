@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ANet 0.3\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 14:45+0000\n"
+"POT-Creation-Date: 2026-12-12 15:33+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -20,11 +20,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:5
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:5
 msgid "Network benchmark"
 msgstr "网络基准测试"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:7
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:7
 msgid ""
 "ANet delivers through its hub today: every message waits in the "
 "recipient's mailbox until the recipient fetches it. Direct delivery "
@@ -43,17 +43,17 @@ msgstr ""
 "在同等条件下测量可能取代它的点对点协议栈（包括 NAT 穿透与中继）：所有候选使用相同的场景、相同的模拟网络与相同的驱动程序。基准测试位于 "
 "``tools/netbench``，是一个独立的 Go 模块，因此任何候选都不会进入 ANet 自身的依赖。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:19
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:19
 msgid "Summary"
 msgstr "摘要"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:21
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:21
 msgid ""
 "Results of 2026-12-12, measured in a simulated Internet on one machine "
 "(:ref:`netbench-method`):"
 msgstr "2026-12-12 的结果，在一台机器上的模拟互联网中测得（:ref:`netbench-method`）："
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:24
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:24
 msgid ""
 "**Hole punching through cone NATs works** for go-libp2p, iroh and "
 "EasyTier: every pair reached a direct path. iroh was fastest (81 ms after"
@@ -63,7 +63,7 @@ msgstr ""
 "**go-libp2p、iroh 与 EasyTier 均能穿透锥形 NAT**：每一对端点都建立了直连路径。iroh 最快（首次连接后 81 "
 "ms），其首次连接先经由中继建立，176 ms 后即可传输数据；go-libp2p 为 417 ms。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:28
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:28
 msgid ""
 "**Symmetric NATs defeat every stack.** With a symmetric NAT on either "
 "side, all traffic stayed on the relay. Relays are therefore part of the "
@@ -73,7 +73,7 @@ msgstr ""
 "**对称型 NAT 使所有协议栈都无法直连。**\\ 只要任一侧位于对称型 NAT "
 "之后，全部流量都停留在中继上。因此中继是设计的组成部分，而非备用手段：中国大陆的网络，尤其是移动网络，普遍使用此类 NAT。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:32
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:32
 msgid ""
 "**Ironwood and Pinecone are not candidates** for the path between "
 "devices: they have no NAT traversal, so every byte crosses the overlay; "
@@ -83,7 +83,7 @@ msgstr ""
 "**Ironwood 与 Pinecone 不适合作为设备之间的通路**：它们没有 NAT 穿透，每个字节都要经过覆盖网络；Pinecone "
 "已停止开发，Ironwood 自述为 pre-alpha 阶段。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:36
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:36
 msgid ""
 "**EasyTier traverses NATs well but does not fit ANet's trust model**: a "
 "network shares one secret, and the user-space proxy that avoids a TUN "
@@ -93,7 +93,17 @@ msgstr ""
 "**EasyTier 的 NAT 穿透表现良好，但不符合 ANet 的信任模型**：一个网络共享同一密钥，而为避免使用 TUN "
 "设备所采用的用户态代理限制了吞吐量。其 NAT 技术值得借鉴，程序本身不宜采用。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:40
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:40
+msgid ""
+"**Idle connections are cheap with iroh**: about 80 KiB of keep-alive "
+"traffic per hour and 110 to 240 KiB of memory per connection. Agents on "
+"one device share one endpoint, which keeps a device with 100 agents at 17"
+" MiB."
+msgstr ""
+"**iroh 的空闲连接开销很小**\\ ：每条连接每小时约 80 KiB 保活流量、110 至 240 KiB "
+"内存。一台设备上的智能体共享一个端点，运行 100 个智能体的设备因此只占用 17 MiB 内存。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:44
 msgid ""
 "**Recommendation**: iroh as the transport between devices, run as an out-"
 "of-process peer module, with ANet's hub for discovery and mailbox "
@@ -106,55 +116,62 @@ msgstr ""
 "在中国大陆及境外运营 iroh 中继。go-libp2p 是以 Go 编写的备选方案，NAT "
 "结果相同，首次连接较慢。待同一批对等程序在中国大陆的真实网络中运行之后，再确认此项决定（:ref:`netbench-next`）。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:48
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:52
 msgid "Candidates"
 msgstr "候选"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:54
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:142
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:177
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:215
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:269
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:58
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:146
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:181
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:219
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:273
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:338
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:387
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:435
 msgid "Stack"
 msgstr "协议栈"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:55
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:59
 msgid "Version"
 msgstr "版本"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:56
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:60
 msgid "Model"
 msgstr "模型"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:57
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:222
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:276
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:61
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:226
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:280
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:343
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:392
 msgid "``tcp``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:58
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:62
 msgid "Baseline"
 msgstr "基线"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:59
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:63
 msgid ""
 "Plain TCP, direct only, one connection per stream: the transport of "
 "today's reference peer (``tools/anetpeer``)."
 msgstr "普通 TCP，仅直连，每个流一条连接：即当前参考实现（``tools/anetpeer``）的传输方式。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:61
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:147
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:182
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:229
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:283
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:65
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:151
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:186
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:233
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:287
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:348
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:397
 msgid "``libp2p``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:62
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:66
 msgid "go-libp2p 0.52.0"
 msgstr "go-libp2p 0.52.0"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:63
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:67
 msgid ""
 "QUIC and TCP, Circuit Relay v2 with raised limits, DCUtR hole punching. "
 "No DHT, mDNS or rendezvous: addresses travel only in what a peer hands to"
@@ -163,194 +180,204 @@ msgstr ""
 "QUIC 与 TCP，放宽限额的 Circuit Relay v2，DCUtR 打洞。不使用 DHT、mDNS 或 "
 "rendezvous：地址只随对等方交给联系人的信息传递。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:66
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:152
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:187
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:236
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:290
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:70
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:156
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:191
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:240
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:294
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:353
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:402
 msgid "``iroh``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:67
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:71
 msgid "iroh 1.7.0 (Rust)"
 msgstr "iroh 1.7.0（Rust）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:68
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:72
 msgid ""
 "QUIC; connections start through a relay and move to a direct path when "
 "one is found. Minimal preset: nothing is published, no public relay is "
 "used."
 msgstr "QUIC；连接先经由中继建立，发现直连路径后切换过去。Minimal 预设：不发布任何信息，不使用公共中继。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:71
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:162
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:197
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:250
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:304
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:75
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:166
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:201
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:254
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:308
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:363
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:412
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:439
 msgid "``ironwood``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:72
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:76
 msgid "Ironwood 0712ecc"
 msgstr "Ironwood 0712ecc"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:73
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:77
 msgid ""
 "Overlay that routes datagrams by public key over a spanning tree (the "
 "routing core of Yggdrasil); QUIC over its packet connection."
 msgstr "按公钥在生成树上路由数据报的覆盖网络（Yggdrasil 的路由核心）；在其分组连接之上运行 QUIC。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:75
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:167
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:202
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:257
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:311
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:79
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:171
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:206
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:261
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:315
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:368
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:417
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:443
 msgid "``pinecone``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:76
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:80
 msgid "Pinecone b35aec69"
 msgstr "Pinecone b35aec69"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:77
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:81
 msgid ""
 "Overlay of P2P Matrix (no longer developed); QUIC over its packet "
 "connection."
 msgstr "P2P Matrix 的覆盖网络（已停止开发）；在其分组连接之上运行 QUIC。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:79
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:157
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:192
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:243
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:297
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:83
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:161
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:196
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:247
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:301
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:358
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:407
 msgid "``easytier``"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:80
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:84
 msgid "EasyTier 2.7.1 (Rust program)"
 msgstr "EasyTier 2.7.1（Rust 程序）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:81
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:85
 msgid ""
 "Mesh with NAT traversal tuned for networks in China; driven through its "
 "SOCKS5 proxy, without a TUN device, in secure mode."
 msgstr "针对中国网络优化 NAT 穿透的组网工具；通过其 SOCKS5 代理驱动，不使用 TUN 设备，采用安全模式。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:85
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:89
 msgid "What is measured"
 msgstr "测量内容"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:91
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:95
 msgid "Question"
 msgstr "问题"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:92
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:96
 msgid "Scenario"
 msgstr "场景"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:93
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:97
 msgid "Where"
 msgstr "环境"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:94
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:98
 msgid "First connection latency (P50, P95, P99)"
 msgstr "首次连接延迟（P50、P95、P99）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:95
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:99
 msgid ""
 "``connect``: warm dials between running endpoints and cold dials between "
 "fresh endpoints"
 msgstr "``connect``：在运行中的端点之间进行热连接，在新建端点之间进行冷连接"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:97
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:101
 msgid "Loopback; lab ``flat``"
 msgstr "回环接口；实验室 ``flat``"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:98
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:102
 msgid "Round trip"
 msgstr "往返时延"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:99
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:103
 msgid "``rtt``: 64-byte frames on one stream"
 msgstr "``rtt``：在一个流上收发 64 字节的帧"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:100
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:104
 msgid "Loopback; lab ``flat``, ``loss1``, ``loss5``, ``loss20``"
 msgstr "回环接口；实验室 ``flat``、``loss1``、``loss5``、``loss20``"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:101
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:105
 msgid "Large transfers"
 msgstr "大文件传输"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:102
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:106
 msgid "``throughput``: 1 MiB, 100 MiB, 1 GiB (10 GiB on request)"
 msgstr "``throughput``：1 MiB、100 MiB、1 GiB（可按需测 10 GiB）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:103
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:107
 msgid "Loopback; lab"
 msgstr "回环接口；实验室"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:104
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:108
 msgid "Weak links"
 msgstr "弱网"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:105
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:109
 #, python-format
 msgid "``rtt`` and ``throughput`` with 1 %, 5 % and 20 % loss per uplink"
 msgstr "每条上行链路 1 %、5 % 与 20 % 丢包下的 ``rtt`` 与 ``throughput``"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:106
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:110
 msgid "Lab"
 msgstr "实验室"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:107
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:111
 msgid "NAT traversal and direct success rate"
 msgstr "NAT 穿透与直连成功率"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:108
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:112
 msgid ""
 "``relay``: two endpoints that know only each other's identity and a "
 "relay, five fresh pairs per topology; share of pairs that reach a direct "
 "path, and the time it takes"
 msgstr "``relay``：两个端点只知道对方的身份和一个中继，每种拓扑使用五对新建端点；统计建立直连路径的比例及所需时间"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:111
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:115
 msgid "Lab ``cone-cone``, ``cone-sym``, ``sym-sym``, ``pub-sym``"
 msgstr "实验室 ``cone-cone``、``cone-sym``、``sym-sym``、``pub-sym``"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:112
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:116
 msgid "Memory per neighbour, keep-alive traffic"
 msgstr "每个邻居的内存、保活流量"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:113
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:117
 msgid "``idle``: one endpoint with 16, 64 and 256 neighbours"
 msgstr "``idle``：一个端点分别连接 16、64 与 256 个邻居"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:114
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:118
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:121
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:118
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:122
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:125
 msgid "Loopback"
 msgstr "回环接口"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:115
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:119
 msgid "Many agents on one device"
 msgstr "一台设备上的多个智能体"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:116
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:120
 msgid ""
 "``agents``: 10 and 100 agents as streams over one endpoint, against one "
 "endpoint per agent"
 msgstr "``agents``：10 个与 100 个智能体作为同一端点上的流，对比每个智能体各用一个端点"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:119
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:123
 msgid "Multi-hop routing"
 msgstr "多跳路由"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:120
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:124
 msgid "``multihop``: chains of 2, 4 and 8 links (overlays only)"
 msgstr "``multihop``：由 2、4、8 条链路组成的链（仅覆盖网络）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:123
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:127
 msgid ""
 "Not measured by this version: networks of 1,000 and 10,000 nodes, routing"
 " convergence under churn, the switch between Wi-Fi and a mobile network, "
@@ -360,11 +387,11 @@ msgstr ""
 "本版本未测量：1,000 与 10,000 个节点的网络、节点变动下的路由收敛、Wi-Fi "
 "与移动网络之间的切换、中继与域名解析的故障，以及攻击（Sybil 身份、路由投毒、重放、资源耗尽）。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:129
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:133
 msgid "Results"
 msgstr "结果"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:131
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:135
 msgid ""
 "Each table below is generated from the result files in "
 "``tools/netbench/published/2026-12-12`` by "
@@ -374,471 +401,777 @@ msgstr ""
 "下列各表由 ``tools/netbench/site/tables.py`` 根据 "
 "``tools/netbench/published/2026-12-12`` 中的结果文件生成。短横线表示该项测量未完成。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:136
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:140
 msgid "NAT traversal"
 msgstr "NAT 穿透"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:138
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:142
 msgid "Direct paths through NAT (five fresh pairs per topology, wait 20 s)"
 msgstr "穿过 NAT 的直连路径（每种拓扑五对新建端点，等待 20 s）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:143
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:178
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:147
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:182
 msgid "Cone and cone"
 msgstr "锥形与锥形"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:144
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:179
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:148
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:183
 msgid "Cone and symmetric"
 msgstr "锥形与对称型"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:145
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:180
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:149
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:184
 msgid "Symmetric and symmetric"
 msgstr "对称型与对称型"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:146
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:150
 msgid "Public and symmetric"
 msgstr "公网与对称型"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:148
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:152
 #, python-format
 msgid "100 % in 129 ms"
 msgstr "100 %，129 ms"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:149
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:150
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:154
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:155
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:159
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:160
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:153
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:154
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:158
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:159
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:163
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:164
 msgid "relayed"
 msgstr "中继"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:151
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:155
 #, python-format
 msgid "100 % in 127 ms"
 msgstr "100 %，127 ms"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:153
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:156
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:157
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:160
 #, python-format
 msgid "100 % in 81 ms"
 msgstr "100 %，81 ms"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:158
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:162
 #, python-format
 msgid "100 % in 3.7 s"
 msgstr "100 %，3.7 s"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:161
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:165
 #, python-format
 msgid "100 % in 2.8 s"
 msgstr "100 %，2.8 s"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:163
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:164
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:165
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:166
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:168
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:169
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:170
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:171
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:167
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:168
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:169
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:170
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:172
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:173
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:174
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:175
 msgid "overlay only"
 msgstr "仅覆盖网络"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:173
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:177
 msgid "First connection through the relay (P50) and throughput when relayed"
 msgstr "经由中继的首次连接（P50）与中继时的吞吐量"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:181
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:185
 msgid "Cone and symmetric, 10 MiB"
 msgstr "锥形与对称型，10 MiB"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:183
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:184
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:187
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:188
 msgid "417 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:185
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:189
 msgid "415 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:186
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:190
 msgid "84 Mbit/s (relay)"
 msgstr "84 Mbit/s（中继）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:188
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:190
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:192
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:194
 msgid "176 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:189
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:193
 msgid "175 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:191
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:195
 msgid "61 Mbit/s (relay)"
 msgstr "61 Mbit/s（中继）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:193
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:197
 msgid "249 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:194
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:195
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:198
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:199
 msgid "166 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:196
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:200
 msgid "1 Mbit/s (relay)"
 msgstr "1 Mbit/s（中继）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:198
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:199
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:200
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:202
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:203
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:204
 msgid "1.3 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:201
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:205
 msgid "50 Mbit/s (overlay)"
 msgstr "50 Mbit/s（覆盖网络）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:203
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:204
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:207
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:208
 msgid "169 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:205
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:209
 msgid "170 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:206
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:210
 msgid "12 Mbit/s (overlay)"
 msgstr "12 Mbit/s（覆盖网络）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:209
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:213
 msgid "Latency and throughput"
 msgstr "延迟与吞吐量"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:211
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:215
 msgid "Two public hosts, 20 ms per uplink (40 ms round trip)"
 msgstr "两台公网主机，每条上行链路 20 ms（往返 40 ms）"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:216
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:220
 msgid "Connect, warm P50"
 msgstr "连接，热，P50"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:217
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:221
 msgid "P95"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:218
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:222
 msgid "P99"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:219
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:223
 msgid "Connect, cold P50"
 msgstr "连接，冷，P50"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:220
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:224
 msgid "Round trip P50"
 msgstr "往返，P50"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:221
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:225
 msgid "100 MiB"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:223
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:227
 msgid "82 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:224
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:240
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:228
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:244
 msgid "91 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:225
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:229
 msgid "122 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:226
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:230
 msgid "81 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:227
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:231
 msgid "40 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:228
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:232
 msgid "556 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:230
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:258
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:234
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:262
 msgid "128 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:231
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:235
 msgid "134 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:232
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:236
 msgid "180 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:233
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:237
 msgid "138 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:234
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:241
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:255
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:262
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:238
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:245
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:259
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:266
 msgid "41 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:235
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:239
 msgid "245 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:237
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:244
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:241
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:248
 msgid "85 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:238
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:242
 msgid "92 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:239
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:243
 msgid "98 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:242
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:246
 msgid "222 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:245
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:249
 msgid "93 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:246
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:247
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:307
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:250
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:251
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:311
 msgid "1.2 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:248
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:252
 msgid "42 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:249
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:253
 msgid "3 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:251
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:255
 msgid "126 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:252
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:256
 msgid "177 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:253
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:254
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:257
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:258
 msgid "2.3 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:256
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:260
 msgid "343 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:259
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:263
 msgid "327 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:260
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:264
 msgid "329 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:261
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:265
 msgid "220 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:263
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:267
 msgid "28 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:265
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:269
 msgid "Loss on each uplink: round trip P99 and throughput"
 msgstr "每条上行链路丢包：往返 P99 与吞吐量"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:270
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:274
 msgid "1 %"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:271
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:275
 msgid "5 %"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:272
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:276
 msgid "20 %"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:273
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:277
 msgid "1 %, 10 MiB"
 msgstr "1 %，10 MiB"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:274
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:278
 msgid "5 %, 10 MiB"
 msgstr "5 %，10 MiB"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:275
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:279
 msgid "20 %, 1 MiB"
 msgstr "20 %，1 MiB"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:277
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:281
 msgid "283 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:278
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:282
 msgid "296 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:279
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:293
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:283
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:297
 msgid "1.1 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:280
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:284
 msgid "159.6 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:281
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:285
 msgid "1.5 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:282
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:303
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:286
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:307
 msgid "0.1 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:284
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:288
 msgid "110 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:285
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:289
 msgid "179 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:286
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:290
 msgid "261 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:287
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:291
 msgid "21.4 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:288
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:292
 msgid "3.3 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:289
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:293
 msgid "1.2 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:291
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:295
 msgid "46 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:292
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:296
 msgid "155 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:294
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:298
 msgid "91.5 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:295
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:309
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:299
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:313
 msgid "1.6 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:296
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:300
 msgid "0.5 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:298
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:302
 msgid "45 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:299
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:303
 msgid "2.0 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:300
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:302
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:317
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:304
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:306
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:321
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:361
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:371
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:411
 msgid "–"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:301
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:305
 msgid "2.3 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:305
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:309
 msgid "151 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:306
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:310
 msgid "278 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:308
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:312
 msgid "4.3 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:310
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:314
 msgid "0.3 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:312
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:316
 msgid "43 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:313
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:317
 msgid "350 ms"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:314
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:318
 msgid "2.4 s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:315
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:319
 msgid "3.5 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:316
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:320
 msgid "1.4 Mbit/s"
 msgstr ""
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:320
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:324
 msgid "Idle cost and agents per device"
 msgstr "空闲开销与每台设备的智能体"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:322
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:326
 msgid ""
-"The loopback measurements (memory per neighbour, keep-alive traffic, "
-"agents on one device and multi-hop routing) are in progress; this page is"
-" updated when they finish."
-msgstr "回环接口上的测量（每个邻居的内存、保活流量、一台设备上的多个智能体与多跳路由）正在进行，完成后将更新本页。"
+"These measurements ran on the loopback interface of the same machine, "
+"without NAT, delay or loss, so that memory and traffic belong to the "
+"stack alone. A centre node holds idle connections to 16, 64 and 256 "
+"neighbours. Memory per neighbour is the growth of the centre's resident "
+"memory divided by the number of neighbours; keep-alive traffic is what "
+"the centre's stack counts in both directions, per connection and hour. "
+"Plain TCP sends nothing while idle and marks the floor."
+msgstr ""
+"这些测量在同一台机器的回环接口上进行，没有 NAT、延迟或丢包，因此内存与流量只反映协议栈本身。中心节点与 16、64 和 256 "
+"个邻居保持空闲连接。每个邻居的内存是中心节点常驻内存的增长量除以邻居数；保活流量是中心节点协议栈统计的双向流量，按每条连接每小时计。普通 TCP "
+"空闲时不发送任何数据，作为下限。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:329
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:334
+msgid ""
+"Idle cost on the loopback interface: memory per neighbour and keep-alive "
+"traffic per connection"
+msgstr "回环接口上的空闲开销：每个邻居的内存与每条连接的保活流量"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:339
+msgid "16 neighbours"
+msgstr "16 个邻居"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:340
+msgid "64"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:341
+msgid "256"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:342
+msgid "Keep-alive (16 neighbours)"
+msgstr "保活流量（16 个邻居）"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:344
+msgid "24 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:345
+msgid "15 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:346
+msgid "11 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:347
+msgid "0.0 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:349
+msgid "426 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:350
+msgid "196 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:351
+msgid "118 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:352
+msgid "143.3 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:354
+msgid "242 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:355
+msgid "143 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:356
+msgid "113 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:357
+msgid "79.0 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:359
+msgid "400 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:360
+msgid "276 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:362
+msgid "35,792.7 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:364
+msgid "404 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:365
+msgid "206 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:366
+msgid "161 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:367
+msgid "52.6 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:369
+msgid "706 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:370
+msgid "461 KiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:372
+msgid "456.5 KiB/h"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:374
+msgid ""
+"EasyTier and Pinecone did not bring up 256 neighbours: dials of the last "
+"neighbours timed out. EasyTier exchanges routes with every neighbour, so "
+"its traffic per connection grows with the size of the network: 35 MiB per"
+" hour with 16 neighbours and 93 MiB with 64."
+msgstr ""
+"EasyTier 与 Pinecone 未能建立 256 个邻居的连接：最后一批邻居的拨号超时。EasyTier "
+"与每个邻居交换路由，因此每条连接的流量随网络规模增长：16 个邻居时每小时 35 MiB，64 个邻居时 93 MiB。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:379
+msgid ""
+"A device runs 10 or 100 agents, either through one endpoint that holds "
+"one connection with a stream per agent, or with an endpoint (a process) "
+"per agent. The table gives the resident memory of the whole device."
+msgstr ""
+"一台设备运行 10 或 100 "
+"个智能体：或者共用一个端点，该端点保持一条连接，每个智能体一个流；或者每个智能体一个端点（一个进程）。表中为整台设备的常驻内存。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:383
+msgid ""
+"Agents on one device: resident memory with one shared endpoint and with "
+"one endpoint per agent"
+msgstr "一台设备上的智能体：共享一个端点与每个智能体一个端点时的常驻内存"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:388
+msgid "10 agents, shared"
+msgstr "10 个智能体，共享"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:389
+msgid "10, separate"
+msgstr "10 个，各自独立"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:390
+msgid "100, shared"
+msgstr "100 个，共享"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:391
+msgid "100, separate"
+msgstr "100 个，各自独立"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:393
+msgid "5.6 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:394
+msgid "54.6 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:395
+msgid "5.8 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:396
+msgid "547.3 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:398
+msgid "23.7 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:399
+msgid "236.5 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:400
+msgid "24.0 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:401
+msgid "2,361.8 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:403
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:405
+msgid "16.8 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:404
+msgid "167.2 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:406
+msgid "1,673.9 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:408
+msgid "29.4 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:409
+msgid "297.0 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:410
+msgid "32.2 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:413
+msgid "11.2 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:414
+msgid "110.1 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:415
+msgid "11.6 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:416
+msgid "1,166.0 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:418
+msgid "11.5 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:419
+msgid "123.8 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:420
+msgid "12.3 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:421
+msgid "1,375.0 MiB"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:423
+msgid ""
+"With a shared endpoint the memory of the device does not depend on the "
+"number of agents; with an endpoint per agent it grows by the size of one "
+"endpoint per agent, 17 MiB for iroh and 24 MiB for go-libp2p. EasyTier's "
+"run with 100 separate endpoints failed: a dial timed out."
+msgstr ""
+"共享端点时，设备的内存与智能体数量无关；每个智能体一个端点时，每增加一个智能体就增加一个端点的内存：iroh 为 17 MiB，go-libp2p"
+" 为 24 MiB。EasyTier 在 100 个独立端点的测试中失败：一次拨号超时。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:428
+msgid ""
+"Ironwood and Pinecone forward traffic along chains of overlay links; the "
+"other stacks connect end to end and have no multi-hop mode."
+msgstr "Ironwood 与 Pinecone 沿覆盖网络的链路链条逐段转发流量；其他协议栈端到端连接，没有多跳模式。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:431
+msgid "Overlays: round trip P50 across a chain of links"
+msgstr "覆盖网络：经过多段链路的往返时间 P50"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:436
+msgid "2 links"
+msgstr "2 段链路"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:437
+msgid "4 links"
+msgstr "4 段链路"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:438
+msgid "8 links"
+msgstr "8 段链路"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:440
+msgid "0.9 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:441
+msgid "1.5 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:442
+msgid "3.1 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:444
+msgid "1.0 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:445
+msgid "2.4 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:446
+msgid "3.9 ms"
+msgstr ""
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:449
 msgid "Findings"
 msgstr "发现"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:331
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:451
 msgid ""
 "**Cone NATs are traversed reliably by three stacks.** go-libp2p (DCUtR), "
 "iroh and EasyTier reached a direct path in every run when both sides were"
@@ -850,7 +1183,7 @@ msgstr ""
 " 与 EasyTier 每次都建立了直连路径。首次连接之后，iroh 需要 81 ms，go-libp2p 需要 129 ms，EasyTier "
 "约需 3 s。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:336
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:456
 msgid ""
 "**The first connection is fastest with iroh.** iroh connects through the "
 "relay first and moves to the direct path without interrupting streams; "
@@ -861,7 +1194,7 @@ msgstr ""
 "**iroh 的首次连接最快。**\\ iroh 先经由中继连接，再在不中断流的情况下切换到直连路径；在所有拓扑中，其首次连接都在 176 ms "
 "后开始传输数据。go-libp2p 需要先在中继上预留位置再打开电路，耗时 417 ms。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:341
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:461
 msgid ""
 "**Symmetric NATs need relays.** No stack reached a direct path when "
 "either side was behind the lab's symmetric NAT, which gives every "
@@ -874,7 +1207,7 @@ msgstr ""
 "为每个目的地分配随机的外部端口。按顺序或按端口块分配端口的运营商级 NAT "
 "有时可以通过端口预测穿透，但所测配置均未尝试。因此在这类网络上，靠近用户的中继决定了使用体验。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:347
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:467
 msgid ""
 "**A router without an inbound firewall breaks simultaneous hole "
 "punching.** In the first lab runs, iroh and EasyTier never reached a "
@@ -892,7 +1225,7 @@ msgstr ""
 "之间始终未能建立直连路径。抓包显示了原因：一方的第一个打洞包在另一方发出任何数据之前就到达了另一方的路由器；路由器的连接跟踪记录了它，随后另一方发往第一方的数据包便从另一个外部端口发出，被第一方的路由器拒绝。家用路由器会在连接跟踪记录之前由防火墙丢弃此类主动入站的数据包，实验室的路由器现在也是如此。没有这道防火墙的"
 " NAT（例如未加配置的 Linux 网关）仍可能出现这种情况；即便如此，go-libp2p 的协调式打洞仍然成功。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:358
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:478
 #, python-format
 msgid ""
 "**Throughput.** On a clean 40 ms path, go-libp2p and iroh carried 100 MiB"
@@ -904,7 +1237,7 @@ msgstr ""
 "Mbit/s，约为普通 TCP 的 40 %。在 1 % 丢包下，iroh 保持 91.5 Mbit/s，go-libp2p 降至 21.4 "
 "Mbit/s。在 5 % 与 20 % 丢包下，所有协议栈都只有每秒数兆比特。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:362
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:482
 msgid ""
 "**go-libp2p limits new connections per address.** Its resource manager "
 "accepts 0.2 new connections per second from one IPv4 address after a "
@@ -914,7 +1247,7 @@ msgstr ""
 "**go-libp2p 按地址限制新建连接。**\\ 其资源管理器在短暂突发之后，每个 IPv4 地址每秒只接受 0.2 "
 "个新连接（回环地址除外）。基准测试关闭了这一限制；为同一 NAT 之后的大量设备服务的中继会受到它的影响。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:366
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:486
 msgid ""
 "**Overlays.** Ironwood and Pinecone route everything through the overlay:"
 " the hub carries every byte, and the first connection between fresh nodes"
@@ -924,7 +1257,29 @@ msgstr ""
 "**覆盖网络。**\\ Ironwood 与 Pinecone 的全部流量都经由覆盖网络：Hub "
 "承载每一个字节，新建节点之间的首次连接要等待路由形成（Ironwood 为 2.3 s）。Pinecone 的吞吐量始终低于 30 Mbit/s。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:370
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:490
+msgid ""
+"**An idle connection is cheap with iroh.** It costs 110 to 240 KiB of "
+"memory and about 80 KiB of keep-alive traffic per hour, about 2 MiB a "
+"day, the least of the QUIC stacks; go-libp2p needs 120 to 430 KiB and 110"
+" to 145 KiB per hour. Pinecone's keep-alive traffic is six times iroh's "
+"and EasyTier's several hundred times, and both grow with the network, "
+"which rules them out for phones."
+msgstr ""
+"**iroh 的空闲连接开销很小。**\\ 每条连接占用 110 至 240 KiB 内存，每小时约 80 KiB 保活流量，即每天约 2 "
+"MiB，是 QUIC 协议栈中最少的；go-libp2p 需要 120 至 430 KiB 内存和每小时 110 至 145 KiB "
+"流量。Pinecone 的保活流量是 iroh 的六倍，EasyTier 是其数百倍，且两者都随网络规模增长，因此不适合手机。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:496
+msgid ""
+"**Agents share an endpoint.** With one endpoint per device, a device with"
+" 100 agents needs 17 MiB with iroh; with an endpoint per agent it needs "
+"1.6 GiB."
+msgstr ""
+"**智能体共享端点。**\\ 每台设备一个端点时，运行 100 个智能体的设备使用 iroh 只需 17 MiB；每个智能体一个端点时则需要 "
+"1.6 GiB。"
+
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:499
 msgid ""
 "**EasyTier.** Its traversal reached a direct path in every cone run, but "
 "throughput through its user-space proxy stayed near 3 Mbit/s in this "
@@ -934,11 +1289,11 @@ msgstr ""
 "**EasyTier。**\\ 它在每次锥形 NAT 测试中都建立了直连路径，但在本测试环境中经其用户态代理的吞吐量始终约为 3 "
 "Mbit/s；其每个网络共享一个密钥的模型与 ANet 的密封发送方和按身份分配的密钥相冲突。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:376
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:505
 msgid "Recommendation"
 msgstr "建议"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:378
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:507
 msgid ""
 "**Transport between devices: iroh**, run as an out-of-process peer module"
 " that speaks ANet's peer-stack protocol, so that its Rust implementation "
@@ -948,14 +1303,14 @@ msgstr ""
 "**设备之间的传输层：iroh**，以进程外对等模块的方式运行，使用 ANet 的对等协议栈协议，从而使其 Rust 实现保持在 ANet 的 "
 "Go 程序之外。如果该模块必须用 Go 编写，则以 go-libp2p 为备选。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:382
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:511
 msgid ""
 "**The hub stays the mailbox and the directory.** It delivers while no "
 "direct path exists, and it tells peers how to reach each other; it does "
 "not need to carry the traffic of direct paths."
 msgstr "**Hub 继续承担邮箱与目录的职责。**\\ 在不存在直连路径时由它投递，并告知对等方如何相互连接；它不需要承载直连路径上的流量。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:385
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:514
 msgid ""
 "**ANet operates its own relays** in mainland China and abroad, next to "
 "the hubs: symmetric NATs make them carry a large share of traffic, and "
@@ -964,17 +1319,17 @@ msgstr ""
 "**ANet 运营自己的中继**，部署在中国大陆及境外、与 Hub 相邻：对称型 NAT "
 "使中继承担相当大比例的流量，而境外的公共中继会增加延迟，并依赖跨境链路。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:388
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:517
 msgid ""
 "**One endpoint per device**, shared by the agents on it, with a stream "
 "per agent: one connection then carries the traffic of every agent, so "
-"keep-alive traffic and NAT bindings do not grow with the number of "
-"agents."
+"memory, keep-alive traffic and NAT bindings do not grow with the number "
+"of agents (see the table of agents per device)."
 msgstr ""
-"**每台设备一个端点**\\ ，由设备上的智能体共享，每个智能体一个流：这样一条连接即可承载所有智能体的流量，保活流量与 NAT "
-"映射不会随智能体数量增长。"
+"**每台设备一个端点**\\ ，由设备上的智能体共享，每个智能体一个流：这样一条连接即可承载所有智能体的流量，内存、保活流量与 NAT "
+"映射不会随智能体数量增长（参见上方一台设备上的智能体表）。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:391
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:521
 msgid ""
 "**ANet adopts EasyTier's techniques, not the program**: NAT type "
 "detection with STUN, port prediction for sequential symmetric NATs, and "
@@ -983,40 +1338,40 @@ msgstr ""
 "**ANet 借鉴 EasyTier 的技术，而不采用其程序**：使用 STUN 检测 NAT 类型，对按顺序分配端口的对称型 NAT "
 "进行端口预测，并将中继部署在靠近用户的位置。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:398
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:528
 msgid "Next measurements"
 msgstr "后续测量"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:400
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:530
 msgid ""
 "The same peers on real networks in mainland China: the broadband and "
 "mobile networks of the three carriers, with relays in mainland China and "
 "abroad."
 msgstr "同一批对等程序在中国大陆真实网络上的表现：三家运营商的宽带与移动网络，中继分别位于中国大陆与境外。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:403
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:533
 msgid "Networks of 1,000 and 10,000 nodes, routing convergence and churn."
 msgstr "1,000 与 10,000 个节点的网络、路由收敛与节点变动。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:404
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:534
 msgid ""
 "The switch between Wi-Fi and a mobile network, and phones that suspend "
 "applications in the background."
 msgstr "Wi-Fi 与移动网络之间的切换，以及在后台挂起应用的手机。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:406
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:536
 msgid "Failure of a relay or a hub, and the attacks listed above."
 msgstr "中继或 Hub 的故障，以及上文列出的攻击。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:411
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:541
 msgid "Method"
 msgstr "方法"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:414
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:544
 msgid "Bench peers"
 msgstr "基准对等程序"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:416
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:546
 msgid ""
 "Each stack is a *bench peer*: a program that reads requests as JSON lines"
 " on its standard input and answers on its standard output, the way the "
@@ -1034,17 +1389,17 @@ msgstr ""
 " 与 ``stop``；对等方之间的每个流都以一个字节开头，用于选择回显、接收或保持。``tools/netbench/PROTOCOL.md``"
 " 是其契约；``netbench conform`` 在测量之前检查协议栈是否符合契约。时间在每个对等程序内部以单调时钟测量。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:427
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:557
 msgid "The laboratory"
 msgstr "实验室"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:429
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:559
 msgid ""
 "The lab is a small Internet built from Linux network namespaces on one "
 "machine (Intel Xeon E5-2603 v4, 8 CPUs, Linux 6.8):"
 msgstr "实验室是在一台机器上用 Linux 网络命名空间搭建的小型互联网（Intel Xeon E5-2603 v4，8 个 CPU，Linux 6.8）："
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:442
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:572
 msgid ""
 "The NAT routers translate with the kernel's ``MASQUERADE``, which keeps "
 "one external port per internal address and port and admits only replies "
@@ -1062,11 +1417,11 @@ msgstr ""
 "NAT）。与家用路由器一样，它们会丢弃来自互联网的主动入站数据包。中继主机上的 STUN 应答程序向通过 STUN "
 "获取映射地址的协议栈提供其他协议栈的中继所告知客户端的信息。``netem`` 为每条上行链路增加 20 ms 延迟，并按拓扑设置丢包。"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:453
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:583
 msgid "Running it"
 msgstr "运行方法"
 
-#: ../../../../../../data/projs/anet-netbench/docs/topics/network-bench.rst:467
+#: ../../../../../../data/projs/anet-netbench-docs/docs/topics/network-bench.rst:597
 msgid ""
 "``campaign.sh`` runs the lab part of this report. The lab needs ``sudo`` "
 "for ``ip``, ``iptables`` and ``tc`` inside the ``nb-*`` namespaces; it "

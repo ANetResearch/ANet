@@ -1,0 +1,1770 @@
+{
+ "meta": {
+  "args": [
+   "-stacks",
+   "tcp,libp2p,iroh,easytier,ironwood,pinecone",
+   "-scenarios",
+   "connect,rtt,throughput,idle,agents,multihop",
+   "-warm",
+   "30",
+   "-cold",
+   "5",
+   "-rtt",
+   "100",
+   "-sizes",
+   "1MiB,100MiB",
+   "-idle",
+   "2m",
+   "-out",
+   "results/loopback.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-12T15:31:25Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "mode": "loopback",
+  "os": "linux/amd64",
+  "started": "2026-12-12T14:41:33Z"
+ },
+ "rows": [
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 0.548
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 1.284
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 2.792
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1.15
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1.612
+  },
+  {
+   "stack": "tcp",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1.612
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.205
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.289
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.413
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 1.937,
+    "path": "direct"
+   },
+   "value": 4330.721734641197
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 144.813,
+    "path": "direct"
+   },
+   "value": 5792.71750464392
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 5472
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 24.25
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 0
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 5472
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 14.6875
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 0
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 5448
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n256",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 10.875
+  },
+  {
+   "stack": "tcp",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n256",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 256,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 0
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 5880
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 5628
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 5760
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 55960
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 5988
+  },
+  {
+   "stack": "tcp",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 560424
+  },
+  {
+   "stack": "tcp",
+   "scenario": "multihop",
+   "metric": "supported",
+   "unit": "bool",
+   "value": 0
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 9.391
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 14.216
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 17.181
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 18.067
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 22.26
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 22.26
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.361
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.614
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.904
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 14.829,
+    "path": "direct"
+   },
+   "value": 565.6893924067705
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 610.909,
+    "path": "direct"
+   },
+   "value": 1373.1354424308693
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 21620
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 426.5
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 143.2708740234375
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 21496
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 196.0625
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 112.52471923828125
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 21496
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n256",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 118
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n256",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 256,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 114.62310791015625
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 24000
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 24260
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 24316
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 242180
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 24580
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 2418500
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "multihop",
+   "metric": "error",
+   "unit": "",
+   "note": "2 hops: libp2p/hop956 dial: failed to dial: failed to dial 12D3KooWBb9CLz1rXh6gdQTTA2Z9AwdXQTWYNSvamvsTa64wGCgW: no addresses",
+   "value": null
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 3.815344
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 5.827367
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 8.138899
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 7.039434
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 8.852821
+  },
+  {
+   "stack": "iroh",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 8.852821
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.299437
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.6148049999999999
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.8738739999999999
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 8.616812999999999,
+    "path": "direct"
+   },
+   "value": 973.5163104966999
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 672.8746719999999,
+    "path": "direct"
+   },
+   "value": 1246.6820864376361
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 15248
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 242
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 79.013671875
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 15248
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 143
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 80.00198364257812
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 15052
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n256",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 112.96875
+  },
+  {
+   "stack": "iroh",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n256",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 256,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 84.05467987060547
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 17356
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 16916
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 17244
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 171232
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 17248
+  },
+  {
+   "stack": "iroh",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 1714068
+  },
+  {
+   "stack": "iroh",
+   "scenario": "multihop",
+   "metric": "error",
+   "unit": "",
+   "note": "2 hops: iroh/hop1434 dial: connect: No addressing information available",
+   "value": null
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 6.729
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 13.761
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 1012.971
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1015.671
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1074.881
+  },
+  {
+   "stack": "easytier",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 1074.881
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.752
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 4.527
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 6.041
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 166.927,
+    "path": "direct"
+   },
+   "value": 50.2531525756768
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 15378.751,
+    "path": "direct"
+   },
+   "value": 54.5467444007644
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 26148
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 399.5
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 35792.68615722656
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 26176
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 275.9375
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 95289.8258972168
+  },
+  {
+   "stack": "easytier",
+   "scenario": "idle",
+   "metric": "error",
+   "unit": "",
+   "note": "256 neighbours: easytier/neighbor1600 dial: timeout: no stream to 10.159.128.156:38293: socks5 connect: read tcp 127.0.0.1:51904-\u003e127.0.0.1:39353: i/o timeout",
+   "value": null
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 29312
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 29400
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 30120
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 304080
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 32980
+  },
+  {
+   "stack": "easytier",
+   "scenario": "agents",
+   "metric": "error",
+   "unit": "",
+   "note": "separate 100: easytier/agent1903 dial: timeout: no stream to 10.151.147.19:42435: socks5 connect: read tcp 127.0.0.1:33322-\u003e127.0.0.1:41121: i/o timeout",
+   "value": null
+  },
+  {
+   "stack": "easytier",
+   "scenario": "multihop",
+   "metric": "error",
+   "unit": "",
+   "note": "2 hops: easytier/hop1904 start: easytier-core (pid 1696780) exited: exit status 1; last output: 2026-12-12T15:13:37.026Z INFO  easytier_core::peers::acl::filter: ACL rules hot reloaded with preserved state (lock-free) | 2026-12-12T15:13:37.027Z WARN  easytier_core::peers::route::peer_ospf_route: no peer in graph, cannot build next hop map | 2026-12-12T15:13:37.027Z WARN  easytier_core::peers::route::peer_ospf_route: no peer in graph, cannot build next hop map | 2026-12-12T15:13:37.037Z INFO  easytier_core::gateway::port_forward: port-forward adapter stopping forward_count=0 | 2026-12-12T15:13:37.038Z ERROR easytier_core::instance::manager: instance failed to start error=required listener failed to start: failed to listen on tcp://127.0.0.1:39400: io error: Address in use (os error 98): Address in use (os error 98) instance_id=798a5b44-491a-4d93-9508-6faf937c3e1a | 2026-12-12T15:13:37.040Z ERROR CORE: error=some instances stopped with errors: | 798a5b44-491a-4d93-9508-6faf937c3e1a: required listener failed to start: failed to listen on tcp://127.0.0.1:39400: io error: Address in use (os error 98): Address in use (os error 98) | 2026-12-12T15:13:37.040Z INFO  CORE: Stopping easytier...",
+   "value": null
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 6.669316
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 11.197871
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 2060.223139
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2016.68152
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2062.909311
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 2062.909311
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.560363
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.892436
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1.380363
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 53.851922,
+    "path": "direct"
+   },
+   "value": 155.77174757105234
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 2417.852604,
+    "path": "direct"
+   },
+   "value": 346.9445567576045
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 9524
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 404.25
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 52.6300048828125
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 9288
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 205.875
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 64.0850830078125
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 9400
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n256",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 256
+   },
+   "value": 160.6875
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n256",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 256,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 61.60697937011719
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 11100
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 11108
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 11448
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 112716
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 11880
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 1193992
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h2",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 9.579018,
+    "hops": 2
+   },
+   "value": 0.938676
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h4",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 1013.701133,
+    "hops": 4
+   },
+   "value": 1.538638
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h8",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 5222.049692,
+    "hops": 8
+   },
+   "value": 3.058846
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p50",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 7.727462
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p95",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 206.618489
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "warm.p99",
+   "unit": "ms",
+   "params": {
+    "n": 30,
+    "path": "direct"
+   },
+   "value": 207.278507
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p50",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 59.666361
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p95",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 60.10617
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "connect",
+   "metric": "cold.p99",
+   "unit": "ms",
+   "params": {
+    "n": 5
+   },
+   "value": 60.10617
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 0.629565
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1.738357
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 4.093816
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 162.5695,
+    "path": "direct"
+   },
+   "value": 51.600134096494116
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "send.100MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 104857600,
+    "ms": 15094.892172,
+    "path": "direct"
+   },
+   "value": 55.572493691344796
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 9560
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n16",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 16
+   },
+   "value": 706.5
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n16",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 16,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 456.4874267578125
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "rss.base",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 9552
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "rss.per_neighbor.n64",
+   "unit": "KiB",
+   "params": {
+    "neighbors": 64
+   },
+   "value": 460.6875
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "keepalive.per_conn.n64",
+   "unit": "KiB/h",
+   "params": {
+    "neighbors": 64,
+    "window_s": 120
+   },
+   "note": "bytes counted by the stack at the centre, both directions",
+   "value": 882.0332336425781
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "idle",
+   "metric": "error",
+   "unit": "",
+   "note": "256 neighbours: pinecone/neighbor2750 dial: timeout: context deadline exceeded",
+   "value": null
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 11604
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m1",
+   "unit": "KiB",
+   "params": {
+    "agents": 1
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 11816
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 11796
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m10",
+   "unit": "KiB",
+   "params": {
+    "agents": 10
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 126720
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "shared.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint, one connection, one stream per agent",
+   "value": 12640
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "agents",
+   "metric": "separate.device_rss.m100",
+   "unit": "KiB",
+   "params": {
+    "agents": 100
+   },
+   "note": "one endpoint (process) per agent",
+   "value": 1407996
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h2",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 7.54472,
+    "hops": 2
+   },
+   "value": 1.044308
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h4",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 10.334853,
+    "hops": 4
+   },
+   "value": 2.397137
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "multihop",
+   "metric": "rtt64.p50.h8",
+   "unit": "ms",
+   "params": {
+    "dial_ms": 7919.334279,
+    "hops": 8
+   },
+   "value": 3.937708
+  }
+ ]
+}
