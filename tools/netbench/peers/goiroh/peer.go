@@ -43,6 +43,7 @@ type peerOpts struct {
 	MaxStreams      *float64 `json:"max_streams"`
 	OnlineTimeoutMS *float64 `json:"online_timeout_ms"`
 	NetReport       *bool    `json:"net_report"`
+	HandshakeFirst  bool     `json:"handshake_first"`
 }
 
 type node struct {
@@ -51,6 +52,11 @@ type node struct {
 	emit func(map[string]any)
 	ctx  context.Context
 	stop context.CancelFunc
+
+	// handshakeFirst waits for the full handshake before a dialled
+	// connection's first stream, so that no stream data is sent as 0-RTT
+	// (opts.handshake_first; see README.md, Findings, item 2).
+	handshakeFirst bool
 
 	conns   gauge // open QUIC connections, both directions
 	streams gauge // open streams, both directions
@@ -193,6 +199,8 @@ func startPeer(req *request, log *slog.Logger, emit func(map[string]any)) (*node
 		ctx:     ctx,
 		stop:    stop,
 		handles: map[string]*handle{},
+
+		handshakeFirst: o.HandshakeFirst,
 	}
 	n.wire.init()
 	go n.acceptLoop()
@@ -394,6 +402,16 @@ func (n *node) dial(req *request) (result, error) {
 	c, err := n.ep.Connect(ctx, target, alpn)
 	if err != nil {
 		return nil, timeoutOr(ctx, fmt.Errorf("connect: %w", err))
+	}
+	if n.handshakeFirst {
+		select {
+		case <-c.HandshakeComplete():
+		case <-c.Context().Done():
+			return nil, fmt.Errorf("connect: %w", context.Cause(c.Context()))
+		case <-ctx.Done():
+			_ = c.CloseWithError(1, "dial timeout")
+			return nil, errors.New("timeout")
+		}
 	}
 	handshake := time.Since(t0)
 	n.track(c)
@@ -662,11 +680,18 @@ func (n *node) closeConn(req *request) (result, error) {
 
 func (n *node) stats() result {
 	tx, rx := n.wire.total()
+	m := n.ep.Metrics().Socket
 	return result{
 		"rss_kb":  rssKB(),
 		"conns":   n.conns.value(),
 		"streams": n.streams.value(),
 		"wire":    map[string]uint64{"tx": tx, "rx": rx},
+		// go-iroh's socket counters, in datagrams (not bytes).
+		"socket": map[string]uint64{
+			"send_ipv4": m.SendIPv4, "send_relay": m.SendRelay, "send_blackholed": m.SendBlackholed,
+			"recv_ipv4": m.RecvDataIPv4, "recv_relay": m.RecvDataRelay,
+			"holepunch_attempts": m.HolepunchAttempts,
+		},
 	}
 }
 
@@ -691,7 +716,7 @@ func (n *node) shutdown() {
 // endpoint, open or closed. go-iroh counts datagrams, not bytes, on its
 // socket and does not let the caller supply the UDP socket, so the bytes
 // come from each connection's own statistics (all paths, retransmissions
-// included).
+// included). They agree with packet captures (README.md, "wire").
 type wireCounter struct {
 	mu     sync.Mutex
 	live   map[*iroh.Conn]struct{}

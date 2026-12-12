@@ -128,18 +128,20 @@ func testDirect(t *testing.T, bin string) {
 	}
 	t.Logf("wire overhead of 100 MiB: dialer tx %.2f%%", (num(aw["tx"])/(100*mib)-1)*100)
 
-	// Idle keep-alive of one connection with 100 held streams.
+	// Idle traffic of one connection with 100 held streams: datagrams as
+	// go-iroh's socket counts them, bytes as the wire counter counts them.
 	idleFor := 10 * time.Second
 	if v := os.Getenv("PEER_GOIROH_IDLE_SECS"); v != "" {
 		var secs int
 		fmt.Sscanf(v, "%d", &secs)
 		idleFor = time.Duration(secs) * time.Second
 	}
-	w0 := a.must("stats", nil)["wire"].(map[string]any)
+	s0 := a.must("stats", nil)
 	time.Sleep(idleFor)
-	w1 := a.must("stats", nil)["wire"].(map[string]any)
-	perHour := (num(w1["tx"]) - num(w0["tx"])) / idleFor.Hours()
-	t.Logf("idle direct connection: %.0f B sent in %v (%.1f KB/h)", num(w1["tx"])-num(w0["tx"]), idleFor, perHour/1000)
+	s1 := a.must("stats", nil)
+	dq := num(s1["wire"].(map[string]any)["tx"]) - num(s0["wire"].(map[string]any)["tx"])
+	dd := num(s1["socket"].(map[string]any)["send_ipv4"]) - num(s0["socket"].(map[string]any)["send_ipv4"])
+	t.Logf("idle direct connection, dialer, %v: %.0f datagrams, %.0f B sent", idleFor, dd, dq)
 
 	a.must("close", obj{"conn": conn})
 	if _, err := a.call("path", obj{"conn": conn}, 5*time.Second); err == nil {
