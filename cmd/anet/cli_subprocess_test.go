@@ -29,6 +29,8 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	// No test of this package starts a node under the user's service manager.
+	_ = os.Setenv("ANET_SUPERVISOR", "none")
 	os.Exit(m.Run())
 }
 
@@ -58,6 +60,8 @@ func (h *cliHome) env(extra ...string) []string {
 		"ANET_TEST_RUN_MAIN=1", "PATH=" + os.Getenv("PATH"), "HOME=" + h.home, "ANET_HOME=" + h.home,
 		"ANET_DATA_DIR=" + h.data, "XDG_RUNTIME_DIR=" + h.runtime, "XDG_CONFIG_HOME=" + filepath.Join(h.home, ".config"),
 		"ANET_LANG=" + h.lang,
+		// Never a service manager: a test must not leave a user unit behind (connectivity v2 N-12).
+		"ANET_SUPERVISOR=none",
 	}, extra...)
 }
 

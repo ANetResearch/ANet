@@ -88,6 +88,9 @@ func checkCLIRun(env, args []string) error {
 			return fmt.Errorf("testguard: anet %v runs with %s=%s, which is not a temporary directory", args, k, v)
 		}
 	}
+	if val["ANET_SUPERVISOR"] != "none" {
+		return fmt.Errorf("testguard: anet %v runs without ANET_SUPERVISOR=none; a node it starts would be left to the user's service manager", args)
+	}
 	explicit := val["ANET_ID"] != "" || val["ANET_DATA_DIR"] != "" || val["ANET_HOME"] != ""
 	for _, a := range args {
 		if a == "--id" || strings.HasPrefix(a, "--id=") {

@@ -34,6 +34,8 @@ var commandTree = []string{
 	"agents", "mcp", "guide", "console",
 	// v0.3.9 (design §C, §E): the auto-reply runner and the turn tools' MCP server.
 	"runner", "turn-mcp",
+	// 0.4.0 (connectivity v2, 3.5.5): the node process.
+	"node",
 }
 
 // pendingCommands are the ux §4.2 commands this binary does not have yet, each with the work package

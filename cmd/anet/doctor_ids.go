@@ -24,6 +24,12 @@ var doctorIDs = []doctorID{
 	{id: "modules", keys: []string{"module_absent.configured", "config_invalid"}},
 	{id: "config"},
 	{id: "config.removed", keys: []string{"config_key_removed"}},
+	// The node process (connectivity v2, 3.5): node.json, the running node, its service manager,
+	// and a hosted identity that failed.
+	{id: "node.config"},
+	{id: "node.running"},
+	{id: "node.service"},
+	{id: "node.identity.*"},
 	{id: "si5"},
 	{id: "control"},
 	{id: "control.token"},

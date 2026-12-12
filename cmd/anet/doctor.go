@@ -463,6 +463,7 @@ func collectDoctor(layout daemon.Layout, env doctorEnv) (*doctorReport, error) {
 		add("config", stOK, st.ConfigPath, "")
 	}
 	removedConfigCheck(say, st.ConfigPath, env)
+	nodeChecks(add, layout)
 	// The optional modules: what this binary contains, what the
 	// configuration turns off, and a block for a module that is not there.
 	// The blocks of modules that are not available are left out of the

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/node"
 )
 
 // UX-T6, UX-D3: each removed key of ux §2.3, alone in a fresh install's
@@ -64,8 +65,8 @@ func TestRemovedKeysStopAnetDaemon(t *testing.T) {
 				before := snapshotDir(t, h.data)
 				_, stderr, code := runCLIWithin(t, h, 20*time.Second, []string{"daemon"})
 				want := a2ashape.Sentence("config_key_removed", l, a2ashape.Args{"key": found[0].Path, "instead": found[0].Instead})
-				if code != 1 || stderr != want+"\n" {
-					t.Fatalf("anet daemon with %s: exit %d, stderr %q; want 1 and %q", key, code, stderr, want)
+				if code != node.ExitConfig || stderr != want+"\n" {
+					t.Fatalf("anet daemon with %s: exit %d, stderr %q; want %d and %q", key, code, stderr, node.ExitConfig, want)
 				}
 				if !sameSnapshot(before, snapshotDir(t, h.data)) {
 					t.Error("anet daemon wrote to the data directory before refusing")

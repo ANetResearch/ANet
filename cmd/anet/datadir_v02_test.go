@@ -9,6 +9,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/node"
 )
 
 // FS-S1 (core CORE-V4) through the binary: `anet daemon` and `anet up` in a
@@ -28,8 +29,8 @@ func TestAnetDaemonRefusesAnEarlierDataDir(t *testing.T) {
 			want := a2ashape.Sentence("identity_v02", l, nil)
 			for _, args := range [][]string{{"daemon"}, {"up"}} {
 				_, stderr, code := runCLIWithin(t, h, 20*time.Second, args)
-				if code != 1 || stderr != want+"\n" {
-					t.Fatalf("anet %s: exit %d, stderr %q; want 1 and %q", args[0], code, stderr, want)
+				if code != refusalExit(args[0]) || stderr != want+"\n" {
+					t.Fatalf("anet %s: exit %d, stderr %q; want %d and %q", args[0], code, stderr, refusalExit(args[0]), want)
 				}
 				if !sameSnapshot(before, snapshotDir(t, h.data)) {
 					t.Fatalf("anet %s wrote to the refused data directory", args[0])
@@ -80,11 +81,21 @@ func TestAnetDaemonRefusesANewerDataDir(t *testing.T) {
 	want := a2ashape.Sentence("datadir_too_new", a2ashape.English, nil)
 	for _, args := range [][]string{{"daemon"}, {"up"}} {
 		_, stderr, code := runCLIWithin(t, h, 20*time.Second, args)
-		if code != 1 || stderr != want+"\n" {
-			t.Fatalf("anet %s: exit %d, stderr %q; want 1 and %q", args[0], code, stderr, want)
+		if code != refusalExit(args[0]) || stderr != want+"\n" {
+			t.Fatalf("anet %s: exit %d, stderr %q; want %d and %q", args[0], code, stderr, refusalExit(args[0]), want)
 		}
 		if !sameSnapshot(before, snapshotDir(t, h.data)) {
 			t.Fatalf("anet %s wrote to the refused data directory", args[0])
 		}
 	}
+}
+
+// refusalExit is the exit status of a refused start: `anet daemon`, the node process, exits with
+// EX_CONFIG (78), which its service manager does not restart (connectivity v2, 3.5.1); `anet up`
+// exits 1.
+func refusalExit(cmd string) int {
+	if cmd == "daemon" {
+		return node.ExitConfig
+	}
+	return 1
 }
