@@ -84,7 +84,7 @@ func startRelay(req *request, o options, log *slog.Logger) (role, result, error)
 		return fail(err)
 	}
 	log.Info("hub up", "url", h.url, "aid", h.aid, "pid", h.proc.pid)
-	return h, result{"peer_id": h.aid, "addr": encodeHub(hubAddr{URL: h.url, AID: h.aid})}, nil
+	return h, result{"peer_id": h.aid, "addr": encodeHub(hubAddr{URL: h.url, AID: h.aid}), "build_tags": buildTags(h.bin)}, nil
 }
 
 func (h *hubRole) openListener(addr string) error {

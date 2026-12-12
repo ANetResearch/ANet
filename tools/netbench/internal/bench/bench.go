@@ -45,6 +45,8 @@ type Env struct {
 	// Counter reads the bytes on the uplink of the side a role runs on (the
 	// namespace lab); nil on the loopback.
 	Counter func(role string, n int) (tx, rx float64, err error)
+	// Lab changes the namespace lab during a scenario (nil on the loopback).
+	Lab LabCtl
 
 	// StartTimeout bounds one start request (default 3 minutes: a hub-based
 	// peer starts daemons and registers them at its hub first).
@@ -245,6 +247,61 @@ type Options struct {
 	Wait      time.Duration // wait_direct limit
 	PortBase  int           // first fixed port for scenarios that need known ports
 	RelayRuns int           // fresh endpoint pairs in the relay scenario
+
+	// The anet scenarios (anet_scenarios.go).
+	Messages     int           // push: messages with an immediate reply
+	NoReply      int           // push: messages whose reply comes after NoReplyDelay
+	NoReplyDelay time.Duration // push: how late that reply comes
+	IdentitySets []int         // idle-hub: identities per node
+	HubIdle      time.Duration // idle-hub: counting window
+	IdleSettle   time.Duration // idle-hub: wait after the node is up, before counting
+	Outage       time.Duration // failover*: how long the home hub stays down
+	Probe        time.Duration // failover-7h: interval between probes
+	Dials        int           // loss-dial: dials to the known peer
+	SoakFor      time.Duration // soak: length of the run
+	SoakEvery    time.Duration // soak: interval between messages
+	SoakChange   time.Duration // soak: interval between network changes (lab)
+	Pairs        int           // p2p-matrix, relay-blackhole: fresh pairs
+	PairMessages int           // p2p-matrix: messages per pair
+	RetireWait   time.Duration // relay-blackhole: wait after the direct path, for the relay path's retirement
+}
+
+// AnetDefaults fills the anet scenario options that are zero with the
+// values of the specification (section 8.3).
+func (o *Options) AnetDefaults() {
+	def := func(v *int, d int) {
+		if *v == 0 {
+			*v = d
+		}
+	}
+	defD := func(v *time.Duration, d time.Duration) {
+		if *v == 0 {
+			*v = d
+		}
+	}
+	def(&o.Messages, 50)
+	def(&o.NoReply, 5)
+	if o.NoReply < 0 {
+		o.NoReply = 0
+	}
+	defD(&o.NoReplyDelay, 10*time.Second)
+	if len(o.IdentitySets) == 0 {
+		o.IdentitySets = []int{1, 4, 16}
+	}
+	defD(&o.HubIdle, time.Hour)
+	defD(&o.IdleSettle, 30*time.Second)
+	defD(&o.Outage, time.Minute)
+	defD(&o.Probe, 5*time.Minute)
+	def(&o.Dials, 30)
+	defD(&o.SoakFor, 72*time.Hour)
+	defD(&o.SoakEvery, time.Minute)
+	defD(&o.SoakChange, time.Hour)
+	def(&o.Pairs, 5)
+	def(&o.PairMessages, 5)
+	defD(&o.RetireWait, 35*time.Second)
+	if o.Timeout == 0 {
+		o.Timeout = 15 * time.Second
+	}
 }
 
 // Scenario names in run order.

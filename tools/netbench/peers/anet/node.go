@@ -67,6 +67,13 @@ func startNode(req *request, o options, log *slog.Logger) (role, result, error) 
 	if len(o.NodeConfig) > 0 && string(o.NodeConfig) != "null" {
 		_ = json.Unmarshal(o.NodeConfig, &extra)
 	}
+	tags := buildTags(bin)
+	if wantsP2P(extra) && !hasTag(tags, "netbench") {
+		// A node with peer-to-peer redeems its first relay admission 10 to
+		// 60 minutes after the token request (connectivity v2, 4.3.2, rev
+		// 3); only a build with the tag netbench redeems at once.
+		return nil, nil, fmt.Errorf("%s was not built with the tag netbench: with peer-to-peer on, its first relay admission would wait 10 to 60 minutes (build.sh builds it with the tag)", bin)
+	}
 	work, err := o.mkWork("an")
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +123,7 @@ func startNode(req *request, o options, log *slog.Logger) (role, result, error) 
 	for i, d := range n.ids {
 		ids[i] = d.aid
 	}
-	res := result{"peer_id": ids[0], "addr": encodePeer(peerAddr{AID: ids[0], IDs: ids, Hub: hub.URL, HubAID: hub.AID})}
+	res := result{"peer_id": ids[0], "addr": encodePeer(peerAddr{AID: ids[0], IDs: ids, Hub: hub.URL, HubAID: hub.AID}), "build_tags": tags}
 	if len(o.Standby) > 0 {
 		// Standby mailboxes (connectivity v2, 3.3) need anet 0.4.0; a 0.3.x
 		// node has its home hub only, and says so instead of failing, so
@@ -289,41 +296,51 @@ func (n *node) dial(req *request) (result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
-	path := n.pathAfter(ctx, d, before)
+	path, by := n.pathAfter(ctx, d, before)
 	n.mu.Lock()
 	n.next++
 	c := &conn{id: "c" + strconv.Itoa(n.next), to: to, from: d.idx, path: path}
 	n.conns[c.id] = c
 	n.mu.Unlock()
 	res := out.result()
-	res["conn"], res["ms"], res["path"], res["exchange_ms"] = c.id, num(out.Confirmed), path, exMS
+	res["conn"], res["ms"], res["path"], res["exchange_ms"], res["confirmed_by"] = c.id, num(out.Confirmed), path, exMS, by
 	return res, nil
 }
 
-// pathBefore and pathAfter tell which path delivered a message. Without a
-// peer-to-peer configuration every message goes through the hub. With one,
-// the identity's counter dack-confirmed-p2p (a delivery confirmed by the
-// direct path) tells the two apart; telling a relayed peer connection from
-// a direct one needs the node's peer status of anet 0.4.0 (section 4.1.9).
+// pathBefore and pathAfter tell which path delivered a message and what
+// confirmed it, from the identity's delivery counters (/status, which does
+// not make the daemon poll): dack-confirmed-p2p (the dack came back on the
+// direct path), dack-confirmed-hub (the sender fetched it from the hub with
+// /relay/status) or dack-confirmed-implicit (a later message of the
+// recipient on the same task confirmed it). Telling a relayed peer
+// connection from a direct one needs the node's peer status of anet 0.4.0
+// (section 4.1.9); until then a peer-link delivery reports "direct".
 func (n *node) pathBefore(ctx context.Context, d *daemon) map[string]float64 {
-	if !n.p2p {
-		return nil
-	}
 	return d.counters(ctx)
 }
 
-func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float64) string {
-	if !n.p2p {
-		return "hub"
-	}
+var confirmKinds = []struct{ counter, kind string }{
+	{"dack-confirmed-p2p", "p2p"}, {"dack-confirmed-hub", "hub"}, {"dack-confirmed-implicit", "implicit"},
+}
+
+func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float64) (path, confirmedBy string) {
 	after := d.counters(ctx)
 	if after == nil || before == nil {
-		return "unknown"
+		if n.p2p {
+			return "unknown", ""
+		}
+		return "hub", ""
 	}
-	if after["dack-confirmed-p2p"] > before["dack-confirmed-p2p"] {
-		return "direct"
+	for _, k := range confirmKinds {
+		if after[k.counter] > before[k.counter] {
+			confirmedBy = k.kind
+			break
+		}
 	}
-	return "hub"
+	if confirmedBy == "p2p" {
+		return "direct", confirmedBy
+	}
+	return "hub", confirmedBy
 }
 
 // waitDirect answers at once when no peer-to-peer path is configured: a
@@ -352,7 +369,7 @@ func (n *node) waitDirect(req *request) (result, error) {
 		if _, err := d.call(ctx, c.to.AID, "bench.echo", map[string]any{"data": ""}, "confirmed"); err != nil {
 			break
 		}
-		if p := n.pathAfter(ctx, d, before); p == "direct" {
+		if p, _ := n.pathAfter(ctx, d, before); p == "direct" {
 			c.path = p
 			return result{"ms": ms(time.Since(t0))}, nil
 		}
@@ -512,7 +529,7 @@ func (n *node) msg(req *request) (result, error) {
 	res := out.result()
 	res["path"] = "unknown"
 	if err == nil {
-		res["path"] = n.pathAfter(ctx, d, before)
+		res["path"], res["confirmed_by"] = n.pathAfter(ctx, d, before)
 		if v, ok := out.Metrics["bytes"]; ok {
 			res["bytes"] = v
 		}

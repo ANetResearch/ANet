@@ -20,7 +20,14 @@ go test -short .    # unit tests only
 
 `build.sh` writes `peer-anet`, `anet` and `anet-hub` into `$NETBENCH_BIN`
 (default `tools/netbench/bin`); `peer-anet` looks for the other two beside
-itself. `ANETHUB_SRC=-` keeps an `anet-hub` already there. The real-binary
+itself. Both programs are built with the tag `netbench` (connectivity v2,
+8.3 and 4.3.2): from ANet 0.4.0 on it sets the node's first-redemption delay
+of relay admission to 0, so that a `dial` need not wait 10 to 60 minutes,
+and compiles the test federation key into the hub. anet 0.3.x and
+anet-hub 0.3.x have no code under the tag. Such binaries are for the lab
+only. `start` reports the tags each program was built with
+(`build_tags`), and a peer whose configuration turns peer-to-peer on
+refuses to start with an `anet` built without the tag. `ANETHUB_SRC=-` keeps an `anet-hub` already there. The real-binary
 test reads them from `PEER_ANET_BIN` (default `../../bin`) and is skipped
 when they are missing.
 
@@ -66,7 +73,7 @@ AID and the home hub.
 | Request | Meaning for `anet` |
 |---|---|
 | `dial` | The contact exchange, once per pair of identities: the remote AID goes on the local allow list and `bench.hello` carries the first contact (a session at the sender's hub); the reply brings a contact credential. Then the timed part: one `bench.echo` message, from the request until the sending daemon holds the delivery confirmation (dack). `ms` is that time; `exchange_ms` the exchange (0 when done before); `path` the path that delivered. Optional `from`: the local identity. |
-| `path` | `hub`, or with a peer-to-peer configuration the path of the last message (`direct` when the identity's `dack-confirmed-p2p` counter moved) |
+| `path` | the path that delivered the timed message, from the identity's delivery counters: `direct` when `dack-confirmed-p2p` moved, otherwise `hub` |
 | `wait_direct` | `timeout` at once when no peer-to-peer path is configured |
 | `rtt` | `count` messages to `bench.echo` with `size` bytes each, one after the other; each sample runs from the request until the result arrived |
 | `send` | one `bench.sink` message carrying `bytes`; `ms` until the receiver's count arrived. The bytes travel base64 in the call's arguments (4/3 of their size in the envelope), not as a file attachment: attachments of capability calls need the files admission of a public capability |
@@ -84,7 +91,7 @@ Used by the scenarios in `internal/bench/anet_scenarios.go`.
 
 | Request | Role | Arguments | Result |
 |---|---|---|---|
-| `msg` | peer | `conn`, `cap` (`echo`, `sink`, `note`), `bytes`, `delay_ms`, `wait` (`confirmed`, `completed`, `both`), `timeout_ms`, `from` | `ix`, `t0_us`, `submit_ms`, `confirmed_ms`, `completed_ms`, `path`, `wait_reason`, `state`; on a timeout after the message left, the same with `error` |
+| `msg` | peer | `conn`, `cap` (`echo`, `sink`, `note`), `bytes`, `delay_ms`, `wait` (`confirmed`, `completed`, `both`), `timeout_ms`, `from` | `ix`, `t0_us`, `submit_ms`, `confirmed_ms`, `completed_ms`, `path`, `confirmed_by` (`p2p`, `hub`: fetched with `/relay/status`, `implicit`: a later message of the recipient on the task), `wait_reason`, `state`; on a timeout after the message left, the same with `error` |
 | `rx_log` | peer | `since_us` | the calls the backend received: `ix`, `cap`, `identity`, `caller`, `t_us`, `bytes` |
 | `node_status` | peer | `identity` | the identity's `hub`, `identity` and `delivery` sections of `/status` |
 | `hub_stats` | relay | `reset` | `requests`, `bytes_in`, `bytes_out`, `routes` (per route `n`, `in`, `out`), `clients`, `window_s`, `open` |

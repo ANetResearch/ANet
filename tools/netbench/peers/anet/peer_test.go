@@ -281,6 +281,20 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestBuildTags(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = buildTags(self) // a test binary: whatever tags it has, it must not fail
+	if buildTags(filepath.Join(t.TempDir(), "none")) != "" {
+		t.Fatal("tags of a missing file")
+	}
+	if !hasTag("a, netbench", "netbench") || hasTag("netbenchx", "netbench") || hasTag("", "netbench") {
+		t.Fatal("hasTag")
+	}
+}
+
 func TestCallOutEvents(t *testing.T) {
 	c := callOut{Confirmed: math.NaN(), Completed: math.NaN()}
 	c.event("delivery", []byte(`{"delivery":"pending","wait":"home_unreachable"}`), 10)

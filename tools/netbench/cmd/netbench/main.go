@@ -6,7 +6,7 @@
 //	netbench conform  -stack <name>
 //	netbench run      -stacks a,b -scenarios connect,rtt,... [-lab nat] [-out file.json]
 //	netbench report   results.json...
-//	netbench lab      up|down|status
+//	netbench lab      up|down|status|topologies|flap|blackhole
 package main
 
 import (
@@ -71,7 +71,10 @@ func usage() {
   netbench conform  -stack <name>
   netbench run      -stacks a,b [-scenarios ...] [-lab <topology>] [-out file.json]
   netbench report   results.json...
-  netbench lab      up|down|status`)
+  netbench lab      up|down|status|topologies|flap [d]|blackhole on|off
+
+anet scenarios: push, idle-hub, failover, failover-7h, failover-3hub,
+loss-dial, soak, relay-blackhole, p2p-matrix (peers/anet/README.md)`)
 	os.Exit(2)
 }
 
@@ -190,10 +193,37 @@ func run(args []string) error {
 	relayRuns := fs.Int("relay-runs", 5, "fresh endpoint pairs in the relay scenario")
 	labTopo := fs.String("lab", "", "run in the namespace lab with this topology (see netbench lab)")
 	optsJSON := fs.String("opts", "", "stack options as JSON, passed in every start")
+	// The anet scenarios (push, idle-hub, failover, failover-7h,
+	// failover-3hub, loss-dial, soak, relay-blackhole, p2p-matrix).
+	messages := fs.Int("messages", 50, "push: messages with an immediate reply")
+	noReply := fs.Int("late-replies", 5, "push: messages whose reply comes late (0 skips them)")
+	noReplyDelay := fs.Duration("late-reply", 10*time.Second, "push: how late that reply comes")
+	identities := fs.String("identities", "1,4,16", "idle-hub: identities per node")
+	hubIdle := fs.Duration("hub-idle", time.Hour, "idle-hub: counting window")
+	idleSettle := fs.Duration("idle-settle", 30*time.Second, "idle-hub: wait after the node is up, before counting")
+	outage := fs.Duration("outage", time.Minute, "failover and failover-3hub: how long the home hub stays down")
+	longOutage := fs.Duration("long-outage", 7*time.Hour, "failover-7h: how long the home hub stays down")
+	probe := fs.Duration("probe", 5*time.Minute, "failover-7h: interval between probes")
+	dials := fs.Int("dials", 30, "loss-dial: dials to the known peer")
+	soakFor := fs.Duration("soak", 72*time.Hour, "soak: length of the run")
+	soakEvery := fs.Duration("soak-every", time.Minute, "soak: interval between messages")
+	soakChange := fs.Duration("soak-change", time.Hour, "soak: interval between network changes (lab)")
+	pairs := fs.Int("pairs", 5, "p2p-matrix and relay-blackhole: fresh pairs")
+	pairMsgs := fs.Int("pair-messages", 5, "p2p-matrix: messages per pair")
+	retireWait := fs.Duration("retire-wait", 35*time.Second, "relay-blackhole: wait after the direct path, for the relay path's retirement")
 	_ = fs.Parse(args)
 
-	o := bench.Options{Warm: *warm, Cold: *cold, RTTCount: *rtt, IdleFor: *idleFor, Timeout: *timeout, Wait: *wait, PortBase: 39200, RelayRuns: *relayRuns}
+	o := bench.Options{Warm: *warm, Cold: *cold, RTTCount: *rtt, IdleFor: *idleFor, Timeout: *timeout, Wait: *wait, PortBase: 39200, RelayRuns: *relayRuns,
+		Messages: *messages, NoReply: *noReply, NoReplyDelay: *noReplyDelay, HubIdle: *hubIdle, IdleSettle: *idleSettle,
+		Outage: *outage, Probe: *probe, Dials: *dials, SoakFor: *soakFor, SoakEvery: *soakEvery, SoakChange: *soakChange,
+		Pairs: *pairs, PairMessages: *pairMsgs, RetireWait: *retireWait}
+	if *noReply == 0 {
+		o.NoReply = -1 // AnetDefaults leaves a negative count alone; the scenario skips them
+	}
 	var err error
+	if o.IdentitySets, err = ints(*identities); err != nil {
+		return err
+	}
 	for _, s := range strings.Split(*sizes, ",") {
 		n, err := bench.ParseSize(strings.TrimSpace(s))
 		if err != nil {
@@ -222,6 +252,7 @@ func run(args []string) error {
 	place := bench.Place(bench.Loopback)
 	mode := "loopback"
 	var counter func(string, int) (float64, float64, error)
+	var lc bench.LabCtl
 	if *labTopo != "" {
 		t, err := lab.Load(*labTopo)
 		if err != nil {
@@ -230,16 +261,25 @@ func run(args []string) error {
 		place = t.Place
 		mode = "lab:" + *labTopo
 		counter = t.Counters
+		lc = t
 	}
 	e := env(place, opts)
 	e.Counter = counter
+	if lc != nil {
+		e.Lab = lc
+	}
 	started := time.Now().UTC()
 	for _, st := range strings.Split(*stacks, ",") {
 		st = strings.TrimSpace(st)
 		for _, sc := range strings.Split(*scen, ",") {
 			sc = strings.TrimSpace(sc)
 			fmt.Fprintf(os.Stderr, "== %s %s\n", st, sc)
-			if err := e.Run(st, sc, o); err != nil {
+			so := o
+			if sc == "failover-7h" {
+				so.Outage = *longOutage
+			}
+			so.AnetDefaults()
+			if err := e.Run(st, sc, so); err != nil {
 				fmt.Fprintf(os.Stderr, "   %s %s: %v\n", st, sc, err)
 				e.Fail(st, sc, err)
 			}
@@ -307,7 +347,7 @@ func report(args []string) error {
 
 func labCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("lab: up <topology> | down | status | topologies")
+		return errors.New("lab: up <topology> | down | status | topologies | flap [duration] | blackhole on|off")
 	}
 	switch args[0] {
 	case "up":
@@ -330,6 +370,24 @@ func labCmd(args []string) error {
 			fmt.Println(n)
 		}
 		return nil
+	case "flap", "blackhole":
+		t, err := lab.Current()
+		if err != nil {
+			return err
+		}
+		if args[0] == "blackhole" {
+			if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
+				return errors.New("lab blackhole on|off")
+			}
+			return t.Blackhole(args[1] == "on")
+		}
+		d := 10 * time.Second
+		if len(args) > 1 {
+			if d, err = time.ParseDuration(args[1]); err != nil {
+				return err
+			}
+		}
+		return t.Flap("peer", 0, d)
 	}
 	return fmt.Errorf("lab: unknown command %q", args[0])
 }

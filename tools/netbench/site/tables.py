@@ -2,10 +2,12 @@
 """Print the result tables of the bench report as reStructuredText.
 
     python3 tools/netbench/site/tables.py tools/netbench/published/2026-12-12
+    python3 tools/netbench/site/tables.py tools/netbench/published/2026-12-12 anet
 
-reads the result files of one campaign (lab-*.json, loopback.json) and
-prints the tables that docs/topics/network-bench.rst includes. Values are
-rounded for reading; the files keep them in full.
+reads the result files of one campaign (lab-*.json, loopback.json; for the
+section "ANet end to end", anet-*.json) and prints the tables that
+docs/topics/network-bench.rst includes. With "anet" it prints only that
+section. Values are rounded for reading; the files keep them in full.
 """
 import json
 import math
@@ -166,5 +168,109 @@ def main(d):
               ["Stack", "2 links", "4 links", "8 links"], body, [16, 16, 16, 16])
 
 
+def row_of(rows, stack, scenario, metric):
+    return rows.get(stack, {}).get((scenario, metric))
+
+
+def note_of(rows, stack, scenario, metric):
+    r = row_of(rows, stack, scenario, metric)
+    return (r or {}).get("note", "")
+
+
+def when(note):
+    """The phrase of a failover note that says when something happened."""
+    for phrase in ("while the home hub was down", "while the recipient's home hub was down",
+                   "only after the home hub returned", "only after the recipient's home hub returned",
+                   "never within the run"):
+        if phrase in note:
+            return phrase
+    return ""
+
+
+def anet(d):
+    """The section "ANet end to end": the anet stack's result files."""
+    flat = load(d, "anet-flat")
+    idle = load(d, "anet-idle")
+    st = "anet"
+    if flat:
+        body = []
+        for metric, label in (("commit_to_pipeline", "Hub commit to the recipient's pipeline"),
+                              ("send_to_commit", "Request to the hub's commit"),
+                              ("send_to_confirmed", "Request to the delivery confirmation"),
+                              ("send_to_confirmed_late_reply", "The same, result 10 s later"),
+                              ("round_trip", "Request to the result (round trip)")):
+            body.append([label] + [ms(val(flat, st, "push", f"{metric}.p{p}")) for p in (50, 95, 99)])
+        table("Hub path, two public hosts, 20 ms per uplink: one message at a time",
+              ["Interval", "P50", "P95", "P99"], body, [46, 18, 18, 18])
+    if idle:
+        body = []
+        for n in (1, 4, 16):
+            k = f".i{n}"
+            body.append([str(n),
+                         fmt(val(idle, st, "idle-hub", "requests_per_h" + k)),
+                         fmt(val(idle, st, "idle-hub", "requests_per_h_per_identity" + k)),
+                         fmt(val(idle, st, "idle-hub", "http_kb_per_h" + k), "KB"),
+                         fmt(val(idle, st, "idle-hub", "node_kb_per_h" + k), "KB"),
+                         fmt(val(idle, st, "idle-hub", "sqlite_writes_per_h_per_identity" + k)),
+                         fmt((val(idle, st, "idle-hub", "node_rss_per_identity" + k) or 0) / 1024 or None, "MiB", 1)])
+        table("Idle node: what one node costs its hub per hour",
+              ["Identities", "Hub requests", "Per identity", "HTTP at the hub", "Node uplink",
+               "Hub writes per identity", "Memory per identity"], body, [12, 14, 13, 15, 14, 16, 16])
+    if flat:
+        body = []
+        for scenario, metric, label in (("failover", "sends_resume_ms", "Sending by an identity of the stopped hub"),
+                                        ("failover", "mail_arrives_ms", "Mail from another hub to an identity of the stopped hub"),
+                                        ("failover-3hub", "mail_arrives_ms", "Three hubs: mail after the sender's hub restarted cold"),
+                                        ("failover", "home_reconnect_ms", "Polling again after the hub returned")):
+            v = val(flat, st, scenario, metric)
+            body.append([label, ms(v), when(note_of(flat, st, scenario, metric))])
+        long_ = val(flat, st, "failover-7h", "sending_continued_s")
+        if long_ is not None:
+            r = row_of(flat, st, "failover-7h", "sending_continued_s")
+            out = r["params"].get("outage_s", 0) / 60
+            body.append([f"Sending while the home hub stays down ({out:.0f} min run)", f"{long_ / 60:.0f} min",
+                         f"{val(flat, st, 'failover-7h', 'received_share'):.0f} % of the mail to it arrived"])
+        table("Hub failure (outage 1 minute): time from the stop",
+              ["Event", "Time", "When"], body, [50, 14, 36])
+    loss = {t: load(d, "anet-" + t) for t in ("loss1", "loss5", "loss20")}
+    if any(loss.values()):
+        body = []
+        for t, label in (("loss1", "1 %"), ("loss5", "5 %"), ("loss20", "20 %")):
+            rows = loss[t]
+            c = val(rows, st, "loss-dial", "completed")
+            body.append([label, fmt(c, "%"), ms(val(rows, st, "loss-dial", "dial.p50")),
+                         ms(val(rows, st, "loss-dial", "dial.p95")), ms(val(rows, st, "loss-dial", "dial.max")),
+                         fmt(val(rows, st, "loss-dial", "stalls"))])
+        table("Repeated dials to a known peer under loss (first message until confirmed, 15 s limit)",
+              ["Loss per uplink", "Completed", "P50", "P95", "Maximum", "Stalls"], body, [18, 14, 14, 14, 14, 12])
+    nat = {t: load(d, "anet-" + t) for t, _ in NAT}
+    if any(nat.values()):
+        body = []
+        for t, name in NAT:
+            rows = nat[t]
+            body.append([name] + [fmt(val(rows, st, "p2p-matrix", "share." + p), "%")
+                                  for p in ("direct", "relay", "hub")]
+                        + [ms(val(rows, st, "p2p-matrix", "first_delivery.p50"))])
+        table("Paths that delivered, by NAT topology (five pairs, five messages each)",
+              ["Topology", "Direct", "Relay", "Hub", "First delivery, P50"], body, [26, 14, 14, 14, 20])
+    soak = load(d, "anet-soak")
+    if soak:
+        r = row_of(soak, st, "soak", "messages")
+        hours = (r or {}).get("params", {}).get("hours")
+        body = [["Messages", fmt(val(soak, st, "soak", "messages"))],
+                ["Not completed within 5 minutes", fmt(val(soak, st, "soak", "failed"))],
+                ["Round trip, P50 / P99", ms(val(soak, st, "soak", "round_trip.p50")) + " / "
+                 + ms(val(soak, st, "soak", "round_trip.p99"))]]
+        for k, label in (("node_a", "node A"), ("node_b", "node B"), ("hub", "hub")):
+            v = val(soak, st, "soak", "rss_growth." + k)
+            body.append([f"Memory growth, {label}", fmt(v / 1024 if v is not None else None, "MiB", 1)])
+        table(f"Soak: two nodes and a hub for {hours} h, a message each way every minute, network changes and a hub restart",
+              ["Measure", "Value"], body, [60, 40])
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "results")
+    d = sys.argv[1] if len(sys.argv) > 1 else "results"
+    if len(sys.argv) > 2 and sys.argv[2] == "anet":
+        anet(d)
+    else:
+        main(d)

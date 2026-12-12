@@ -14,6 +14,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -167,6 +168,30 @@ func (o options) binary(opt, name string) (string, error) {
 		return "", fmt.Errorf("%s: %s is not an executable file", name, p)
 	}
 	return p, nil
+}
+
+// buildTags returns the build tags a Go program was built with ("" when
+// none or unknown).
+func buildTags(path string) string {
+	bi, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, s := range bi.Settings {
+		if s.Key == "-tags" {
+			return s.Value
+		}
+	}
+	return ""
+}
+
+func hasTag(tags, tag string) bool {
+	for _, t := range strings.Split(tags, ",") {
+		if strings.TrimSpace(t) == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // mkWork makes this process's private work directory.
