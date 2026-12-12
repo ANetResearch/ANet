@@ -349,8 +349,9 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	// One daemon per data directory (KEL-10): the lock lives as long as the
-	// process, and the CLI's offline branches look at it.
-	lock, err := AcquireDataLock(layout)
+	// process, and the CLI's offline branches look at it. Retried for a
+	// second past a client's momentary probe.
+	lock, err := AcquireDataLockWithin(layout, time.Second)
 	if err != nil {
 		return nil, err
 	}

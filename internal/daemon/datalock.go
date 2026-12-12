@@ -41,6 +41,16 @@ func AcquireDataLock(l Layout) (*DataLock, error) {
 	return &DataLock{f: f}, nil
 }
 
+// AcquireDataLockWithin is AcquireDataLock retried for up to d while the lock is held, so that a
+// client's probe (DataLockHeld holds a shared lock for a moment) does not make a starting daemon
+// answer that its data directory is busy (re-check R-1).
+func AcquireDataLockWithin(l Layout, d time.Duration) (*DataLock, error) {
+	if err := l.EnsureRoot(); err != nil {
+		return nil, err
+	}
+	return AcquireLockFileWithin(l.LockPath(), d)
+}
+
 // Release gives the lock up. It is safe on nil and on a released lock.
 func (k *DataLock) Release() {
 	if k == nil || k.f == nil {
