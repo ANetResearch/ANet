@@ -39,7 +39,12 @@ func migrateIdentities(l Layout, logf func(string, ...any)) (wereRunning []strin
 				logf("node: migration: the daemon that was running %s stopped; the node runs it now", c.Name)
 				wereRunning = append(wereRunning, c.Name)
 			default:
-				logf("node: migration: %s is held by another process that did not stop (%v); it is not started", c.Name, oneLine(err))
+				// Its config.json is left as it is while that process holds it (security review
+				// F-4): the running daemon could write its own copy back, and 0.3.x refuses a
+				// modules.p2p without socket at its next start. The next start of the node tries
+				// again.
+				logf("node: migration: %s is held by another process that did not stop (%v); it is not started and its config.json is not changed", c.Name, oneLine(err))
+				continue
 			}
 		}
 		changed, err := dropRemovedP2PKeys(dl)
@@ -97,6 +102,14 @@ func stopOldDaemon(dl daemon.Layout) error {
 // module refuses an empty one ("socket is required").
 func dropRemovedP2PKeys(dl daemon.Layout) (bool, error) {
 	path := dl.ConfigPath()
+	// A config.json that is a symbolic link is the operator's arrangement; replacing it with a
+	// file would break it.
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if b, err := os.ReadFile(path); err == nil && !hasRemovedP2PKeys(b) {
+			return false, nil
+		}
+		return false, errors.New("config.json is a symbolic link; the removed modules.p2p keys are left for the operator to remove")
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -135,5 +148,25 @@ func dropRemovedP2PKeys(dl daemon.Layout) (bool, error) {
 			return false, err
 		}
 	}
+	// ANet Inbox or ANet Local may have written the file meanwhile: then it is left for the next
+	// start rather than overwritten with the older content.
+	if again, err := os.ReadFile(path); err != nil || !bytes.Equal(again, b) {
+		return false, errors.New("config.json changed while it was migrated; it is migrated at the next start")
+	}
 	return true, writePrivate(path, out)
+}
+
+// hasRemovedP2PKeys reports whether a config.json document has one of the removed modules.p2p keys.
+func hasRemovedP2PKeys(b []byte) bool {
+	doc, err := parseOrdered(b)
+	if err != nil {
+		return false
+	}
+	p2p := doc.get("modules").get("p2p")
+	for _, k := range removedP2PKeys {
+		if p2p.get(k) != nil {
+			return true
+		}
+	}
+	return false
 }
