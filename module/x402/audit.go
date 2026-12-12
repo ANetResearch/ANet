@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"math/big"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANetCore/ael"
 	"github.com/ANetResearch/ANetCore/liabtree"
 	"github.com/ANetResearch/ANetCore/relayauth"
@@ -871,7 +871,7 @@ func (m *Module) auditPass(ctx context.Context, seen string) string {
 		ID  string  `json:"id"`
 	}
 	if err := m.getJSON(ctx, "/x402/issuance/head", &head); err != nil {
-		log.Printf("anet: reading the hub's supply head: %v", err)
+		idlog.From(ctx).Printf("anet: reading the hub's supply head: %v", err)
 		return seen
 	}
 	if head.ID == "" || head.ID == seen {
@@ -879,13 +879,13 @@ func (m *Module) auditPass(ctx context.Context, seen string) string {
 	}
 	rep, err := m.audit(ctx)
 	if err != nil {
-		log.Printf("anet: checking the hub's balance proofs: %v", err)
+		idlog.From(ctx).Printf("anet: checking the hub's balance proofs: %v", err)
 		m.noteAuditError(err)
 		return seen
 	}
 	m.noteAuditError(nil)
 	for _, f := range rep.Findings {
-		log.Printf("anet: balance-proof check: %s (%s)", f.Code, f.Detail)
+		idlog.From(ctx).Printf("anet: balance-proof check: %s (%s)", f.Code, f.Detail)
 	}
 	return head.ID
 }

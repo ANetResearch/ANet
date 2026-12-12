@@ -45,7 +45,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -537,7 +536,7 @@ func (d *Daemon) cardAnswerArrived(from, ix string, kel []identity.SignedEvent, 
 	c, err := verifyExtCard(resp.Card, from, kel, d.knownPublicSeq(from), now)
 	if err != nil {
 		d.count(cntCardBadSignature)
-		log.Printf("anet: the extended card %s sent was dropped: %v", from, err)
+		d.logger().Printf("anet: the extended card %s sent was dropped: %v", from, err)
 		finish(extFetchResult{Outcome: extBadSignature, Why: priceWhyBadSignature})
 		return false
 	}
@@ -549,7 +548,7 @@ func (d *Daemon) cardAnswerArrived(from, ix string, kel []identity.SignedEvent, 
 		if err := d.ix.PutPeerExtCard(interactions.PeerExtCard{AID: from, Card: c.Bytes, PublicSeq: c.PublicSeq,
 			KeyStateSeq: c.KeyStateSeq, Variant: variant, Prices: c.Prices, FetchedAt: c.FetchedAt}); err != nil {
 			d.count(cntCardCacheWrite)
-			log.Printf("anet: keep the extended card of %s: %v", from, err)
+			d.logger().Printf("anet: keep the extended card of %s: %v", from, err)
 		}
 	}
 	finish(extFetchResult{Outcome: extGot, Card: c})

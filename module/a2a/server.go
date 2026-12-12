@@ -64,6 +64,8 @@ const maxBody = 96 << 20
 const agentsPath = "/a2a/v1/agents"
 
 type serverConfig struct {
+	// lg is the identity's logger; the standard logger when nil.
+	lg    *log.Logger
 	token string
 	// tokenFile, when set, is where the token is kept (a2a_token.txt): the interface accepts the token
 	// the file holds now, so a token the daemon replaced (rotateLocalTokens, LEC AV-10) is refused from
@@ -87,6 +89,7 @@ func listenerURLHost(host, port string) string {
 }
 
 type server struct {
+	lg     *log.Logger // the identity's logger; the standard logger when nil
 	cfg    serverConfig
 	tokens *tokenSource
 	seam   module.TaskSeam
@@ -98,17 +101,17 @@ type server struct {
 }
 
 func newServer(seam module.TaskSeam, cfg serverConfig) *server {
-	s := &server{cfg: cfg, seam: seam}
+	s := &server{cfg: cfg, seam: seam, lg: cfg.lg}
 	if cfg.tokenFile != "" {
 		s.tokens = &tokenSource{path: cfg.tokenFile}
 	}
 	s.cards = newCardCache(seam, cardBuilder{host: cfg.host, port: cfg.port, canPay: seam.CanPay, preview: seam.PreviewAvailable()}, cfg.signer)
-	h := &handler{seam: seam, extended: s.extendedAgentCard}
+	h := &handler{lg: cfg.lg, seam: seam, extended: s.extendedAgentCard}
 	s.h = h
 	opts := []a2asrv.TransportOption{
 		a2asrv.WithTransportKeepAlive(15 * time.Second),
 		a2asrv.WithTransportPanicHandler(func(r any) error {
-			log.Printf("anet: a2a: handler panic: %v", r)
+			s.logger().Printf("anet: a2a: handler panic: %v", r)
 			return a2a.NewError(a2a.ErrInternalError, "internal error")
 		}),
 	}
@@ -138,7 +141,7 @@ func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			if p == http.ErrAbortHandler {
 				panic(p)
 			}
-			log.Printf("anet: a2a: %s %s: panic: %v", r.Method, r.URL.Path, p)
+			s.logger().Printf("anet: a2a: %s %s: panic: %v", r.Method, r.URL.Path, p)
 			if !w.wrote {
 				writeError(w, http.StatusInternalServerError, a2a.ErrInternalError, "internal error")
 			}
@@ -572,7 +575,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	agents, err := s.seam.Agents(r.Context(), aq)
 	if err != nil {
-		sdk := toSDKError(err)
+		sdk := toSDKError(s.lg, err)
 		writeError(w, httpStatusOf(sdk), sdk, sdk.Error())
 		return
 	}
@@ -650,7 +653,7 @@ func (s *server) serveCard(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := s.cards.card(r.Context(), aid)
 	if err != nil {
-		log.Printf("anet: a2a: proxy card for %s: %v", aid, err)
+		s.logger().Printf("anet: a2a: proxy card for %s: %v", aid, err)
 		writeError(w, http.StatusInternalServerError, a2a.ErrInternalError, "the proxy card could not be made")
 		return
 	}
@@ -819,4 +822,11 @@ func httpStatusOf(err error) int {
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError
+}
+
+func (s *server) logger() *log.Logger {
+	if s.lg != nil {
+		return s.lg
+	}
+	return log.Default()
 }

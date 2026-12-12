@@ -17,7 +17,6 @@ package daemon
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/anetcid"
@@ -105,7 +104,7 @@ func (d *Daemon) pruneRetentionAt(now int64, level clockLevel) int64 {
 	r := d.config().contentRetention()
 	got, err := d.ix.PruneTerminal(now, level, r)
 	if err != nil {
-		log.Printf("anet: retention: %v", err)
+		d.logger().Printf("anet: retention: %v", err)
 	}
 	var total int64
 	for _, class := range interactions.ContentClasses() {
@@ -116,7 +115,7 @@ func (d *Daemon) pruneRetentionAt(now int64, level clockLevel) int64 {
 		total += n.Interactions
 		cutoff, _ := interactions.RetentionCutoff(now, class, r)
 		applied, _ := interactions.AppliedRetention(class, r)
-		log.Printf("anet: retention: deleted %d %s tasks finished before %s (%d messages, %d attachments)",
+		d.logger().Printf("anet: retention: deleted %d %s tasks finished before %s (%d messages, %d attachments)",
 			n.Interactions, class, time.UnixMilli(cutoff).UTC().Format(time.RFC3339), n.Messages, n.Attachments)
 		if d.ledger == nil {
 			continue
@@ -125,7 +124,7 @@ func (d *Daemon) pruneRetentionAt(now int64, level clockLevel) int64 {
 			"trust": class, "before": cutoff, "retention_days": applied.Days(),
 			"interactions": n.Interactions, "messages": n.Messages, "attachments": n.Attachments,
 		}); err != nil {
-			log.Printf("anet: retention evidence: %v", err)
+			d.logger().Printf("anet: retention evidence: %v", err)
 		}
 	}
 	return total
@@ -145,10 +144,10 @@ func (d *Daemon) pruneEndedWorkDirs() {
 	open := func() (map[string]bool, error) { return d.ix.OpenIDs() }
 	werr, serr := execwork.SweepAll(anethome.ModuleDir(d.layout.Root, "autoreply"), d.AID(), open)
 	if werr != nil {
-		log.Printf("anet: exec work dirs of ended tasks: %v", werr)
+		d.logger().Printf("anet: exec work dirs of ended tasks: %v", werr)
 	}
 	if serr != nil {
-		log.Printf("anet: exec sessions of ended tasks: %v", serr)
+		d.logger().Printf("anet: exec sessions of ended tasks: %v", serr)
 	}
 }
 
@@ -180,7 +179,7 @@ func (d *Daemon) checkpointStore() {
 	}
 	n, err := d.ix.TruncateWAL()
 	if err != nil {
-		log.Printf("anet: truncate the store's log: %v", err)
+		d.logger().Printf("anet: truncate the store's log: %v", err)
 		return
 	}
 	if walBusyDue(n, walBusyReport) {
@@ -253,7 +252,7 @@ func (d *Daemon) SetContentRetention(r interactions.Retention) (int64, error) {
 		if _, err := d.ledger.Append(EvRetentionChanged, map[string]any{
 			"from": from.String(), "to": r.String(), "deleted_interactions": deleted,
 		}); err != nil {
-			log.Printf("anet: retention evidence: %v", err)
+			d.logger().Printf("anet: retention evidence: %v", err)
 		}
 	}
 	return deleted, nil

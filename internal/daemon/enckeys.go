@@ -1176,7 +1176,7 @@ func (d *Daemon) maintainKeyRing() {
 	if err := d.resignKeyRing(); err != nil {
 		// The ring kept its previous state (see maintain), so nothing that
 		// is not on disk is attached to messages or published.
-		log.Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
+		d.logger().Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
 		return
 	}
 	d.publishIfNeeded()
@@ -1204,7 +1204,7 @@ func (d *Daemon) publishIfNeeded() {
 	ctx, cancel := context.WithTimeout(d.ctx, hubCallTimeout)
 	defer cancel()
 	if err := d.publishKeys(ctx, hub); err != nil {
-		log.Printf("anet: publish encryption keys to %s: %v", hub, err)
+		d.logger().Printf("anet: publish encryption keys to %s: %v", hub, err)
 	}
 }
 
@@ -1220,7 +1220,7 @@ func (d *Daemon) publishIfNeeded() {
 func (d *Daemon) keyMaintenance() {
 	if err := d.keyPeriod(); err != nil {
 		if !errors.Is(err, errMboxPending) {
-			log.Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
+			d.logger().Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
 		}
 		return
 	}
@@ -1249,7 +1249,7 @@ func (d *Daemon) sweepHardBound(level clockLevel) {
 	}
 	now := int64(d.nowMS())
 	if _, err := d.ix.SweepCloseAfter(now, level); err != nil {
-		log.Printf("anet: interaction keys past close_after: %v", err)
+		d.logger().Printf("anet: interaction keys past close_after: %v", err)
 	}
 	d.pruneRetentionAt(now, level)
 	d.pruneEndedWorkDirs()

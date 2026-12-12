@@ -328,14 +328,14 @@ func (m *Module) startBackends(ctx context.Context, h module.Host) error {
 		// call naming one is a capability call, never delivered). Without
 		// a "*" backend none would be forwarded, and subscribing would only
 		// keep those tasks from the auto-reply agent.
-		log.Printf("anet: a2a: no backend has match \"*\": text tasks from the network name no skill, so none " +
+		m.logger().Printf("anet: a2a: no backend has match \"*\": text tasks from the network name no skill, so none " +
 			"is forwarded; they are answered as without backends (inbox, auto-reply)")
 		return nil
 	}
 	in, ok := h.(module.InboundTaskHost)
 	if !ok {
 		for _, b := range m.cfg.Backends {
-			log.Printf("anet: a2a: backend %s is configured, but this daemon hands no inbound tasks to modules; "+
+			m.logger().Printf("anet: a2a: backend %s is configured, but this daemon hands no inbound tasks to modules; "+
 				"accepted tasks stay in the inbox", b.URL)
 		}
 		return nil
@@ -344,7 +344,7 @@ func (m *Module) startBackends(ctx context.Context, h module.Host) error {
 	if err != nil { // checked by New; kept for a Module made otherwise
 		return err
 	}
-	f := &forwarder{host: h, in: in, remote: map[string]string{}, busy: map[string]bool{}, pending: map[string]module.Task{},
+	f := &forwarder{lg: m.logger(), host: h, in: in, remote: map[string]string{}, busy: map[string]bool{}, pending: map[string]module.Task{},
 		timeout: backendTimeout, sem: make(chan struct{}, maxForwards), retry: retry, clock: newRetryClock()}
 	for _, b := range m.cfg.Backends {
 		t, rules, err := b.target()
@@ -355,7 +355,7 @@ func (m *Module) startBackends(ctx context.Context, h module.Host) error {
 		hc.Transport = noting{next: hc.Transport}
 		bc := &backendClient{cfg: b, target: t, http: hc}
 		if !t.Unix() {
-			log.Printf("anet: a2a: backend %s is reached over TCP (allow_tcp); a Unix socket (unix:///path) is the recommended form", b.URL)
+			m.logger().Printf("anet: a2a: backend %s is reached over TCP (allow_tcp); a Unix socket (unix:///path) is the recommended form", b.URL)
 		}
 		if b.TokenFile != "" {
 			tok, err := os.ReadFile(b.TokenFile)
@@ -377,7 +377,7 @@ func (m *Module) startBackends(ctx context.Context, h module.Host) error {
 		if b.AcceptUntrusted {
 			who = "any admitted peer (toolless)"
 		}
-		log.Printf("anet: a2a: forwarding accepted text tasks from %s to the A2A backend %s (match %s)", who, b.URL, b.Match)
+		m.logger().Printf("anet: a2a: forwarding accepted text tasks from %s to the A2A backend %s (match %s)", who, b.URL, b.Match)
 	}
 	safego.Go(ctx, "a2a.forward", func() { f.run(ctx, tasks) })
 	return nil
@@ -392,6 +392,7 @@ const (
 
 // forwarder hands inbound tasks to the backends.
 type forwarder struct {
+	lg       *log.Logger // the identity's logger
 	host     module.Host
 	in       module.InboundTaskHost
 	backends []*backendClient
@@ -542,13 +543,13 @@ func (f *forwarder) deliver(ctx context.Context, t module.Task, s *slot) {
 			return
 		}
 		if since := f.clock.now().Sub(first); since+wait > f.retry.giveUp {
-			log.Printf("anet: a2a: backend %s: task %s: %v; gave up after %d attempt(s) in %s (left in the inbox)",
+			f.lg.Printf("anet: a2a: backend %s: task %s: %v; gave up after %d attempt(s) in %s (left in the inbox)",
 				b.cfg.URL, t.ID, err, attempt, since.Round(time.Second))
 			f.failed(b, t, attempt, err, true)
 			return
 		}
 		if attempt == 1 {
-			log.Printf("anet: a2a: backend %s: task %s: %v; trying again in %s, for up to %s",
+			f.lg.Printf("anet: a2a: backend %s: task %s: %v; trying again in %s, for up to %s",
 				b.cfg.URL, t.ID, err, wait, f.retry.giveUp)
 		}
 		s.release()
@@ -565,7 +566,7 @@ func (f *forwarder) deliver(ctx context.Context, t module.Task, s *slot) {
 		now, ok, err := f.in.InboundTask(ctx, t.ID)
 		if err != nil || !ok || !sameLatest(now, t) {
 			if err != nil {
-				log.Printf("anet: a2a: task %s: not tried again: %v", t.ID, err)
+				f.lg.Printf("anet: a2a: task %s: not tried again: %v", t.ID, err)
 			}
 			return
 		}
@@ -587,7 +588,7 @@ func (f *forwarder) failed(b *backendClient, t module.Task, attempts int, err er
 		return
 	}
 	if !retried {
-		log.Printf("anet: a2a: backend %s: task %s: %v (left in the inbox)", b.cfg.URL, t.ID, err)
+		f.lg.Printf("anet: a2a: backend %s: task %s: %v (left in the inbox)", b.cfg.URL, t.ID, err)
 	}
 	trusted, _ := t.Metadata[a2ashape.KeyTrusted].(bool)
 	peer, _ := t.Metadata[a2ashape.KeyPeerAID].(string)
@@ -599,7 +600,7 @@ func (f *forwarder) failed(b *backendClient, t module.Task, attempts int, err er
 		"backend": b.cfg.URL, "interaction_id": t.ID, "peer_aid": peer, "trusted": trusted,
 		"attempts": attempts, "error": msg, "gave_up": retried,
 	}); rerr != nil {
-		log.Printf("anet: a2a: evidence for task %s: %v", t.ID, rerr)
+		f.lg.Printf("anet: a2a: evidence for task %s: %v", t.ID, rerr)
 	}
 }
 
@@ -649,7 +650,7 @@ func (f *forwarder) forward(ctx context.Context, t module.Task) (*backendClient,
 	if err := f.host.RecordEvidence("anet.backend.forwarded", map[string]any{
 		"backend": b.cfg.URL, "interaction_id": t.ID, "peer_aid": peer, "trusted": trusted,
 	}); err != nil {
-		log.Printf("anet: a2a: evidence for task %s: %v", t.ID, err)
+		f.lg.Printf("anet: a2a: evidence for task %s: %v", t.ID, err)
 	}
 	// From here on the backend has the message: what fails is not sent
 	// again (a second message would be a second turn of its conversation).
@@ -674,7 +675,7 @@ func (f *forwarder) forward(ctx context.Context, t module.Task) (*backendClient,
 	reply.TaskID, reply.ContextID = t.ID, t.ContextID
 	announced()
 	if _, err := f.in.ReplyTask(ctx, t.ID, reply, state); err != nil {
-		log.Printf("anet: a2a: task %s: reply from backend %s: %v", t.ID, b.cfg.URL, err)
+		f.lg.Printf("anet: a2a: task %s: reply from backend %s: %v", t.ID, b.cfg.URL, err)
 	}
 	return b, false, nil
 }
@@ -743,7 +744,7 @@ func (f *forwarder) announceWhenSlow(ctx context.Context, t module.Task, note *h
 			return
 		}
 		if _, err := f.in.ReplyTask(ctx, t.ID, a2ashape.Message{}, a2ashape.TaskStateWorking); err != nil && ctx.Err() == nil {
-			log.Printf("anet: a2a: task %s: tell the requester the backend is working on it: %v", t.ID, err)
+			f.lg.Printf("anet: a2a: task %s: tell the requester the backend is working on it: %v", t.ID, err)
 		}
 	})
 	var once sync.Once

@@ -87,7 +87,7 @@ func (s *server) precheckExtendedCard(w http.ResponseWriter, r *http.Request, ai
 		case errors.As(err, &ref):
 			writeRefusalREST(w, ref, a2ashape.Lang())
 		default:
-			err = toSDKError(err)
+			err = toSDKError(s.lg, err)
 			if jsonrpc {
 				writeRPCErrorFor(w, id, err)
 			} else {
@@ -150,7 +150,7 @@ func (s *server) extendedCard(ctx context.Context, aid string) ([]byte, error) {
 func (s *server) extendedAgentCard(ctx context.Context, aid string) (*a2a.AgentCard, error) {
 	body, err := s.extendedCard(ctx, aid)
 	if err != nil {
-		return nil, toSDKError(err)
+		return nil, toSDKError(s.lg, err)
 	}
 	var c a2a.AgentCard
 	if err := json.Unmarshal(body, &c); err != nil {

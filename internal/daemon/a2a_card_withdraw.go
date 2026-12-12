@@ -19,7 +19,6 @@ package daemon
 import (
 	"bytes"
 	"encoding/json"
-	"log"
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
@@ -40,7 +39,7 @@ func (d *Daemon) cardWithdrawalLocked(hubURL string) json.RawMessage {
 	if ic == nil || ic.WithdrawnFrom == hubURL {
 		return nil
 	}
-	log.Printf("anet: no public skill any more; withdrawing network card seq %d from %s", ic.Seq, hubURL)
+	d.logger().Printf("anet: no public skill any more; withdrawing network card seq %d from %s", ic.Seq, hubURL)
 	return json.RawMessage(hubapi.WithdrawCard)
 }
 
@@ -63,7 +62,7 @@ func (d *Daemon) noteWithdrawalAnswer(hubURL string, out hubapi.RegisterResponse
 	d.netCard.lastPub = CardPublication{Hub: hubURL, Status: out.CardStatus, Error: out.CardError,
 		At: time.Now().UTC().Format(time.RFC3339)}
 	if out.CardStatus != hubapi.CardStatusWithdrawn {
-		log.Printf("anet: %s did not withdraw this node's network card (card_status %q: %s); it may go on listing it",
+		d.logger().Printf("anet: %s did not withdraw this node's network card (card_status %q: %s); it may go on listing it",
 			hubURL, out.CardStatus, out.CardError)
 		return
 	}

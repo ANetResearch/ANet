@@ -549,6 +549,6 @@ func (d *Daemon) SetSpendLimits(set map[string]uint64) error {
 }
 
 // logSpendRefusal notes a refused payment in the daemon log.
-func logSpendRefusal(ix string, r *SpendRefusal) {
-	log.Printf("anet: %s: payment not signed: %s", ix, r.Detail)
+func logSpendRefusal(lg *log.Logger, ix string, r *SpendRefusal) {
+	lg.Printf("anet: %s: payment not signed: %s", ix, r.Detail)
 }

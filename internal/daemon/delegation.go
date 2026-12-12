@@ -32,7 +32,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/ANetResearch/ANetCore/anetcid"
@@ -403,7 +402,7 @@ func (d *Daemon) sendMessageMarked(ctx context.Context, interactionID, body stri
 	// only invite a caller to send it again under a new id.
 	d.recordMessageSent(ix, msgID, messageKind(metaBytes), payload, len(atts))
 	if err := d.storeMsgAttachments(interactionID, seq, atts); err != nil {
-		log.Printf("anet: %s: store the message's attachments: %v", interactionID, err)
+		d.logger().Printf("anet: %s: store the message's attachments: %v", interactionID, err)
 	}
 	d.publishMessage(interactionID, seq, interactions.MsgText)
 	d.publishState(interactionID)
@@ -411,7 +410,7 @@ func (d *Daemon) sendMessageMarked(ctx context.Context, interactionID, body stri
 		if undeliverableHere(ix, err) {
 			return stateSeq, fmt.Errorf("anet: %s: %w", interactionID, err)
 		}
-		log.Printf("anet: %s: message queued for delivery to %s (%v)", interactionID, ix.PeerAID, err)
+		d.logger().Printf("anet: %s: message queued for delivery to %s (%v)", interactionID, ix.PeerAID, err)
 	}
 	return stateSeq, nil
 }
@@ -528,7 +527,7 @@ func (d *Daemon) RequestEnd(ctx context.Context, interactionID string) error {
 		if undeliverableHere(ix, err) {
 			return fmt.Errorf("anet: %s: %w", interactionID, err)
 		}
-		log.Printf("anet: %s: end request queued for delivery to %s (%v)", interactionID, ix.PeerAID, err)
+		d.logger().Printf("anet: %s: end request queued for delivery to %s (%v)", interactionID, ix.PeerAID, err)
 	}
 	return nil
 }
@@ -744,11 +743,11 @@ func (d *Daemon) afterCompleted(ctx context.Context, ix *interactions.Interactio
 	if _, lerr := d.ledger.Append(EvReceipt, map[string]any{
 		"interaction_id": ix.ID, "requester_aid": ix.PeerAID, "result_cid": resultCID,
 	}); lerr != nil {
-		log.Printf("anet: receipt evidence ledger: %v", lerr)
+		d.logger().Printf("anet: receipt evidence ledger: %v", lerr)
 	}
 	d.publishResult(ix.ID)
 	if err := d.deliverQueued(ctx, outboxID); err != nil {
-		log.Printf("anet: %s: completed; the result is queued for delivery (%v)", ix.ID, err)
+		d.logger().Printf("anet: %s: completed; the result is queued for delivery (%v)", ix.ID, err)
 	}
 }
 
@@ -915,7 +914,7 @@ func (d *Daemon) CancelTask(ctx context.Context, interactionID string) (*interac
 	}
 	d.noteDelivery(ix.ID)
 	if err := d.deliverQueued(ctx, id); err != nil {
-		log.Printf("anet: %s: canceled; the notice to %s is queued for delivery (%v)", ix.ID, ix.PeerAID, err)
+		d.logger().Printf("anet: %s: canceled; the notice to %s is queued for delivery (%v)", ix.ID, ix.PeerAID, err)
 	}
 	return d.ix.Get(interactionID)
 }
@@ -978,7 +977,7 @@ func (d *Daemon) SendStatus(ctx context.Context, interactionID string, state int
 	d.publishMessage(ix.ID, seq, interactions.MsgStatus)
 	d.publishState(ix.ID)
 	if err := d.deliverQueued(ctx, id); err != nil {
-		log.Printf("anet: %s: status %s queued for delivery (%v)", ix.ID, state, err)
+		d.logger().Printf("anet: %s: status %s queued for delivery (%v)", ix.ID, state, err)
 	}
 	return nil
 }
@@ -1004,7 +1003,7 @@ func (d *Daemon) recordReceived(ix, from, trust, requestCID, capID string, admit
 		ev["admitted"] = true
 	}
 	if _, err := d.ledger.Append(EvDelegationReceived, ev); err != nil {
-		log.Printf("anet: delegation evidence: %v", err)
+		d.logger().Printf("anet: delegation evidence: %v", err)
 	}
 }
 
@@ -1142,7 +1141,7 @@ func (d *Daemon) ingestDelegate(ctx context.Context, m *rxMsg) rxResult {
 	}
 	if !publicCap {
 		if attErr != nil {
-			log.Printf("anet: %s: inbound attachment left out: %v", m.ix, attErr)
+			d.logger().Printf("anet: %s: inbound attachment left out: %v", m.ix, attErr)
 		}
 		d.publishMessage(m.ix, seq, interactions.MsgText)
 	}
@@ -1213,7 +1212,7 @@ func (d *Daemon) redeliveredDelegate(ctx context.Context, m *rxMsg) bool {
 			d.count(resendSuppressed)
 			return true
 		}
-		log.Printf("anet: %s redelivered; hurrying the answer we already signed", m.ix)
+		d.logger().Printf("anet: %s redelivered; hurrying the answer we already signed", m.ix)
 		d.resendResult(prior)
 		return true
 	}
@@ -1238,7 +1237,7 @@ func (d *Daemon) redeliveredDelegate(ctx context.Context, m *rxMsg) bool {
 			d.reportInterrupted(prior, capID)
 			return true
 		}
-		log.Printf("anet: %s: long call %s was interrupted before it answered; not running it again", m.ix, capID)
+		d.logger().Printf("anet: %s: long call %s was interrupted before it answered; not running it again", m.ix, capID)
 		return true
 	}
 	if declaresFiles(args) {
@@ -1411,9 +1410,9 @@ func (d *Daemon) runCall(interactionID, capID string, args map[string]any, payme
 		}, nil, resultOpts{retryAfterMS: busyRetryAfterMS})
 		return true
 	}
-	log.Printf("anet: %s: %s may take up to %s — running it off the poll loop", interactionID, capID, bound)
+	d.logger().Printf("anet: %s: %s may take up to %s — running it off the poll loop", interactionID, capID, bound)
 	if _, err := d.ix.SetState(interactionID, interactions.StateWorking, interactions.CauseNotTerminal); err != nil {
-		log.Printf("anet: %s: mark working: %v", interactionID, err)
+		d.logger().Printf("anet: %s: mark working: %v", interactionID, err)
 	}
 	d.publishState(interactionID)
 	cctx, cancel := context.WithTimeout(d.ctx, bound)
@@ -1440,7 +1439,7 @@ func (d *Daemon) announceLongCall(interactionID string) {
 	ctx, cancel := context.WithTimeout(d.ctx, hubCallTimeout)
 	defer cancel()
 	if err := d.SendStatus(ctx, interactionID, interactions.StateWorking, "", nil); err != nil && d.ctx.Err() == nil {
-		log.Printf("anet: %s: tell the requester the long call started: %v", interactionID, err)
+		d.logger().Printf("anet: %s: tell the requester the long call started: %v", interactionID, err)
 	}
 }
 
@@ -1535,7 +1534,7 @@ func (d *Daemon) ingestMessage(ctx context.Context, m *rxMsg) rxResult {
 		})
 		if res.class == rxAccepted && stored {
 			if attErr != nil {
-				log.Printf("anet: %s: chat attachment left out: %v", m.ix, attErr) // the message and the good files are stored
+				d.logger().Printf("anet: %s: chat attachment left out: %v", m.ix, attErr) // the message and the good files are stored
 			}
 			// The CID of the payload as it arrived is the sender's CID.
 			d.recordMessageReceived(ix, cm.MsgID, kind, m.body, len(cm.Attachments))
@@ -1579,7 +1578,7 @@ func (d *Daemon) ingestMessage(ctx context.Context, m *rxMsg) rxResult {
 		// The requester asked to end: the provider daemon completes the
 		// task itself (A2A-DESIGN §4.2), without the provider's agent.
 		if err := d.CompleteTask(fctx, m.ix); err != nil {
-			log.Printf("anet: %s: complete on the requester's end request: %v", m.ix, err)
+			d.logger().Printf("anet: %s: complete on the requester's end request: %v", m.ix, err)
 		}
 		return res
 	case delegation.KindCancel:
@@ -1648,7 +1647,7 @@ func (d *Daemon) providerCancel(ctx context.Context, ixID string) {
 		return
 	}
 	if _, err := d.CancelTask(ctx, ixID); err != nil && !errors.Is(err, ErrNotCancelable) {
-		log.Printf("anet: %s: cancel at the requester's request: %v", ixID, err)
+		d.logger().Printf("anet: %s: cancel at the requester's request: %v", ixID, err)
 	}
 }
 
@@ -1676,7 +1675,7 @@ func (d *Daemon) capabilityStopRequest(ctx context.Context, ixID string, isCance
 		return
 	}
 	if _, err := d.CancelTask(ctx, ixID); err != nil && !errors.Is(err, ErrNotCancelable) {
-		log.Printf("anet: %s: cancel capability call: %v", ixID, err)
+		d.logger().Printf("anet: %s: cancel capability call: %v", ixID, err)
 	}
 }
 
@@ -1794,9 +1793,9 @@ func (d *Daemon) ingestResult(ctx context.Context, m *rxMsg) rxResult {
 	case verr == nil:
 		verified = true
 	case errors.Is(verr, delegation.ErrUnverifiable):
-		log.Printf("anet: %s: result accepted UNVERIFIED (no provider KEL)", m.ix)
+		d.logger().Printf("anet: %s: result accepted UNVERIFIED (no provider KEL)", m.ix)
 	default:
-		log.Printf("anet: %s: REFUSING result: %v", m.ix, verr)
+		d.logger().Printf("anet: %s: REFUSING result: %v", m.ix, verr)
 		return d.drop(dropResultRefused, verr)
 	}
 	seen := interactions.VerificationUnverified
@@ -1866,7 +1865,7 @@ func (d *Daemon) ingestResult(ctx context.Context, m *rxMsg) rxResult {
 	if mismatch {
 		// No evidence of a result whose transcript changes what this node
 		// said (CUX-R6 item 4; C5 is not written).
-		log.Printf("anet: %s: the transcript of the result changes what this node said (receipt_mismatch)", m.ix)
+		d.logger().Printf("anet: %s: the transcript of the result changes what this node said (receipt_mismatch)", m.ix)
 	} else {
 		// C5: the requester records the receipt it accepted on its own
 		// chain, so both sides of a completed interaction carry evidence.
@@ -1881,7 +1880,7 @@ func (d *Daemon) ingestResult(ctx context.Context, m *rxMsg) rxResult {
 			ev["after_terminal"] = true
 		}
 		if _, lerr := d.ledger.Append(EvResultAccepted, ev); lerr != nil {
-			log.Printf("anet: result evidence ledger: %v", lerr)
+			d.logger().Printf("anet: result evidence ledger: %v", lerr)
 		}
 	}
 	// §4.2: the receipts are verified and recorded even when the task
@@ -2012,7 +2011,7 @@ func (d *Daemon) ingestStatus(ctx context.Context, m *rxMsg) rxResult {
 func (d *Daemon) answerQueued(ix *interactions.Interaction) bool {
 	rows, err := d.ix.OutboxRows(ix.ID)
 	if err != nil {
-		log.Printf("anet: %s: read the queued answer: %v", ix.ID, err)
+		d.logger().Printf("anet: %s: read the queued answer: %v", ix.ID, err)
 		return false
 	}
 	for _, r := range rows {

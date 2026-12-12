@@ -56,13 +56,13 @@ func (d *Daemon) admitCardMark(v *a2acard.Verified) error {
 			if err == nil {
 				_ = cardMarks.admit(self, v) // keep the cache in step
 			}
-			return cardMarks.noteFork(self, v, err)
+			return cardMarks.noteFork(d.logger(), self, v, err)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return cardMarks.noteFork(self, v, cardMarks.admit(self, v))
+	return cardMarks.noteFork(d.logger(), self, v, cardMarks.admit(self, v))
 }
 
 // persistedCardMark is the mark a peer_identity row holds, or nil when it
@@ -86,7 +86,7 @@ func (c *cardMarkCache) get(self, aid string) (a2acard.Mark, bool) {
 }
 
 // noteFork counts and logs a fork refusal, and returns err unchanged.
-func (c *cardMarkCache) noteFork(self string, v *a2acard.Verified, err error) error {
+func (c *cardMarkCache) noteFork(lg *log.Logger, self string, v *a2acard.Verified, err error) error {
 	if !a2acard.IsCode(err, a2acard.CodeSeqFork) {
 		return err
 	}
@@ -96,7 +96,7 @@ func (c *cardMarkCache) noteFork(self string, v *a2acard.Verified, err error) er
 	}
 	c.forks[self]++
 	c.mu.Unlock()
-	log.Printf("anet: %s signed two different network cards under seq %d; the second is ignored", v.AID, v.Seq)
+	lg.Printf("anet: %s signed two different network cards under seq %d; the second is ignored", v.AID, v.Seq)
 	return err
 }
 

@@ -1018,11 +1018,11 @@ func TestCardURLsNameTheListener(t *testing.T) {
 
 // Only the A2A error reaches the client, not the text of what wraps it.
 func TestWrappedErrorsDoNotLeak(t *testing.T) {
-	err := toSDKError(fmt.Errorf("store at /home/x/.anet: %w", a2a.NewError(a2a.ErrInvalidParams, "bad input")))
+	err := toSDKError(nil, fmt.Errorf("store at /home/x/.anet: %w", a2a.NewError(a2a.ErrInvalidParams, "bad input")))
 	if !errors.Is(err, a2a.ErrInvalidParams) || err.Error() != "bad input" {
 		t.Fatalf("%v", err)
 	}
-	err = toSDKError(fmt.Errorf("hub said %q: %w", "secret", a2ashape.Errorf(a2ashape.ErrTaskNotFound, "ix at peer")))
+	err = toSDKError(nil, fmt.Errorf("hub said %q: %w", "secret", a2ashape.Errorf(a2ashape.ErrTaskNotFound, "ix at peer")))
 	if !errors.Is(err, a2a.ErrTaskNotFound) || err.Error() != "task not found" {
 		t.Fatalf("%v", err)
 	}

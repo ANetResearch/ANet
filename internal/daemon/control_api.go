@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -465,7 +464,7 @@ func (d *Daemon) listenControl() (net.Listener, error) {
 	// The holder may be another identity's daemon, or another local user's process. Either way no
 	// client of ours sent it the control token: they verify the listener first (internal/localpeer,
 	// A2A-DESIGN §7 item 10 [redteam:F18]).
-	log.Printf("anet: control port %s was taken by another process%s; moved to %s and updated config.json",
+	d.logger().Printf("anet: control port %s was taken by another process%s; moved to %s and updated config.json",
 		addr, portHolder(addr), next)
 	return moved, nil
 }
@@ -535,7 +534,7 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 			return errors.Join(err, fmt.Errorf("anet: replace the control token after %s was taken: %w", from, rerr))
 		}
 		token = tok
-		log.Printf("anet: the control token was replaced, because clients may have sent the old one to the process holding %s", from)
+		d.logger().Printf("anet: the control token was replaced, because clients may have sent the old one to the process holding %s", from)
 	}
 	if err != nil {
 		return err

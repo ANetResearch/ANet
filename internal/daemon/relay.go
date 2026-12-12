@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -166,7 +165,7 @@ func (d *Daemon) delegateInWithID(ctx context.Context, id, providerAID, goal str
 		return err
 	}
 	if err := d.storeMsgAttachments(id, seq, atts); err != nil {
-		log.Printf("anet: %s: store the delegation's attachments: %v", id, err)
+		d.logger().Printf("anet: %s: store the delegation's attachments: %v", id, err)
 	}
 	d.publishMessage(id, seq, interactions.MsgText)
 	d.publishState(id)
@@ -177,7 +176,7 @@ func (d *Daemon) delegateInWithID(ctx context.Context, id, providerAID, goal str
 		"provider_aid":   providerAID,
 		"request_cid":    requestCID,
 	}); lerr != nil {
-		log.Printf("anet: delegation evidence ledger: %v", lerr)
+		d.logger().Printf("anet: delegation evidence ledger: %v", lerr)
 	}
 	return d.firstDelivery(ctx, id, qid)
 }
@@ -193,7 +192,7 @@ func (d *Daemon) firstDelivery(ctx context.Context, ixID string, qid int64) erro
 	case errors.Is(err, errUndeliverable):
 		return fmt.Errorf("anet: %s: %w", ixID, err)
 	}
-	log.Printf("anet: %s: delegation queued for delivery (%v)", ixID, err)
+	d.logger().Printf("anet: %s: delegation queued for delivery (%v)", ixID, err)
 	return nil
 }
 
@@ -515,7 +514,7 @@ func (d *Daemon) relayLoop(ctx context.Context) {
 				// a closed gate by the identity's state (KEL D-1: no poll
 				// but in notice_stale); repeating either every second would
 				// fill the log.
-				log.Printf("anet: relay poll: %v", err)
+				d.logger().Printf("anet: relay poll: %v", err)
 			}
 			cancel()
 			d.pollMu.Unlock()

@@ -21,10 +21,10 @@ package daemon
 
 import (
 	"context"
-	"log"
 	"strings"
 	"time"
 
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/provider"
 )
 
@@ -97,7 +97,7 @@ func (rc *remoteCheck) refused(id string) bool {
 		cancel()
 		if err != nil {
 			// Not published while it cannot say: a call would fail as well.
-			log.Printf("anet: provider %s cannot say which capabilities remote callers may use, so none of its are published: %v", p.ID(), err)
+			idlog.From(rc.ctx).Printf("anet: provider %s cannot say which capabilities remote callers may use, so none of its are published: %v", p.ID(), err)
 			allowed = nil
 		}
 		rc.asked[p.ID()] = allowed

@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
+	"log"
 	"strconv"
 	"strings"
 
@@ -38,6 +39,7 @@ import (
 
 // handler implements a2asrv.RequestHandler over a TaskSeam.
 type handler struct {
+	lg   *log.Logger // the identity's logger; the standard logger when nil
 	seam module.TaskSeam
 	// extended is the proxy extended card of an agent (server.
 	// extendedAgentCard); nil answers that there is none.
@@ -113,9 +115,9 @@ func (h *handler) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a
 		sent = h.sendBlocking(ctx, r, nil)
 	}
 	if sent.err != nil {
-		return nil, toSDKError(sent.err)
+		return nil, toSDKError(h.lg, sent.err)
 	}
-	return sdkTask(sent.task)
+	return sdkTask(h.lg, sent.task)
 }
 
 // sendBlocking is SendMessage's send: the checks, then the kernel's Send.
@@ -142,7 +144,7 @@ func (h *handler) sendBlocking(ctx context.Context, r *a2a.SendMessageRequest, l
 		if errors.As(err, &ref) {
 			return &sentStream{req: req, err: ref}
 		}
-		return &sentStream{req: req, err: toSDKError(err)}
+		return &sentStream{req: req, err: toSDKError(h.lg, err)}
 	}
 	return &sentStream{req: req, task: t}
 }
@@ -162,7 +164,7 @@ func (h *handler) SendStreamingMessage(ctx context.Context, r *a2a.SendMessageRe
 		} else {
 			s, err := h.sendForStream(ctx, r, nil)
 			if err != nil {
-				yield(nil, toSDKError(err))
+				yield(nil, toSDKError(h.lg, err))
 				return
 			}
 			info, req, t = infoFrom(ctx), s.req, s.task
@@ -173,7 +175,7 @@ func (h *handler) SendStreamingMessage(ctx context.Context, r *a2a.SendMessageRe
 			// nothing was sent, and nothing follows until someone acts.
 			// A stream event: files as metadata (an internal note item), and no larger
 			// than a client reads (a2ashape.TaskForStream).
-			if ev, err := sdkTask(a2ashape.TaskForStream(t)); err != nil {
+			if ev, err := sdkTask(h.lg, a2ashape.TaskForStream(t)); err != nil {
 				yield(nil, err)
 			} else {
 				yield(ev, nil)
@@ -269,9 +271,9 @@ func (h *handler) GetTask(ctx context.Context, r *a2a.GetTaskRequest) (*a2a.Task
 	}
 	t, err := h.seam.Get(ctx, info.aid, string(r.ID), r.HistoryLength)
 	if err != nil {
-		return nil, toSDKError(err)
+		return nil, toSDKError(h.lg, err)
 	}
-	return sdkTask(t)
+	return sdkTask(h.lg, t)
 }
 
 // ListTasks lists this node's tasks with the agent, most recent state
@@ -290,7 +292,7 @@ func (h *handler) ListTasks(ctx context.Context, r *a2a.ListTasksRequest) (*a2a.
 		HistoryLen: r.HistoryLength, UpdatedAfter: r.StatusTimestampAfter, IncludeArtifacts: r.IncludeArtifacts,
 	})
 	if err != nil {
-		return nil, toSDKError(err)
+		return nil, toSDKError(h.lg, err)
 	}
 	for i := range page.Tasks {
 		if !r.IncludeArtifacts {
@@ -320,9 +322,9 @@ func (h *handler) CancelTask(ctx context.Context, r *a2a.CancelTaskRequest) (*a2
 	}
 	t, err := h.seam.Cancel(ctx, info.aid, string(r.ID))
 	if err != nil {
-		return nil, toSDKError(err)
+		return nil, toSDKError(h.lg, err)
 	}
-	return sdkTask(t)
+	return sdkTask(h.lg, t)
 }
 
 // The push-notification operations: this interface has no way to reach a
@@ -385,7 +387,7 @@ func (h *handler) stream(ctx context.Context, info *reqInfo, id string, after in
 	peer := info.aid
 	snap, events, err := h.seam.Watch(ctx, peer, id, module.WatchOpts{Preview: info.previews()})
 	if err != nil {
-		yield(nil, toSDKError(err))
+		yield(nil, toSDKError(h.lg, err))
 		return
 	}
 	if subscribe {
@@ -400,7 +402,7 @@ func (h *handler) stream(ctx context.Context, info *reqInfo, id string, after in
 	for _, a := range snap.Artifacts {
 		seen[a.ID] = true
 	}
-	first, err := sdkTask(a2ashape.TaskForStream(snap))
+	first, err := sdkTask(h.lg, a2ashape.TaskForStream(snap))
 	if err != nil {
 		yield(nil, err)
 		return
@@ -425,7 +427,7 @@ func (h *handler) stream(ctx context.Context, info *reqInfo, id string, after in
 			}
 			resubscribed++
 			if snap, events, err = h.seam.Watch(ctx, peer, id, module.WatchOpts{Preview: info.previews()}); err != nil {
-				yield(nil, toSDKError(err))
+				yield(nil, toSDKError(h.lg, err))
 				return
 			}
 			su := a2ashape.StatusUpdate(snap)
@@ -438,7 +440,7 @@ func (h *handler) stream(ctx context.Context, info *reqInfo, id string, after in
 		if isStatus && state.Terminal() && !h.flushArtifacts(ctx, peer, id, seen, yield) {
 			return
 		}
-		out, err := sdkEvent(a2ashape.EventForStream(ev))
+		out, err := sdkEvent(h.lg, a2ashape.EventForStream(ev))
 		if err != nil {
 			yield(nil, err)
 			return
@@ -467,7 +469,7 @@ func (h *handler) flushArtifacts(ctx context.Context, peer, id string, seen map[
 			continue
 		}
 		seen[au.Artifact.ID] = true
-		out, err := sdkEvent(a2ashape.EventForStream(module.TaskEvent{ArtifactUpdate: &au}))
+		out, err := sdkEvent(h.lg, a2ashape.EventForStream(module.TaskEvent{ArtifactUpdate: &au}))
 		if err != nil {
 			yield(nil, err)
 			return false

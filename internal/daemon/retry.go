@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"time"
 
@@ -173,7 +172,7 @@ func (d *Daemon) flushOutboxAt(ctx context.Context, at int64) {
 		due, err := d.ix.DueOutboxIDs(at, 1000)
 		if err != nil {
 			if ctx.Err() == nil {
-				log.Printf("anet: read outbox: %v", err)
+				d.logger().Printf("anet: read outbox: %v", err)
 			}
 			return
 		}

@@ -37,11 +37,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ANetResearch/ANet/module"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/ANetResearch/ANet/module"
 
 	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/seal"

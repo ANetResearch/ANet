@@ -33,7 +33,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -112,7 +111,7 @@ func (d *Daemon) revokeLoop(ctx context.Context) {
 			d.revokeTick(ctx, now)
 		case <-lists.C:
 			if _, err := d.reconcileCapsWithLists(); err != nil {
-				log.Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
+				d.logger().Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
 			}
 		}
 	}
@@ -150,7 +149,7 @@ func (d *Daemon) revokeTick(ctx context.Context, now time.Time) {
 	p.failures++
 	p.retryAt = now.Add(revokeRetryAfter(p.failures))
 	if p.failures == 1 || p.failures%10 == 0 {
-		log.Printf("anet: %s has not taken this node's withdrawn delivery credentials yet: %v (anet tries again on its own)", hub, err)
+		d.logger().Printf("anet: %s has not taken this node's withdrawn delivery credentials yet: %v (anet tries again on its own)", hub, err)
 	}
 }
 
@@ -236,11 +235,11 @@ func (d *Daemon) revocationListFull(ctx context.Context, hub string) error {
 		return fmt.Errorf("the hub keeps no more withdrawals and the mailbox signing key could not be replaced: %w", err)
 	}
 	d.listFullRotatedAt.Store(now)
-	log.Printf("anet: %s keeps no more withdrawn delivery credentials of this node; anet made a new mailbox signing key (number %d), "+
+	d.logger().Printf("anet: %s keeps no more withdrawn delivery credentials of this node; anet made a new mailbox signing key (number %d), "+
 		"which withdraws them all at once", hub, m.Epoch)
 	if err := d.republishKeys(ctx, hub); err != nil {
 		// The mailbox loop publishes again (SSR-D4).
-		log.Printf("anet: publish the new mailbox signing key to %s: %v (anet tries again on its own)", hub, err)
+		d.logger().Printf("anet: publish the new mailbox signing key to %s: %v (anet tries again on its own)", hub, err)
 	}
 	return nil
 }
@@ -262,7 +261,7 @@ func (d *Daemon) noteRegisterRevocations(hubCount *uint64) {
 	}
 	pushed, err := d.ix.PushedRevocationsSince(since)
 	if err != nil {
-		log.Printf("anet: count the withdrawn delivery credentials: %v", err)
+		d.logger().Printf("anet: count the withdrawn delivery credentials: %v", err)
 		return
 	}
 	if uint64(pushed) <= *hubCount {
@@ -274,10 +273,10 @@ func (d *Daemon) noteRegisterRevocations(hubCount *uint64) {
 		n, err = tx.RequeueRevocations(since)
 		return err
 	}); err != nil {
-		log.Printf("anet: queue the withdrawn delivery credentials again: %v", err)
+		d.logger().Printf("anet: queue the withdrawn delivery credentials again: %v", err)
 		return
 	}
-	log.Printf("anet: the hub holds %d of this node's withdrawn delivery credentials, %d were sent to it; sending %d again",
+	d.logger().Printf("anet: the hub holds %d of this node's withdrawn delivery credentials, %d were sent to it; sending %d again",
 		*hubCount, pushed, n)
 	d.kickRevokePush()
 }

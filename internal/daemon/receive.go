@@ -42,7 +42,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"sync"
 	"time"
 
@@ -419,7 +418,7 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 	// message goes on as one under no capability (SS §4.3.10).
 	if issued != nil && grantMisuse(issued, in.From, in.IX) {
 		if _, err := d.revokeMisused(issued.CapID); err != nil {
-			log.Printf("anet: revoke a misused capability: %v", err)
+			d.logger().Printf("anet: revoke a misused capability: %v", err)
 		}
 		issued = nil
 	}
@@ -655,7 +654,7 @@ func (d *Daemon) answerEnvelope(res rxResult, ack seal.AckKey, oneShot bool) rxR
 	}
 	dack, err := ack.MakeDAck(tok.Outcome, tok.Note)
 	if err != nil {
-		log.Printf("anet: receive: make the delivery token: %v", err)
+		d.logger().Printf("anet: receive: make the delivery token: %v", err)
 		return res
 	}
 	res.dack = &rxDAck{handle: ack.Handle(), dack: dack}
@@ -781,7 +780,7 @@ func (d *Daemon) misused(issued *interactions.IssuedCap, step rxStep, reason str
 		return
 	}
 	if _, err := d.revokeMisused(issued.CapID); err != nil {
-		log.Printf("anet: revoke a misused capability: %v", err)
+		d.logger().Printf("anet: revoke a misused capability: %v", err)
 	}
 }
 
@@ -1371,7 +1370,7 @@ func (d *Daemon) answerCardRequest(ctx context.Context, m *rxMsg, in *seal.Seale
 		return resp.Marshal()
 	}()
 	if err != nil {
-		log.Printf("anet: answer a card request from %s: %v", m.from, err)
+		d.logger().Printf("anet: answer a card request from %s: %v", m.from, err)
 		return d.drop(cardGetNoGrant, nil).at(rxStep9)
 	}
 	d.cardGrants.put(m.from, m.ix, grant, now)
@@ -1644,9 +1643,9 @@ func (d *Daemon) countErr(reason string, err error) {
 	d.rxStats.mu.Unlock()
 	if n == 1 || n == 10 || n == 100 || n == 1000 || n%10000 == 0 {
 		if err != nil {
-			log.Printf("anet: receive: %s (count %d): %v", reason, n, err)
+			d.logger().Printf("anet: receive: %s (count %d): %v", reason, n, err)
 		} else {
-			log.Printf("anet: receive: %s (count %d)", reason, n)
+			d.logger().Printf("anet: receive: %s (count %d)", reason, n)
 		}
 	}
 }
@@ -1674,7 +1673,7 @@ func (d *Daemon) logOnce(key, format string, args ...any) {
 	d.logOnceSeen[key] = true
 	d.logOnceMu.Unlock()
 	if !seen {
-		log.Printf(format, args...)
+		d.logger().Printf(format, args...)
 	}
 }
 
@@ -1891,14 +1890,14 @@ func (d *Daemon) purgeReplay() {
 		cutoff -= seal.ClockSkewMS
 	}
 	if _, err := d.ix.PurgeReplay(cutoff); err != nil {
-		log.Printf("anet: purge replay rows: %v", err)
+		d.logger().Printf("anet: purge replay rows: %v", err)
 	}
 	if _, err := d.ix.PurgeRefused(cutoff); err != nil {
-		log.Printf("anet: purge refused rows: %v", err)
+		d.logger().Printf("anet: purge refused rows: %v", err)
 	}
 	// A tombstone's exp already allows for the clock skew (DLV-ST-7).
 	if _, err := d.ix.PurgeCancelTombs(d.nowMS()); err != nil {
-		log.Printf("anet: purge cancel tombstones: %v", err)
+		d.logger().Printf("anet: purge cancel tombstones: %v", err)
 	}
 }
 

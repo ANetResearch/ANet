@@ -49,6 +49,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/safego"
 )
 
@@ -451,7 +452,7 @@ func (l *egressListener) Accept() (net.Conn, error) {
 		}
 		if l.e.peerCheck != nil {
 			if err := l.e.peerCheck(c); err != nil {
-				log.Printf("anet: sandbox egress: refused a connection: %v", err)
+				idlog.From(l.e.ctx).Printf("anet: sandbox egress: refused a connection: %v", err)
 				_ = c.Close()
 				continue
 			}
@@ -662,7 +663,7 @@ func (e *egressEndpoint) refusalBody(status int, code string, args a2ashape.Args
 // detail stays in the local log.
 func (e *egressEndpoint) badGateway(w http.ResponseWriter, err error) {
 	if !errors.Is(err, context.Canceled) {
-		log.Printf("anet: sandbox egress: %s: %v", e.up.Name, err)
+		idlog.From(e.ctx).Printf("anet: sandbox egress: %s: %v", e.up.Name, err)
 	}
 	body := e.refusalBody(http.StatusBadGateway, "egress_upstream_unreachable", nil)
 	w.Header().Set("Content-Type", "application/json")

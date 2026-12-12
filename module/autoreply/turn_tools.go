@@ -21,13 +21,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/turntools"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -140,17 +140,17 @@ func (run *proxyRun) call(w http.ResponseWriter, r *http.Request, svc module.Ser
 			p.turnError(w, http.StatusBadGateway, "turn_service_failed", nil)
 			return
 		}
-		log.Printf("anet: auto-reply %s: turn tool %s for %s: ok", run.ix, logText(req.Capability, 64), a2ashape.Short8(run.peer))
+		idlog.From(run.ctx).Printf("anet: auto-reply %s: turn tool %s for %s: ok", run.ix, logText(req.Capability, 64), a2ashape.Short8(run.peer))
 		writeJSON(w, http.StatusOK, turntools.CallResponse{Result: res})
 	case errors.Is(err, module.ErrNotAgentTool):
 		p.turnError(w, http.StatusNotFound, "turn_tool_unknown", a2ashape.Args{"name": egressArg(req.Capability)})
 	case errors.As(err, &se):
-		log.Printf("anet: auto-reply %s: turn tool %s for %s: refused %s", run.ix, logText(req.Capability, 64),
+		idlog.From(run.ctx).Printf("anet: auto-reply %s: turn tool %s for %s: refused %s", run.ix, logText(req.Capability, 64),
 			a2ashape.Short8(run.peer), logText(se.Code, 64))
 		writeJSON(w, http.StatusOK, turntools.CallResponse{Error: &turntools.CallError{Code: se.Code, Message: se.Message}})
 	default:
 		if ctx.Err() == nil {
-			log.Printf("anet: auto-reply %s: turn tool %s: %v", run.ix, logText(req.Capability, 64), err)
+			idlog.From(run.ctx).Printf("anet: auto-reply %s: turn tool %s: %v", run.ix, logText(req.Capability, 64), err)
 		}
 		p.turnError(w, http.StatusBadGateway, "turn_service_failed", nil)
 	}

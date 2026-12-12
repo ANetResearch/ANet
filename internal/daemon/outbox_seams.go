@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/ANetResearch/ANetCore/delegation"
 	"github.com/ANetResearch/ANetCore/effect"
@@ -239,7 +238,7 @@ func (d *Daemon) afterClose(c *closedSet) {
 				"interaction_id": r.row.IX, "type": r.row.Type, "to_aid": r.row.ToAID, "attempts": r.row.Attempts,
 				"last_error": lastErrorCode(r.row.LastError), "reason": reason, "handed": r.handed,
 			}); err != nil {
-				log.Printf("anet: delivery expiry evidence: %v", err)
+				d.logger().Printf("anet: delivery expiry evidence: %v", err)
 			}
 		}
 		d.noteDelivery(r.row.IX)
@@ -249,7 +248,7 @@ func (d *Daemon) afterClose(c *closedSet) {
 		d.noteDelivery(ix)
 	}
 	if len(c.rows) > 0 || len(c.tasks) > 0 {
-		log.Printf("anet: %d task(s) closed and %d queued message(s) given up (%s)", len(c.tasks), len(c.rows), c.cause)
+		d.logger().Printf("anet: %d task(s) closed and %d queued message(s) given up (%s)", len(c.tasks), len(c.rows), c.cause)
 	}
 	d.kickOutbox()
 }
@@ -274,7 +273,7 @@ func (d *Daemon) closeLeftAtStart() {
 		return err
 	})
 	if err != nil {
-		log.Printf("anet: close the tasks of a %s identity: %v", cause, err)
+		d.logger().Printf("anet: close the tasks of a %s identity: %v", cause, err)
 		return
 	}
 	d.afterClose(c)
@@ -373,10 +372,10 @@ func (d *Daemon) noteWithdrawn(row *interactions.OutboxRow) {
 			"interaction_id": row.IX, "type": row.Type, "to_aid": row.ToAID, "attempts": row.Attempts,
 			"last_error": lastErrorCode(row.LastError), "reason": "withdrawn", "handed": false,
 		}); err != nil {
-			log.Printf("anet: withdrawal evidence: %v", err)
+			d.logger().Printf("anet: withdrawal evidence: %v", err)
 		}
 	}
-	log.Printf("anet: %s: canceled before it left this node; withdrawn, nothing was sent", row.IX)
+	d.logger().Printf("anet: %s: canceled before it left this node; withdrawn, nothing was sent", row.IX)
 	d.noteDelivery(row.IX)
 }
 
@@ -454,7 +453,7 @@ func (d *Daemon) hurryAnswerQueue(ix, to string) bool {
 		return err
 	})
 	if err != nil {
-		log.Printf("anet: %s: hurry the answer: %v", ix, err)
+		d.logger().Printf("anet: %s: hurry the answer: %v", ix, err)
 		return false
 	}
 	if n == 0 {

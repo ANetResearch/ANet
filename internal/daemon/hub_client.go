@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -139,13 +138,13 @@ func (d *Daemon) registerWithKEL(ctx context.Context, hubURL, name string, caps 
 		d.publishedKeySeq.Store(keysSeq)
 		d.noteKeysAtHub(keySet, true)
 		if err := d.enc.markRemoved(keySet, d.nowMS()); err != nil {
-			log.Printf("anet: record the keys %s no longer holds: %v", hubURL, err)
+			d.logger().Printf("anet: record the keys %s no longer holds: %v", hubURL, err)
 		}
 	default:
-		log.Printf("anet: %s did not take this node's encryption keys at registration (keys_status %q: %s); publishing them separately",
+		d.logger().Printf("anet: %s did not take this node's encryption keys at registration (keys_status %q: %s); publishing them separately",
 			hubURL, out.KeysStatus, out.KeysError)
 		if err := d.publishKeysLocked(ctx, hubURL); err != nil {
-			log.Printf("anet: publish encryption keys to %s: %v", hubURL, err)
+			d.logger().Printf("anet: publish encryption keys to %s: %v", hubURL, err)
 		}
 	}
 	return reply
@@ -242,7 +241,7 @@ func (d *Daemon) publishKeysOnce(ctx context.Context, hubURL string) error {
 	d.publishedKeySeq.Store(seq)
 	d.noteKeysAtHub(ks, true)
 	if err := d.enc.markRemoved(ks, d.nowMS()); err != nil {
-		log.Printf("anet: record the keys %s no longer holds: %v", hubURL, err)
+		d.logger().Printf("anet: record the keys %s no longer holds: %v", hubURL, err)
 	}
 	return nil
 }
@@ -474,7 +473,7 @@ func (d *Daemon) clearHubWire(hubURL string) {
 	key := strings.TrimRight(hubURL, "/")
 	if _, ok := d.hubc.wireStopped.LoadAndDelete(key); ok {
 		d.hubc.wireNoted.Delete(key)
-		log.Printf("anet: hub %s speaks this daemon's wire again; requests to it resume", key)
+		d.logger().Printf("anet: hub %s speaks this daemon's wire again; requests to it resume", key)
 		d.kickOutbox()
 	}
 }
@@ -856,7 +855,7 @@ func (d *Daemon) noteHubWire(hubURL string, we *hubWireError) {
 		d.hubc.wireNeeds.Store(key, we.version)
 	}
 	if _, logged := d.hubc.wireNoted.LoadOrStore(key, true); !logged {
-		log.Printf("anet: stopping all requests to hub %s: %v", key, we)
+		d.logger().Printf("anet: stopping all requests to hub %s: %v", key, we)
 	}
 	if d.joinRegistered() && sameHub(d.config().HubURL, key) {
 		d.kickJoin()
@@ -1021,7 +1020,7 @@ func (d *Daemon) forgetHubIfCurrent(left string) {
 	cfg := d.cfg
 	d.mu.Unlock()
 	if err := d.carryDiskConfig(&cfg); err != nil {
-		log.Printf("anet: left %s but config.json could not be read to clear hub_url: %v", left, err)
+		d.logger().Printf("anet: left %s but config.json could not be read to clear hub_url: %v", left, err)
 		return
 	}
 
@@ -1029,6 +1028,6 @@ func (d *Daemon) forgetHubIfCurrent(left string) {
 	// flood, and a failure to write the config should not leave it running.
 	d.stopRelayLoop()
 	if err := SaveConfig(d.layout, cfg); err != nil {
-		log.Printf("anet: left %s but could not clear hub_url: %v", left, err)
+		d.logger().Printf("anet: left %s but could not clear hub_url: %v", left, err)
 	}
 }

@@ -1,11 +1,12 @@
 package daemon
 
 import (
-	"github.com/ANetResearch/ANet/internal/runtime/interactions"
-	"github.com/ANetResearch/ANet/provider"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/provider"
 )
 
 func setCaps(d *Daemon, caps ...PublicCapability) {

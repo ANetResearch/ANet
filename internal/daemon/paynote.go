@@ -23,7 +23,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -253,7 +252,7 @@ func (d *Daemon) storePayNote(ixID string, n a2ashape.PayNote) {
 		return
 	}
 	if err := d.ix.Update(func(tx *interactions.Tx) error { return putPayNote(tx, ixID, n) }); err != nil {
-		log.Printf("anet: %s: keep the payment decision: %v", ixID, err)
+		d.logger().Printf("anet: %s: keep the payment decision: %v", ixID, err)
 		return
 	}
 	d.publishState(ixID)

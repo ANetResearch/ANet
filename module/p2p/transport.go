@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"slices"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/backendconn"
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -166,7 +166,7 @@ func (t *Transport) run(ctx context.Context) {
 			return
 		}
 		if err := t.session(ctx); err != nil && ctx.Err() == nil && !t.isClosed() {
-			log.Printf("anet: p2p peer process: %v (retrying in %s; hub is carrying delivery)",
+			idlog.From(ctx).Printf("anet: p2p peer process: %v (retrying in %s; hub is carrying delivery)",
 				err, backoff)
 		}
 		select {
@@ -310,7 +310,7 @@ func (t *Transport) session(ctx context.Context) error {
 				// already went to the hub, and acting on it now would be a
 				// duplicate.
 				if bad != "" {
-					log.Printf("anet: p2p: dropping a bad frame from the peer process: %s", bad)
+					idlog.From(ctx).Printf("anet: p2p: dropping a bad frame from the peer process: %s", bad)
 				}
 				continue
 			}
@@ -426,7 +426,7 @@ func (t *Transport) deliverInbound(ctx context.Context, c net.Conn, f frame, bad
 		env, refusal = nil, bad
 	}
 	if env == nil {
-		log.Printf("anet: p2p: refusing a delivery frame from the peer process: %s", refusal)
+		idlog.From(ctx).Printf("anet: p2p: refusing a delivery frame from the peer process: %s", refusal)
 		if f.ID != "" || f.V != WireVersion {
 			_ = t.write(c, frame{Op: opError, V: WireVersion, ID: f.ID, Error: refusal})
 		}
@@ -438,7 +438,7 @@ func (t *Transport) deliverInbound(ctx context.Context, c net.Conn, f frame, bad
 	// that gets trusted because it arrived over a direct connection.
 	dack, err := t.inbound.Receive(ctx, env)
 	if err != nil {
-		log.Printf("anet: p2p: inbound delivery %s not acknowledged: %v", f.ID, err)
+		idlog.From(ctx).Printf("anet: p2p: inbound delivery %s not acknowledged: %v", f.ID, err)
 		reason := err.Error()
 		if reason == "" {
 			reason = "refused for now" // a nack always says why (core §2.10)

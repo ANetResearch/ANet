@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -428,12 +427,12 @@ func (d *Daemon) recoverOutboxAttempts() {
 	err := d.ix.Update(func(tx *interactions.Tx) error {
 		n, err := tx.RecoverOutboxAttempts(int64(d.nowMS()))
 		if err == nil && n > 0 {
-			log.Printf("anet: %d message(s) an earlier run may have sent count as handed over", n)
+			d.logger().Printf("anet: %d message(s) an earlier run may have sent count as handed over", n)
 		}
 		return err
 	})
 	if err != nil {
-		log.Printf("anet: recover the outbox: %v", err)
+		d.logger().Printf("anet: recover the outbox: %v", err)
 	}
 }
 
@@ -600,7 +599,7 @@ rounds:
 			default:
 				a.fail(errSealing)
 			}
-			log.Printf("anet: %s: sealing %s to %s: %v", row.IX, row.Type, row.ToAID, err)
+			d.logger().Printf("anet: %s: sealing %s to %s: %v", row.IX, row.Type, row.ToAID, err)
 			break rounds
 		}
 		d.noteDelivery(row.IX)
@@ -608,7 +607,7 @@ rounds:
 		// A9: the credential, made again for every attempt (ENG-I2, K1).
 		choice, err = d.accessChoiceFor(row.ToAID, row.IX, row.Type == seal.TypeDelegate, accessModeOf(row), a.now)
 		if err != nil {
-			log.Printf("anet: %s: the credential for %s to %s: %v", row.IX, row.Type, row.ToAID, err)
+			d.logger().Printf("anet: %s: the credential for %s to %s: %v", row.IX, row.Type, row.ToAID, err)
 			a.fail(errSealing)
 			break
 		}
@@ -627,7 +626,7 @@ rounds:
 				// A stored capability this node cannot use (it does not
 				// decode, its holder key is gone) is given up, and the
 				// message goes under what accessFor chooses without it.
-				log.Printf("anet: %s: give up the delivery credential from %s: %v", row.IX, row.ToAID, err)
+				d.logger().Printf("anet: %s: give up the delivery credential from %s: %v", row.IX, row.ToAID, err)
 				d.giveUpHeldCap(choice.Cap, a.now)
 				reselected = true
 				continue
@@ -638,7 +637,7 @@ rounds:
 			wire, err = seal.SetAccess(env, access)
 		}
 		if err != nil {
-			log.Printf("anet: %s: the credential for %s to %s: %v", row.IX, row.Type, row.ToAID, err)
+			d.logger().Printf("anet: %s: the credential for %s to %s: %v", row.IX, row.Type, row.ToAID, err)
 			a.fail(errSealing)
 			break
 		}
@@ -792,7 +791,7 @@ rounds:
 			a.retryAfter = ans.retryAfter
 		}
 		if serr != nil && ans.kind != ansAccepted {
-			log.Printf("anet: %s: %s to %s: %v", row.IX, row.Type, row.ToAID, serr)
+			d.logger().Printf("anet: %s: %s to %s: %v", row.IX, row.Type, row.ToAID, serr)
 		}
 		break
 	}
@@ -821,7 +820,7 @@ func (d *Daemon) giveUpHeldCap(c *interactions.HeldCap, now uint64) {
 		return err
 	})
 	if err != nil {
-		log.Printf("anet: give up the delivery credential from %s: %v", c.Issuer, err)
+		d.logger().Printf("anet: give up the delivery credential from %s: %v", c.Issuer, err)
 	}
 }
 
@@ -1010,7 +1009,7 @@ func (d *Daemon) endAttempt(a *attemptState) error {
 		next = min(next, row.Exp+1)
 		e.NextAt = int64(next)
 		if n := e.Attempts; n == 1 || n%10 == 0 {
-			log.Printf("anet: %s: %s to %s not delivered (attempt %d, next in %s): %s", row.IX, row.Type, row.ToAID, n,
+			d.logger().Printf("anet: %s: %s to %s not delivered (attempt %d, next in %s): %s", row.IX, row.Type, row.ToAID, n,
 				time.Duration(next-a.now)*time.Millisecond, lastErrorCode(a.lastErr))
 		}
 	}
@@ -1483,17 +1482,17 @@ func (d *Daemon) afterAbandon(row *interactions.OutboxRow, reason string, handed
 		d.count(cntDAckAbandonedNotSent)
 	}
 	if dropped > 0 {
-		log.Printf("anet: %s: %d message(s) queued after the given-up delegation went with it", row.IX, dropped)
+		d.logger().Printf("anet: %s: %d message(s) queued after the given-up delegation went with it", row.IX, dropped)
 	}
 	if d.ledger != nil {
 		if _, lerr := d.ledger.Append(evtypes.DeliveryExpired, map[string]any{
 			"interaction_id": row.IX, "type": row.Type, "to_aid": row.ToAID, "attempts": row.Attempts,
 			"last_error": lastErrorCode(row.LastError), "reason": reason, "handed": handed,
 		}); lerr != nil {
-			log.Printf("anet: delivery expiry evidence: %v", lerr)
+			d.logger().Printf("anet: delivery expiry evidence: %v", lerr)
 		}
 	}
-	log.Printf("anet: %s: %s to %s given up after %d attempts (%s)", row.IX, row.Type, row.ToAID, row.Attempts, reason)
+	d.logger().Printf("anet: %s: %s to %s given up after %d attempts (%s)", row.IX, row.Type, row.ToAID, row.Attempts, reason)
 	if failed {
 		d.publishResult(row.IX)
 	}

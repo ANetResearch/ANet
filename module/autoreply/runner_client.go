@@ -64,7 +64,7 @@ func (m *autoReplyModule) runnerReply(ctx context.Context, cfg AutoReplyConfig, 
 	default:
 		return "", fmt.Errorf("runner: %s", logText(res.Detail, 400))
 	}
-	if err := writeRunnerFiles(rc.Outbox, res.Files); err != nil {
+	if err := writeRunnerFiles(m.logger(), rc.Outbox, res.Files); err != nil {
 		return "", fmt.Errorf("runner files: %w", err)
 	}
 	return trimReply(res.Reply), nil
@@ -167,12 +167,12 @@ func runnerConnErr(ctx context.Context, err error) error {
 
 // writeRunnerFiles writes the files of a runner's reply into the turn's outbox, each as a new regular
 // file under a safe name. The outbox's caps are checked here too, and again when it is collected.
-func writeRunnerFiles(outbox string, files []runnerFile) error {
+func writeRunnerFiles(lg *log.Logger, outbox string, files []runnerFile) error {
 	if len(files) == 0 {
 		return nil
 	}
 	if outbox == "" {
-		log.Printf("anet: auto-reply: the runner returned %d file(s) and this turn has no outbox; they are not sent", len(files))
+		stdOr(lg).Printf("anet: auto-reply: the runner returned %d file(s) and this turn has no outbox; they are not sent", len(files))
 		return nil
 	}
 	if len(files) > maxOutboxFiles {

@@ -16,6 +16,7 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 	"github.com/ANetResearch/ANetCore/tsir"
 
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/nodesvc"
 	"github.com/ANetResearch/ANet/internal/official"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
@@ -301,6 +302,8 @@ type Daemon struct {
 	// daemon outside a node (tests). The node's services (hub pool, peer
 	// stack) are shared by every identity it hosts (connectivity v2 D2-ext).
 	host nodesvc.IdentityHost
+	// log is this identity's logger (Options.Logger); see logger.
+	log *log.Logger
 }
 
 // Options are what the node gives the daemon of one hosted identity (connectivity v2, 3.5.1). The
@@ -312,6 +315,17 @@ type Options struct {
 	Owner safego.Owner
 	// Host is the node as this identity sees it; nil outside a node.
 	Host nodesvc.IdentityHost
+	// Logger is this identity's log (its daemon.log in a node, security review F-2); the daemon
+	// and its modules write to it (modules through internal/idlog). Nil is the standard logger.
+	Logger *log.Logger
+}
+
+// logger is the identity's logger: its own daemon.log in a node, the standard logger otherwise.
+func (d *Daemon) logger() *log.Logger {
+	if d != nil && d.log != nil {
+		return d.log
+	}
+	return log.Default()
 }
 
 // New builds the daemon: load config + identity, open the interactions store, and (if a Hub is
@@ -377,9 +391,10 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 	if opts.Owner != nil {
 		base = safego.WithOwner(base, opts.Owner)
 	}
+	base = idlog.WithLogger(base, opts.Logger)
 	ctx, cancel := context.WithCancel(base)
 	d := &Daemon{layout: layout, cfg: cfg, avail: avail, self: self, ix: ix, ctx: ctx, cancel: cancel, started: time.Now(), dataLock: lock,
-		host: opts.Host,
+		host: opts.Host, log: opts.Logger,
 		stop: make(chan struct{}), turnWake: make(chan struct{}, 1), outboxKick: make(chan struct{}, 1),
 		longCalls: make(chan struct{}, maxConcurrentLongCalls), ready: make(chan struct{})}
 	lockOwned = true
@@ -390,7 +405,7 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 	d.loadKeyStateNotice()
 	if cfg.rewriteConfig {
 		if err := SaveConfig(layout, cfg); err != nil {
-			log.Printf("anet: save migrated config: %v", err)
+			d.logger().Printf("anet: save migrated config: %v", err)
 		}
 	}
 	// From here on a failed start goes through Close, which releases
@@ -421,7 +436,7 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 	// The peer lists may have changed while the daemon was stopped, or it
 	// stopped between a list write and its withdrawal (SS §4.3.8 item 1).
 	if _, err := d.reconcileCapsWithLists(); err != nil {
-		log.Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
+		d.logger().Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
 	}
 	d.loadCardSeq()
 	d.providers = provider.NewRegistry()

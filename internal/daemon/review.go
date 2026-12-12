@@ -22,7 +22,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 	"unicode/utf8"
 
@@ -322,7 +321,7 @@ func (d *Daemon) uploadDueReviews(ctx context.Context) int {
 	}
 	now := int64(d.nowMS())
 	if _, err := d.ix.PurgeReviewSecrets(now - reviewWindow.Milliseconds()); err != nil {
-		log.Printf("anet: spend the review inputs: %v", err)
+		d.logger().Printf("anet: spend the review inputs: %v", err)
 	}
 	hub := d.config().HubURL
 	if hub == "" {
@@ -330,7 +329,7 @@ func (d *Daemon) uploadDueReviews(ctx context.Context) int {
 	}
 	rows, err := d.ix.DueReviews(now, reviewBatch)
 	if err != nil {
-		log.Printf("anet: review outbox: %v", err)
+		d.logger().Printf("anet: review outbox: %v", err)
 		return 0
 	}
 	done := 0
@@ -392,9 +391,9 @@ func (d *Daemon) uploadReviewRow(ctx context.Context, hub string, row interactio
 	if hubReason(err) == "probation" {
 		wait = time.Hour
 	}
-	log.Printf("anet: %s: review not uploaded yet (%v); trying again in %s", row.IX, err, wait.Round(time.Minute))
+	d.logger().Printf("anet: %s: review not uploaded yet (%v); trying again in %s", row.IX, err, wait.Round(time.Minute))
 	if rerr := d.ix.RetryReview(row.IX, now+wait.Milliseconds()); rerr != nil {
-		log.Printf("anet: review outbox: %v", rerr)
+		d.logger().Printf("anet: review outbox: %v", rerr)
 	}
 	return false
 }
@@ -410,9 +409,9 @@ func reviewFutile(reason string) bool {
 
 // giveUpReview removes a review from the outbox for good; doctor reports it (payments.reviews).
 func (d *Daemon) giveUpReview(id, why string) {
-	log.Printf("anet: %s: review not uploaded, given up: %s", id, why)
+	d.logger().Printf("anet: %s: review not uploaded, given up: %s", id, why)
 	if err := d.ix.DropReview(id); err != nil {
-		log.Printf("anet: review outbox: %v", err)
+		d.logger().Printf("anet: review outbox: %v", err)
 	}
 	d.reviewsGivenUp.Add(1)
 }
@@ -426,13 +425,13 @@ func (d *Daemon) reviewStored(ctx context.Context, hub string, row interactions.
 	day := dayOf(d.nowMS())
 	if attestation != "" {
 		if att, err := d.checkAttestation(ctx, hub, row, attestation); err != nil {
-			log.Printf("anet: %s: the hub's attestation of the review does not verify: %v", row.IX, err)
+			d.logger().Printf("anet: %s: the hub's attestation of the review does not verify: %v", row.IX, err)
 		} else {
 			day = att.Day
 		}
 	}
 	if err := d.ix.FinishReview(row.IX); err != nil {
-		log.Printf("anet: review outbox: %v", err)
+		d.logger().Printf("anet: review outbox: %v", err)
 		return
 	}
 	rating := uint64(0)
@@ -447,7 +446,7 @@ func (d *Daemon) reviewStored(ctx context.Context, hub string, row interactions.
 	if _, err := d.ledger.Append(EvReviewUploaded, map[string]any{
 		"ix": row.IX, "subject": ix.PeerAID, "rating": rating, "day": day,
 	}); err != nil {
-		log.Printf("anet: review evidence: %v", err)
+		d.logger().Printf("anet: review evidence: %v", err)
 	}
 }
 

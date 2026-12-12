@@ -32,7 +32,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -399,7 +398,7 @@ func (d *Daemon) adoptPending(ev identity.SignedEvent) error {
 			// The witness holds it; the file still says pending. The next
 			// start publishes the same bytes again, and the witness answers
 			// them as held.
-			log.Printf("anet: save identity.kel after the witness accepted seq %d: %v", ev.Event.Seq, err)
+			d.logger().Printf("anet: save identity.kel after the witness accepted seq %d: %v", ev.Event.Seq, err)
 		}
 		return nil
 	})
@@ -419,7 +418,7 @@ func (d *Daemon) dropWitnessRot() {
 	d.join.rec = &cp
 	d.join.mu.Unlock()
 	if err := saveJoinRecord(d.layout, &cp); err != nil {
-		log.Printf("anet: save hub_join.json: %v", err)
+		d.logger().Printf("anet: save hub_join.json: %v", err)
 	}
 }
 
@@ -446,7 +445,7 @@ func (d *Daemon) afterDesignationAnswer(a joinAnswer) {
 		// another hub (KEL D-14a). witness_rot stays.
 		ev, _ := pendingEvent(p)
 		if err := d.discardDesignation(); err != nil {
-			log.Printf("anet: drop the witness designation the hub refused: %v", err)
+			d.logger().Printf("anet: drop the witness designation the hub refused: %v", err)
 			return
 		}
 		if ev != nil && len(ev.Event.Witnesses) == 1 {
@@ -473,7 +472,7 @@ func (d *Daemon) discardDesignation() error {
 	}
 	if d.enc != nil {
 		if err := d.resignKeyRing(); err != nil {
-			log.Printf("anet: sign the key set again after dropping the designation: %v", err)
+			d.logger().Printf("anet: sign the key set again after dropping the designation: %v", err)
 		}
 	}
 	return nil
@@ -487,7 +486,7 @@ func (d *Daemon) resignForPending() {
 		return
 	}
 	if err := d.resignKeyRing(); err != nil {
-		log.Printf("anet: sign the key set under the new key: %v", err)
+		d.logger().Printf("anet: sign the key set under the new key: %v", err)
 	}
 }
 
@@ -527,7 +526,7 @@ func (d *Daemon) recordRotation(seq uint64, mode, witness string) {
 		return
 	}
 	if _, err := d.ledger.Append(evtypes.IdentityRotated, map[string]any{"seq": seq, "mode": mode, "witness": witness}); err != nil {
-		log.Printf("anet: evidence %s: %v", evtypes.IdentityRotated, err)
+		d.logger().Printf("anet: evidence %s: %v", evtypes.IdentityRotated, err)
 	}
 }
 
@@ -764,7 +763,7 @@ func (d *Daemon) rotateIdentity(ctx context.Context, req identityRotateReq) (int
 		// Built but not written: the publication loop writes it before
 		// it sends anything (publishPending), so nothing a crash would
 		// lose reaches a hub.
-		log.Printf("anet: save the rotation to identity.kel: %v (written before it is published)", err)
+		d.logger().Printf("anet: save the rotation to identity.kel: %v (written before it is published)", err)
 	}
 	if d.crashAt("rot-saved") {
 		return 0, d.rotateAnswerNow(), nil
@@ -881,7 +880,7 @@ func (d *Daemon) hIdentityDeactivate(w http.ResponseWriter, r *http.Request) {
 			writeRefusal(w, http.StatusInternalServerError, configInvalid("identity", err.Error()))
 			return
 		}
-		log.Printf("anet: save the deactivation to identity.kel: %v", err)
+		d.logger().Printf("anet: save the deactivation to identity.kel: %v", err)
 	}
 	if d.crashAt("dip-saved") {
 		writeJSON(w, http.StatusOK, deactivateAnswer{State: d.identityState().State, ClosedTasks: open})
@@ -889,7 +888,7 @@ func (d *Daemon) hIdentityDeactivate(w http.ResponseWriter, r *http.Request) {
 	}
 	closed, err := d.finishDeactivation()
 	if err != nil {
-		log.Printf("anet: deactivate: %v (finished at the next start)", err)
+		d.logger().Printf("anet: deactivate: %v (finished at the next start)", err)
 	}
 	writeJSON(w, http.StatusOK, deactivateAnswer{State: d.identityState().State, ClosedTasks: closed})
 }
@@ -984,7 +983,7 @@ func (d *Daemon) publishDue(ctx context.Context) time.Duration {
 	}
 	if p.Kind == identity.PendingDip {
 		if _, err := d.finishDeactivation(); err != nil {
-			log.Printf("anet: finish the deactivation: %v", err)
+			d.logger().Printf("anet: finish the deactivation: %v", err)
 			return publishRetryMax.get()
 		}
 		return 0
@@ -1030,7 +1029,7 @@ func (d *Daemon) publishNow(ctx context.Context) {
 			}
 			return saveIdentity(d.layout, d.self)
 		}); err != nil {
-			log.Printf("anet: build the recovered identity's rotation: %v", err)
+			d.logger().Printf("anet: build the recovered identity's rotation: %v", err)
 			d.schedulePublish(false)
 			return
 		}
@@ -1040,13 +1039,13 @@ func (d *Daemon) publishNow(ctx context.Context) {
 	}
 	ev, err := pendingEvent(p)
 	if err != nil || ev == nil {
-		log.Printf("anet: the pending rotation cannot be read: %v", err)
+		d.logger().Printf("anet: the pending rotation cannot be read: %v", err)
 		return
 	}
 	// Written before anything is sent (S-6): a rot a hub accepts must
 	// survive a crash.
 	if err := saveIdentity(d.layout, d.self); err != nil {
-		log.Printf("anet: save identity.kel before publishing: %v", err)
+		d.logger().Printf("anet: save identity.kel before publishing: %v", err)
 		d.schedulePublish(false)
 		return
 	}
@@ -1070,7 +1069,7 @@ func (d *Daemon) publishNow(ctx context.Context) {
 		d.idGate.notePublishError(hubKELTSOutOfWindow)
 		if d.restampDue() {
 			if err := d.restampPending(); err != nil {
-				log.Printf("anet: sign the rotation again at a new time: %v", err)
+				d.logger().Printf("anet: sign the rotation again at a new time: %v", err)
 			}
 			d.schedulePublish(true)
 			return
@@ -1148,7 +1147,7 @@ func (d *Daemon) afterPublished(ctx context.Context, ev identity.SignedEvent, hu
 		d.idOps.emergencyOpen.Store(true)
 	}
 	if err := d.adoptPending(ev); err != nil {
-		log.Printf("anet: adopt the rotation the witness accepted: %v", err)
+		d.logger().Printf("anet: adopt the rotation the witness accepted: %v", err)
 		d.schedulePublish(false)
 		return
 	}
@@ -1198,7 +1197,7 @@ func (d *Daemon) switchedTo(hubURL, witness, prev, prevURL string, ev identity.S
 	}
 	if err := d.self.SetWitnessesToPush(push); err == nil {
 		if err := saveIdentity(d.layout, d.self); err != nil {
-			log.Printf("anet: save identity.kel: %v", err)
+			d.logger().Printf("anet: save identity.kel: %v", err)
 		}
 	}
 	d.idOps.mu.Lock()
@@ -1210,7 +1209,7 @@ func (d *Daemon) switchedTo(hubURL, witness, prev, prevURL string, ev identity.S
 		c.HubURL = hubURL
 		return nil
 	}, func(live *Config) { live.HubURL = hubURL }); err != nil {
-		log.Printf("anet: write the new hub to config.json: %v", err)
+		d.logger().Printf("anet: write the new hub to config.json: %v", err)
 	}
 	now := time.Now()
 	r := *freshJoinRecord(hubURL, now)
@@ -1220,7 +1219,7 @@ func (d *Daemon) switchedTo(hubURL, witness, prev, prevURL string, ev identity.S
 	d.join.rec = &r
 	d.join.mu.Unlock()
 	if err := saveJoinRecord(d.layout, &r); err != nil {
-		log.Printf("anet: save hub_join.json: %v", err)
+		d.logger().Printf("anet: save hub_join.json: %v", err)
 	}
 	d.recordJoinChange(r)
 	d.startRelayLoop(hubURL)
@@ -1281,7 +1280,7 @@ func (d *Daemon) finishEmergency(ctx context.Context) {
 	}
 	seq := tip.Event.Seq
 	fail := func(step string, err error) {
-		log.Printf("anet: emergency rotation, %s: %v (anet tries again)", step, err)
+		d.logger().Printf("anet: emergency rotation, %s: %v (anet tries again)", step, err)
 		d.idOps.mu.Lock()
 		d.idOps.emNextAt = time.Now().Add(publishRetryMax.get() / 10)
 		d.idOps.mu.Unlock()
@@ -1357,7 +1356,7 @@ func (d *Daemon) finishEmergency(ctx context.Context) {
 	d.idOps.recover, d.idOps.emNextAt = false, time.Time{}
 	d.idOps.mu.Unlock()
 	d.idOps.emergencyOpen.Store(false)
-	log.Printf("anet: emergency rotation to key seq %d done", seq)
+	d.logger().Printf("anet: emergency rotation to key seq %d done", seq)
 	d.kickOutbox()
 	d.kickIdentity()
 }
@@ -1456,7 +1455,7 @@ func (d *Daemon) notePush(hubAID string, ok bool) {
 		return
 	}
 	if err := saveIdentity(d.layout, d.self); err != nil {
-		log.Printf("anet: save identity.kel: %v", err)
+		d.logger().Printf("anet: save identity.kel: %v", err)
 	}
 }
 
@@ -1526,7 +1525,7 @@ func (d *Daemon) drainDue(ctx context.Context) time.Duration {
 			// The join flow's, as hub-leave is (LEC AD-8).
 			lctx, cancel := context.WithTimeout(withJoinFlow(ctx), hubCallTimeout)
 			if _, err := d.LeaveHub(lctx, dr.url); err != nil {
-				log.Printf("anet: leave the old hub %s after the switch: %v", dr.url, err)
+				d.logger().Printf("anet: leave the old hub %s after the switch: %v", dr.url, err)
 			}
 			cancel()
 			d.idOps.mu.Lock()
@@ -1708,7 +1707,7 @@ func (d *Daemon) rejoin(hubURL string) {
 	cp := *fresh
 	d.join.mu.Unlock()
 	if err := saveJoinRecord(d.layout, &cp); err != nil {
-		log.Printf("anet: save hub_join.json: %v", err)
+		d.logger().Printf("anet: save hub_join.json: %v", err)
 	}
 	d.recordJoinChange(cp)
 	d.kickJoin()
@@ -1727,9 +1726,9 @@ func (d *Daemon) enterStopped(why string) {
 		return
 	}
 	if err := saveIdentity(d.layout, d.self); err != nil {
-		log.Printf("anet: save identity.kel: %v", err)
+		d.logger().Printf("anet: save identity.kel: %v", err)
 	}
-	log.Printf("anet: identity stopped: %s", why)
+	d.logger().Printf("anet: identity stopped: %s", why)
 	if d.crashAt("stopped-saved") {
 		return
 	}
@@ -1748,7 +1747,7 @@ func (d *Daemon) closeP2P() {
 	for _, t := range ts {
 		if c, ok := t.(interface{ Close() error }); ok {
 			if err := c.Close(); err != nil {
-				log.Printf("anet: close transport %s: %v", t.Name(), err)
+				d.logger().Printf("anet: close transport %s: %v", t.Name(), err)
 			}
 		}
 	}

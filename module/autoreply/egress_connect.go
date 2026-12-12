@@ -31,7 +31,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -41,6 +40,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/safego"
 )
 
@@ -258,14 +258,14 @@ func (e *egressEndpoint) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	if drop != "" {
 		e.stats.connectRefused(drop)
-		log.Printf("anet: sandbox egress: CONNECT %s dropped: %s", host, drop)
+		idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s dropped: %s", host, drop)
 		return
 	}
 	_ = agent.SetReadDeadline(time.Time{})
 	e.stats.connectAllowed(host)
 	up, err := e.dialTunnel(ctx, addrs)
 	if err != nil {
-		log.Printf("anet: sandbox egress: CONNECT %s: %v", host, err)
+		idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s: %v", host, err)
 		return
 	}
 	defer up.Close()
@@ -315,7 +315,7 @@ func (e *egressEndpoint) resolveConnect(ctx context.Context, host string) (addrs
 		e.unresolved[host] = true
 		e.unresolvedMu.Unlock()
 		if first {
-			log.Printf("anet: sandbox egress: CONNECT %s: the host does not resolve: %v", host, err)
+			idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s: the host does not resolve: %v", host, err)
 		}
 		return nil, http.StatusBadGateway, "egress_host_unresolved"
 	}

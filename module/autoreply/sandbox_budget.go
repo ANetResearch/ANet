@@ -24,6 +24,7 @@ import (
 	"log"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
@@ -151,6 +152,8 @@ type budgetRun struct {
 // runBudget holds the day's counts and the runs in flight. The zero value is ready; the counts are
 // filled from the evidence chain the first time they are read.
 type runBudget struct {
+	// lg is the identity's logger (set when the module starts); the standard logger when nil.
+	lg atomic.Pointer[log.Logger]
 	mu sync.Mutex
 	// now is the clock, in the location whose calendar day counts; time.Now when nil (tests set it).
 	now    func() time.Time
@@ -262,7 +265,7 @@ func (b *runBudget) reserveAtOnce(peer string, daily, perPeer, atOnce, perPeerAt
 	defer b.mu.Unlock()
 	now := b.clock()
 	if err := b.loadLocked(now, runs); err != nil {
-		log.Printf("anet: auto-reply: the run budget cannot be counted, nothing starts until the evidence chain can be read: %v", err)
+		stdOr(b.lg.Load()).Printf("anet: auto-reply: the run budget cannot be counted, nothing starts until the evidence chain can be read: %v", err)
 		return nil, budgetBusy, 0
 	}
 	start, end := localday.Bounds(now)

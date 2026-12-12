@@ -33,9 +33,11 @@ var importAllowed = map[string]bool{
 	"github.com/ANetResearch/ANet/internal/turntools":   true,
 	// Every goroutine is started through safego (connectivity v2, 3.5.1): standard library only.
 	"github.com/ANetResearch/ANet/internal/safego": true,
-	"github.com/ANetResearch/ANetCore/anetcid":     true,
-	"github.com/ANetResearch/ANetCore/delegation":  true,
-	"golang.org/x/sys/unix":                        true,
+	// The identity's logger in the module's context (a node hosts several identities; review F-2).
+	"github.com/ANetResearch/ANet/internal/idlog": true,
+	"github.com/ANetResearch/ANetCore/anetcid":    true,
+	"github.com/ANetResearch/ANetCore/delegation": true,
+	"golang.org/x/sys/unix":                       true,
 }
 
 // TestAutoReplyModuleImportBoundary (MOD-3's closed assertion, renamed with the move): the module's files

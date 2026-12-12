@@ -45,9 +45,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/anethome"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/localpeer"
 	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
@@ -96,6 +98,9 @@ type Config struct {
 // Module is the local A2A interface.
 type Module struct {
 	cfg Config
+	// lg is the identity's logger (internal/idlog, from the context Start is given). Atomic: it
+	// is read under m.mu and without it.
+	lg atomic.Pointer[log.Logger]
 
 	mu      sync.Mutex
 	srv     *http.Server
@@ -117,6 +122,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 	m.mu.Lock()
 	m.stopped = false
 	m.mu.Unlock()
+	m.lg.Store(idlog.From(ctx))
 	// Declared first, before anything can be forwarded, so the kernel's
 	// configuration check sees it (A2A-DESIGN §5.1).
 	if m.cfg.declaresUntrusted() {
@@ -127,7 +133,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 	}
 	seam, ok := h.TaskSeam()
 	if !ok || seam == nil {
-		log.Printf("anet: a2a: this daemon offers no task seam; the local A2A interface is not started")
+		m.logger().Printf("anet: a2a: this daemon offers no task seam; the local A2A interface is not started")
 		return nil
 	}
 	dir := h.StateDir()
@@ -152,7 +158,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 			safego.Go(ctx, "a2a.await-port", func() { m.awaitPort(ctx, h, seam, dir, token, hadToken, taken) })
 			return nil
 		}
-		portTaken(dir, taken)
+		portTaken(m.logger(), dir, taken)
 		return nil // the rest of the node runs; see portTaken
 	}
 	if err != nil {
@@ -179,7 +185,7 @@ func listenerHolds(addr string) bool {
 }
 
 func (m *Module) awaitPort(ctx context.Context, h module.Host, seam module.TaskSeam, dir, token string, hadToken bool, taken *portTakenError) {
-	log.Printf("anet: a2a: %s is in use by a connection, not a listener; the local A2A interface starts when it is free", taken.addr)
+	m.logger().Printf("anet: a2a: %s is in use by a connection, not a listener; the local A2A interface starts when it is free", taken.addr)
 	t := time.NewTicker(portRetryEvery)
 	defer t.Stop()
 	deadline := time.Now().Add(portRetryFor)
@@ -194,14 +200,14 @@ func (m *Module) awaitPort(ctx context.Context, h module.Host, seam module.TaskS
 		switch {
 		case err == nil:
 			if err := m.serve(ctx, h, seam, dir, token, hadToken, ln, fresh); err != nil {
-				log.Printf("anet: a2a: %v", err)
+				m.logger().Printf("anet: a2a: %v", err)
 			}
 			return
 		case !errors.As(err, &again):
-			log.Printf("anet: a2a: %v", err)
+			m.logger().Printf("anet: a2a: %v", err)
 			return
 		case listenerHolds(again.addr) || time.Now().After(deadline):
-			portTaken(dir, again)
+			portTaken(m.logger(), dir, again)
 			return
 		}
 	}
@@ -218,13 +224,13 @@ func (m *Module) serve(ctx context.Context, h module.Host, seam module.TaskSeam,
 			_ = ln.Close()
 			return fmt.Errorf("a2a: replace the token for the new address: %w", err)
 		}
-		log.Printf("anet: a2a: %s was missing, so the local A2A interface chose its address afresh (%s) "+
+		m.logger().Printf("anet: a2a: %s was missing, so the local A2A interface chose its address afresh (%s) "+
 			"and has a new token; update its clients: anet agents wire --refresh", AddrFile, ln.Addr())
 	}
 	_ = os.Remove(filepath.Join(dir, ConflictFile))
 	host, port, _ := net.SplitHostPort(ln.Addr().String())
 	signer, _ := h.(module.ProxyCardSigner)
-	s := newServer(seam, serverConfig{token: token, tokenFile: filepath.Join(dir, TokenFile), host: host, port: port,
+	s := newServer(seam, serverConfig{lg: m.logger(), token: token, tokenFile: filepath.Join(dir, TokenFile), host: host, port: port,
 		self: h.AID(), signer: signer})
 	srv := &http.Server{
 		Handler: s,
@@ -234,7 +240,7 @@ func (m *Module) serve(ctx context.Context, h module.Host, seam module.TaskSeam,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
-		ErrorLog:          log.New(log.Writer(), "anet: a2a: ", log.Flags()),
+		ErrorLog:          log.New(m.logger().Writer(), "anet: a2a: ", log.Flags()),
 	}
 	done := make(chan struct{})
 	m.mu.Lock()
@@ -249,14 +255,14 @@ func (m *Module) serve(ctx context.Context, h module.Host, seam module.TaskSeam,
 	safego.Go(ctx, "a2a.serve", func() {
 		defer close(done)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("anet: a2a: local interface stopped: %v", err)
+			m.logger().Printf("anet: a2a: local interface stopped: %v", err)
 		}
 	})
 	safego.Go(ctx, "a2a.shutdown", func() {
 		<-ctx.Done()
 		m.shutdown()
 	})
-	log.Printf("anet: a2a: local A2A interface on http://%s/a2a/v1/agents", ln.Addr())
+	m.logger().Printf("anet: a2a: local A2A interface on http://%s/a2a/v1/agents", ln.Addr())
 	return nil
 }
 
@@ -277,7 +283,7 @@ func (m *Module) serve(ctx context.Context, h module.Host, seam module.TaskSeam,
 //
 // What happened is written to a2a_port_conflict.txt, which `anet up` and
 // `anet doctor` report, and logged.
-func portTaken(dir string, te *portTakenError) {
+func portTaken(lg *log.Logger, dir string, te *portTakenError) {
 	who, otherUser := portHolder(te.addr)
 	rotated := ""
 	if otherUser {
@@ -294,9 +300,9 @@ func portTaken(dir string, te *portTakenError) {
 		"then run: anet agents wire --refresh",
 		time.Now().UTC().Format(time.RFC3339), te.addr, who, rotated)
 	if err := writePrivateFile(filepath.Join(dir, ConflictFile), []byte(msg+"\n")); err != nil {
-		log.Printf("anet: a2a: record the port conflict: %v", err)
+		lg.Printf("anet: a2a: record the port conflict: %v", err)
 	}
-	log.Printf("anet: a2a: ERROR: %s", msg)
+	lg.Printf("anet: a2a: ERROR: %s", msg)
 }
 
 // Stop shuts the server down. The daemon's own shutdown goes through the
@@ -332,4 +338,12 @@ func (m *Module) Addr() string {
 		return ""
 	}
 	return m.ln.Addr().String()
+}
+
+// logger is the identity's logger: its daemon.log in a node, the standard logger otherwise.
+func (m *Module) logger() *log.Logger {
+	if l := m.lg.Load(); l != nil {
+		return l
+	}
+	return log.Default()
 }

@@ -250,7 +250,7 @@ func (s *server) precheckStream(w http.ResponseWriter, r *http.Request, aid stri
 		}
 		return r, true
 	}
-	err = toSDKError(err)
+	err = toSDKError(s.lg, err)
 	if jsonrpc {
 		writeRPCErrorFor(w, c.id, err)
 	} else {

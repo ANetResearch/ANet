@@ -18,7 +18,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -241,7 +240,7 @@ func (d *Daemon) saveKeyStateNotice() {
 		err = writeFileAtomic(d.layout.keyStateNoticePath(), b, 0o600)
 	}
 	if err != nil {
-		log.Printf("anet: save %s: %v", keyStateNoticeName, err)
+		d.logger().Printf("anet: save %s: %v", keyStateNoticeName, err)
 	}
 }
 
@@ -255,19 +254,19 @@ func (d *Daemon) saveKeyStateNotice() {
 func (d *Daemon) loadKeyStateNotice() {
 	n, err := readKeyStateNoticeFile(d.layout)
 	if err != nil {
-		log.Printf("anet: %s is not used: %v", keyStateNoticeName, err)
+		d.logger().Printf("anet: %s is not used: %v", keyStateNoticeName, err)
 		return
 	}
 	if n == nil {
 		return
 	}
 	if now := d.nowMS(); n.Body.ObservedAt > now && n.Body.ObservedAt-now > identity.EventClockWindow {
-		log.Printf("anet: %s is not used: it was observed in the future", keyStateNoticeName)
+		d.logger().Printf("anet: %s is not used: it was observed in the future", keyStateNoticeName)
 		return
 	}
 	checked, err := d.verifyOwnNotice(n.Wire, n.Body.ObservedAt)
 	if err != nil {
-		log.Printf("anet: %s is not used: %v", keyStateNoticeName, err)
+		d.logger().Printf("anet: %s is not used: %v", keyStateNoticeName, err)
 		return
 	}
 	d.idGate.noteNotice(checked, "")

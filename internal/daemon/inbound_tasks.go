@@ -52,7 +52,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -306,7 +305,7 @@ func (d *Daemon) feedInbound(ctx context.Context, out chan<- module.Task, seen m
 		ExcludeCapability: true, ExcludeTrust: []string{interactions.TrustPublicCap}})
 	if err != nil {
 		if !stopped() {
-			log.Printf("anet: inbound tasks for modules: %v", err)
+			d.logger().Printf("anet: inbound tasks for modules: %v", err)
 		}
 		return !stopped()
 	}
@@ -395,7 +394,7 @@ func (d *Daemon) inlineLatest(ixID string, t *a2ashape.Task) {
 		}
 		a, err := d.ix.AttachmentData(ixID, cid)
 		if err != nil {
-			log.Printf("anet: inbound task %s for modules: file %s: %v", ixID, cid, err)
+			d.logger().Printf("anet: inbound task %s for modules: file %s: %v", ixID, cid, err)
 			continue
 		}
 		parts[i].Kind, parts[i].Raw, parts[i].URL = a2ashape.PartRaw, a.Data, ""

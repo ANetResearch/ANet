@@ -42,11 +42,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/delegation"
 
 	"github.com/ANetResearch/ANet/internal/execwork"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -162,6 +164,8 @@ type arEnv struct {
 // the configuration, the running loop and the loop's wake.
 type autoReplyModule struct {
 	raw json.RawMessage // the auto_reply block at construction
+	// lg is the identity's logger (internal/idlog, from the context Start is given).
+	lg atomic.Pointer[log.Logger]
 
 	host  module.Host
 	turns module.TurnHost
@@ -209,6 +213,9 @@ var (
 // Start takes the seams out of the Host (a Host that lacks one is a node the name table did not grant
 // them to: the module does not start) and starts the loop when auto-reply is configured.
 func (m *autoReplyModule) Start(ctx context.Context, h module.Host) error {
+	m.lg.Store(idlog.From(ctx))
+	m.budget.lg.Store(m.logger())
+	m.admitted.lg.Store(m.logger())
 	var ok bool
 	if m.turns, ok = h.(module.TurnHost); !ok {
 		return fmt.Errorf("autoreply: the Host grants no TurnHost")
@@ -286,9 +293,9 @@ func (m *autoReplyModule) startLoop(cfg AutoReplyConfig) error {
 	}
 	switch backend {
 	case "exec":
-		log.Printf("anet: auto-reply on — backend=exec agent=%s work_dir=%s (every %s)", cfg.Agent, cfg.WorkDir, interval)
+		m.logger().Printf("anet: auto-reply on — backend=exec agent=%s work_dir=%s (every %s)", cfg.Agent, cfg.WorkDir, interval)
 	default:
-		log.Printf("anet: auto-reply on — backend=%s model=%s api=%s (every %s)", backend, cfg.Model, cfg.APIBase, interval)
+		m.logger().Printf("anet: auto-reply on — backend=%s model=%s api=%s (every %s)", backend, cfg.Model, cfg.APIBase, interval)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -372,7 +379,7 @@ func (m *autoReplyModule) apply(produce func(cur *AutoReplyConfig) (*AutoReplyCo
 	}
 	if next == nil {
 		m.stopLoop()
-		log.Printf("anet: auto-reply OFF")
+		m.logger().Printf("anet: auto-reply OFF")
 		return nil, nil
 	}
 	if err := m.startLoop(*next); err != nil {
@@ -444,7 +451,7 @@ func (m *autoReplyModule) autoReplyOnce(ctx context.Context, cfg AutoReplyConfig
 	turns, err := m.turns.OwedTurns(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			log.Printf("anet: auto-reply: list threads: %v", err)
+			m.logger().Printf("anet: auto-reply: list threads: %v", err)
 		}
 		return
 	}
@@ -460,7 +467,7 @@ func (m *autoReplyModule) autoReplyOnce(ctx context.Context, cfg AutoReplyConfig
 			return
 		}
 		if err := m.autoReplyThread(ctx, cfg, replier, t, scan, &runs); err != nil && !errors.Is(err, module.ErrTurnGone) {
-			log.Printf("anet: auto-reply %s: %v", t.Ix, err)
+			m.logger().Printf("anet: auto-reply %s: %v", t.Ix, err)
 		}
 	}
 }
@@ -498,7 +505,7 @@ func (m *autoReplyModule) announceSlowTurn(th module.Turn) func() {
 			return
 		}
 		if err := m.turns.WorkingTurn(m.ctx, th.Ix); err != nil && m.ctx.Err() == nil && !errors.Is(err, module.ErrTurnGone) {
-			log.Printf("anet: auto-reply %s: tell the requester the backend is working on it: %v", th.Ix, err)
+			m.logger().Printf("anet: auto-reply %s: tell the requester the backend is working on it: %v", th.Ix, err)
 		}
 	})
 	var once sync.Once
@@ -559,7 +566,7 @@ func (m *autoReplyModule) autoReplyThread(ctx context.Context, cfg AutoReplyConf
 				return fmt.Errorf("propose end at auto-reply cap: %w", err)
 			}
 			execwork.Sessions(m.env.StateDir).Del(th.Ix)
-			log.Printf("anet: auto-reply %s: reached auto-reply cap (%d) — proposed end", th.Ix, maxReplies)
+			m.logger().Printf("anet: auto-reply %s: reached auto-reply cap (%d) — proposed end", th.Ix, maxReplies)
 		}
 		return nil
 	}
@@ -586,7 +593,7 @@ func (m *autoReplyModule) autoReplyThread(ctx context.Context, cfg AutoReplyConf
 	safego.Go(ctx, "autoreply.reply", func() {
 		defer runs.Done()
 		if err := m.replyTurn(ctx, cfg, replier, gate, th, turns, ticket); err != nil && !errors.Is(err, module.ErrTurnGone) {
-			log.Printf("anet: auto-reply %s: %v", th.Ix, err)
+			m.logger().Printf("anet: auto-reply %s: %v", th.Ix, err)
 		}
 	})
 	return nil
@@ -611,7 +618,7 @@ func (m *autoReplyModule) replyTurn(ctx context.Context, cfg AutoReplyConfig, re
 	// fall back to text-only replies.
 	outbox, cleanupOutbox, obErr := m.newExecOutbox(th.Ix, gate.mode == modeSandbox)
 	if obErr != nil {
-		log.Printf("anet: auto-reply %s: no outbox: %v", th.Ix, obErr)
+		m.logger().Printf("anet: auto-reply %s: no outbox: %v", th.Ix, obErr)
 		outbox = ""
 	} else {
 		defer cleanupOutbox()
@@ -663,7 +670,7 @@ func (m *autoReplyModule) replyTurn(ctx context.Context, cfg AutoReplyConfig, re
 			return fmt.Errorf("complete after task-done: %w", err)
 		}
 		sessions.Del(th.Ix)
-		log.Printf("anet: auto-reply %s: backend replied (%d chars, %d attachment(s)) — task done, completed",
+		m.logger().Printf("anet: auto-reply %s: backend replied (%d chars, %d attachment(s)) — task done, completed",
 			th.Ix, len(reply), len(atts))
 		return nil
 	}
@@ -675,7 +682,7 @@ func (m *autoReplyModule) replyTurn(ctx context.Context, cfg AutoReplyConfig, re
 		if done {
 			doneNote = " — task done, proposing end"
 		}
-		log.Printf("anet: auto-reply %s: backend replied (%d chars, %d attachment(s))%s", th.Ix, len(reply), len(atts), doneNote)
+		m.logger().Printf("anet: auto-reply %s: backend replied (%d chars, %d attachment(s))%s", th.Ix, len(reply), len(atts), doneNote)
 	}
 	if done && th.EndReqBy != "me" {
 		if err := m.turns.EndTurn(ctx, th.Ix); err != nil {
@@ -683,7 +690,7 @@ func (m *autoReplyModule) replyTurn(ctx context.Context, cfg AutoReplyConfig, re
 		}
 		sessions.Del(th.Ix)
 		if reply == "" {
-			log.Printf("anet: auto-reply %s: backend signaled task done (no text) — proposed end", th.Ix)
+			m.logger().Printf("anet: auto-reply %s: backend signaled task done (no text) — proposed end", th.Ix)
 		}
 	}
 	return nil
@@ -705,7 +712,7 @@ func modAtts(atts []delegation.Attachment) []module.Attachment {
 // log only; the peer never gets it. The turn is not tried again until the peer writes, so a backend that
 // keeps failing costs one call per message, not one per scan.
 func (m *autoReplyModule) backendFailed(ctx context.Context, th module.Turn, err error) error {
-	log.Printf("anet: auto-reply %s: backend failed: %v", th.Ix, err)
+	m.logger().Printf("anet: auto-reply %s: backend failed: %v", th.Ix, err)
 	m.sbRefused.holdFailed(th)
 	if th.Role != roleInbound {
 		return nil
@@ -996,7 +1003,7 @@ func (r autoReplyRun) payload() map[string]any {
 
 func (m *autoReplyModule) recordAutoReplyInvoked(run autoReplyRun) {
 	if err := m.host.RecordEvidence(EvAutoReplyInvoked, run.payload()); err != nil {
-		log.Printf("anet: auto-reply evidence: %v", err)
+		m.logger().Printf("anet: auto-reply evidence: %v", err)
 	}
 }
 
@@ -1132,7 +1139,7 @@ func (m *autoReplyModule) refuseTurn(ctx context.Context, th module.Turn, run au
 		if th.Role == roleInbound {
 			dir = "the task is refused"
 		}
-		log.Printf("anet: auto-reply %s: turned away: %s; %s", th.Ix, why, dir)
+		m.logger().Printf("anet: auto-reply %s: turned away: %s; %s", th.Ix, why, dir)
 	}
 	if th.Role != roleInbound {
 		m.sbRefused.hold(th)
@@ -1228,4 +1235,20 @@ func readChatStream(body io.Reader, offer func(text, reasoning string)) (string,
 		return "", fmt.Errorf("model API returned no content")
 	}
 	return out, nil
+}
+
+// stdOr is lg, or the standard logger when there is none.
+func stdOr(lg *log.Logger) *log.Logger {
+	if lg != nil {
+		return lg
+	}
+	return log.Default()
+}
+
+// logger is the identity's logger: its daemon.log in a node, the standard logger otherwise.
+func (m *autoReplyModule) logger() *log.Logger {
+	if l := m.lg.Load(); l != nil {
+		return l
+	}
+	return log.Default()
 }

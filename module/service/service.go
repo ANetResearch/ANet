@@ -84,6 +84,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/effect"
@@ -91,6 +92,7 @@ import (
 	"github.com/ANetResearch/ANetCore/tsir"
 
 	"github.com/ANetResearch/ANet/internal/backendconn"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/module"
 	"github.com/ANetResearch/ANet/provider"
 )
@@ -326,6 +328,8 @@ func (cfg *Config) timeoutFor(c *Capability) (time.Duration, bool) {
 type Module struct {
 	cfg   Config
 	rules backendconn.Rules
+	// lg is the identity's logger (internal/idlog, from the context Start is given).
+	lg atomic.Pointer[log.Logger]
 	// backends maps a capability id to where its calls go and the client
 	// that checks the far side before sending them.
 	backends map[string]backend
@@ -344,6 +348,7 @@ type backend struct {
 func (m *Module) Name() string { return name }
 
 func (m *Module) Start(ctx context.Context, h module.Host) error {
+	m.lg.Store(idlog.From(ctx))
 	// Each call carries its own deadline (timeoutFor), so the clients have
 	// none: one client-wide bound would be the shortest or the longest
 	// capability's, and wrong for the others. The clients follow no
@@ -369,7 +374,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 		}
 		m.backends[c.ID] = backend{url: t.URL.String(), cli: cli, unix: t.Unix()}
 		if !t.Unix() {
-			log.Printf("service: %s is reached over TCP (%s, allow_tcp); a Unix socket (unix:///path) is the recommended form", c.ID, c.URL)
+			m.logger().Printf("service: %s is reached over TCP (%s, allow_tcp); a Unix socket (unix:///path) is the recommended form", c.ID, c.URL)
 		}
 	}
 	m.tokens = map[string]string{}
@@ -379,9 +384,9 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 		f := m.cfg.tokenFileFor(c)
 		if f == "" {
 			if strings.HasPrefix(c.URL, backendconn.SchemeUnix+"://") {
-				log.Printf("service: %s has no token_file; any process that can open the socket of %s can call it directly", c.ID, c.URL)
+				m.logger().Printf("service: %s has no token_file; any process that can open the socket of %s can call it directly", c.ID, c.URL)
 			} else if isLoopbackURL(c.URL) {
-				log.Printf("service: %s has no token_file; any process on this host can call %s directly", c.ID, c.URL)
+				m.logger().Printf("service: %s has no token_file; any process on this host can call %s directly", c.ID, c.URL)
 			}
 			continue
 		}
@@ -582,13 +587,13 @@ func (p *svcProvider) Invoke(ctx context.Context, call provider.Call) (effect.Ef
 			// Why it was refused names this host's paths and accounts; the
 			// operator reads it here, the caller learns only that nothing
 			// was sent.
-			log.Printf("service: %s: %v", call.Capability, err)
+			p.m.logger().Printf("service: %s: %v", call.Capability, err)
 			msg = fmt.Sprintf("service %s: the backend did not pass this node's checks; nothing was sent to it", call.Capability)
 		case be.unix:
 			// A socket that is missing or not listened on: the error names
 			// its path (a directory, often an account's), which is the
 			// operator's to read, not the caller's.
-			log.Printf("service: %s: %v", call.Capability, err)
+			p.m.logger().Printf("service: %s: %v", call.Capability, err)
 			msg = fmt.Sprintf("service %s: the backend cannot be reached (is the backend running?); nothing was sent to it", call.Capability)
 		}
 		return effect.Effect{
@@ -624,7 +629,7 @@ func (p *svcProvider) Invoke(ctx context.Context, call provider.Call) (effect.Ef
 			reason = provider.ReasonTimeout
 		}
 		// What the gateway said stays in this node's log (T1 F-leak).
-		log.Printf("service: %s: HTTP %d from a gateway: %s", call.Capability, resp.StatusCode, snippet(raw))
+		p.m.logger().Printf("service: %s: HTTP %d from a gateway: %s", call.Capability, resp.StatusCode, snippet(raw))
 		ev := &effect.Evidence{Protocol: protoOf(target), Requested: call.Capability, LatencyMS: latency}
 		return effect.Effect{Status: effect.Unverified, Evidence: ev},
 			fmt.Errorf("service %s: %w", call.Capability, &provider.OutcomeUnknownError{Reason: reason,
@@ -633,7 +638,7 @@ func (p *svcProvider) Invoke(ctx context.Context, call provider.Call) (effect.Ef
 	if refusal := refusalOf(resp, raw, call.Capability); refusal != nil {
 		// The service said no to this call, or not now (CUX-F22). Its
 		// words stay in this node's log; the requester gets the code.
-		log.Printf("service: %s: HTTP %d: %s", call.Capability, resp.StatusCode, snippet(raw))
+		p.m.logger().Printf("service: %s: HTTP %d: %s", call.Capability, resp.StatusCode, snippet(raw))
 		return effect.Effect{Status: effect.Unavailable, Evidence: &effect.Evidence{
 			Protocol: protoOf(target), Requested: call.Capability, LatencyMS: latency}}, refusal
 	}
@@ -642,7 +647,7 @@ func (p *svcProvider) Invoke(ctx context.Context, call provider.Call) (effect.Ef
 		// above: the service's own words (an error page, a stack trace, a
 		// credential in a message) stay in this node's log, and the
 		// requester gets the table's backend_failed, never the body.
-		log.Printf("service: %s: HTTP %d: %s", call.Capability, resp.StatusCode, snippet(raw))
+		p.m.logger().Printf("service: %s: HTTP %d: %s", call.Capability, resp.StatusCode, snippet(raw))
 		return effect.Effect{
 			Status:   effect.Failed,
 			Message:  fmt.Sprintf("service %s: backend_failed (HTTP %d)", call.Capability, resp.StatusCode),
@@ -652,7 +657,7 @@ func (p *svcProvider) Invoke(ctx context.Context, call provider.Call) (effect.Ef
 
 	var reply map[string]any
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		log.Printf("service: %s: reply is not a JSON object: %s", call.Capability, snippet(raw))
+		p.m.logger().Printf("service: %s: reply is not a JSON object: %s", call.Capability, snippet(raw))
 		return effect.Effect{
 			Status:   effect.Failed,
 			Message:  fmt.Sprintf("service %s: backend_failed (the reply is not a JSON object)", call.Capability),
@@ -936,3 +941,11 @@ func (m *Module) LocalPaths() []string {
 }
 
 var _ module.LocalPaths = (*Module)(nil)
+
+// logger is the identity's logger: its daemon.log in a node, the standard logger otherwise.
+func (m *Module) logger() *log.Logger {
+	if l := m.lg.Load(); l != nil {
+		return l
+	}
+	return log.Default()
+}
