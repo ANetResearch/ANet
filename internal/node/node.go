@@ -63,6 +63,10 @@ type Options struct {
 	// peer endpoint (peer.enabled is then reported as unavailable).
 	Hubs nodesvc.HubPool
 	Peer nodesvc.PeerStack
+	// PeerStarted, when set, is called once the peer endpoint runs, with the node's context, the
+	// node directory, the peer key and the hub pool: the anet binary starts the relay admission token
+	// client there (internal/peerlink, 4.3.2), which a build without peer-to-peer does not contain.
+	PeerStarted func(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool)
 	// Supervisor is the service manager that started this process ("systemd", "launchd",
 	// "schtasks"), "" when none did (anet up's fallback, anet daemon in a terminal).
 	Supervisor string

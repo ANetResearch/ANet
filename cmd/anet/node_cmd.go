@@ -84,7 +84,7 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	sup := flags["supervised"]
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code, err := node.Run(ctx, node.Options{
+	opts := node.Options{
 		Layout: nl, Requested: []string{name}, All: flags["all"] == "true", Supervisor: sup,
 		// The hub pool (connectivity v2 3.3): push connections to the identities' mailbox hubs,
 		// the roster under the compiled federation keys, standby mailboxes.
@@ -96,7 +96,9 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 				nodeBanner(n, name, true)
 			}
 		},
-	})
+	}
+	peerOptions(nl, &opts)
+	code, err := node.Run(ctx, opts)
 	if errors.Is(err, node.ErrRunning) {
 		fmt.Fprintf(os.Stderr, "A node is already running for %s; start an identity in it with `anet up%s`.\n", nl.Root, stopHint(name))
 		return 1

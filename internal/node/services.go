@@ -98,6 +98,7 @@ func (n *Node) startPeer() {
 		AdmittedConn:     n.adm.conn, AdmittedPair: n.adm.pair, Inbound: n.adm.inbound,
 		Events:    func(nodesvc.PeerEvent) {},
 		IdleClose: 60 * time.Second, KeepAlive: 5 * time.Second, RetireRelay: 30 * time.Second,
+		SpoolDir: n.spoolDir, RosterRelay: n.rosterRelay,
 	})
 	if err != nil {
 		n.logf("node: peer endpoint: %v", oneLine(err))
@@ -105,6 +106,40 @@ func (n *Node) startPeer() {
 		return
 	}
 	n.setPeerState("running")
+	if n.opts.PeerStarted != nil {
+		n.opts.PeerStarted(n.ctx, n.l.Dir(), n.peerKey, n.hubs)
+	}
+}
+
+// spoolDir is the data directory of the running identity whose AID is to: a large inbound envelope
+// is spooled under it (4.1.7), so it shares that identity's disk and permissions. "" when none.
+func (n *Node) spoolDir(to string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, h := range n.ids {
+		h.mu.Lock()
+		aid, root := h.aid, h.layout.Root
+		h.mu.Unlock()
+		if aid == to {
+			return root
+		}
+	}
+	return ""
+}
+
+// rosterRelay reports whether u is a relay of the held roster, when the hub pool can say (D2); a
+// PeerCred may name any roster relay, not only the node's own (4.1.3, 4.2.4).
+func (n *Node) rosterRelay(u string) bool {
+	l, ok := n.hubs.(nodesvc.RosterRelayLister)
+	if !ok {
+		return false
+	}
+	for _, r := range l.RosterRelays() {
+		if r == u {
+			return true
+		}
+	}
+	return false
 }
 
 // IdentityStatus is one identity in POST /node/status.

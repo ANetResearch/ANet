@@ -2,9 +2,35 @@
 
 package main
 
-// Peer-to-peer delivery, via an out-of-process peer stack.
-//
-// The tag carries the same name as the module, so `-tags no_p2p` leaves it
-// out of the binary entirely — which is the build for a node distributed
-// alongside a hub and never expected to talk to anyone directly.
-import _ "github.com/ANetResearch/ANet/module/p2p"
+// Peer-to-peer delivery over the node's in-process peer stack (internal/peerlink, connectivity v2
+// 4.1). The tag carries the same name as the module, so `-tags no_p2p` leaves the module, the
+// stack, the token client and go-iroh out of the binary entirely; the node then reports peer as
+// unavailable and the hub carries everything.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"path/filepath"
+
+	"github.com/ANetResearch/ANet/internal/node"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/peerlink"
+	_ "github.com/ANetResearch/ANet/module/p2p"
+)
+
+// peerOptions sets the node's peer stack, with its path cache in the node directory, and the start
+// of the relay admission token client once the endpoint runs.
+func peerOptions(nl node.Layout, o *node.Options) {
+	o.Peer = peerlink.New(peerlink.WithPathCache(filepath.Join(nl.Dir(), "paths.cbor")))
+	o.PeerStarted = startTokenClient
+}
+
+// startTokenClient runs the token client (4.3.2) when the hub pool provides the token hubs and
+// fedroster's confirmed keys (D2); without them no token is requested.
+func startTokenClient(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool) {
+	th, ok := hubs.(nodesvc.PeerTokenHubs)
+	if !ok || key == nil {
+		return
+	}
+	peerlink.NewTokenClient(peerlink.TokenConfig{Dir: dir, Key: key, Hubs: th}).Start(ctx)
+}

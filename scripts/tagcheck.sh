@@ -60,6 +60,9 @@ pattern() {
   case $1 in
     a2a) echo 'module/a2a|a2aproject/a2a-go' ;;
     mcp) echo 'internal/mcpserv|internal/agentwire|modelcontextprotocol/go-sdk' ;;
+    # p2p is the module, the in-process peer stack and go-iroh (connectivity v2 4.1.6): a no_p2p
+    # build that still linked go-iroh would keep most of what the tag removes.
+    p2p) echo 'module/p2p|internal/peerlink|tmc/go-iroh' ;;
     *)   echo "provider/$1|module/$1" ;;
   esac
 }
