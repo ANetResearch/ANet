@@ -263,6 +263,7 @@ type Options struct {
 	SoakChange   time.Duration // soak: interval between network changes (lab)
 	Pairs        int           // p2p-matrix, relay-blackhole: fresh pairs
 	PairMessages int           // p2p-matrix: messages per pair
+	MatrixBytes  int64         // p2p-matrix: size of one larger message on the first pair (negative: none)
 	RetireWait   time.Duration // relay-blackhole: wait after the direct path, for the relay path's retirement
 }
 
@@ -298,6 +299,9 @@ func (o *Options) AnetDefaults() {
 	defD(&o.SoakChange, time.Hour)
 	def(&o.Pairs, 5)
 	def(&o.PairMessages, 5)
+	if o.MatrixBytes == 0 {
+		o.MatrixBytes = 4 << 20
+	}
 	defD(&o.RetireWait, 35*time.Second)
 	if o.Timeout == 0 {
 		o.Timeout = 15 * time.Second

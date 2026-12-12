@@ -218,6 +218,10 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 		return map[string]any{"conn": c, "ms": float64(time.Since(t0).Microseconds()) / 1000, "path": "hub"}, nil
 	case "close":
 		return map[string]any{}, nil
+	case "send":
+		b, _ := req["bytes"].(float64)
+		time.Sleep(20 * time.Millisecond)
+		return map[string]any{"ms": 20.0, "bytes": b}, nil
 	case "wait_direct":
 		return nil, errors.New("timeout")
 	case "msg":

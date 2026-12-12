@@ -522,6 +522,105 @@ Recommendation
   with STUN, port prediction for sequential symmetric NATs, and relays
   close to users.
 
+.. _netbench-anet:
+
+ANet end to end
+===============
+
+The candidates above were measured as transports. The ``anet`` stack
+measures ANet itself: an ``anet-hub`` and ``anet`` daemons as they are
+released, started by the bench peer ``tools/netbench/peers/anet`` in the
+same laboratory, with every exchange carried as an ANet message. Its first
+measurements describe the hub path of anet 0.3.9 and anet-hub 0.3.3: a
+message waits in the recipient's mailbox until the recipient's next poll,
+which a node sends once per second for each of its identities. They are the
+baseline for ANet 0.4.0, whose push channel, standby hubs and peer links are
+measured with the same scenarios once they are built; the targets below are
+those of that design.
+
+How a message is measured
+-------------------------
+
+Every identity of a bench node offers capabilities that the bench peer
+serves itself through the daemon's service module: ``bench.echo`` returns
+its data, ``bench.sink`` returns the number of bytes it received, and
+``bench.note`` answers after a delay. A message is a call of one of them:
+the sending daemon seals it and hands it to its outbox, the hub stores it,
+the recipient fetches it, runs the capability and returns the result. The
+times come from three places that share one clock:
+
+* the sending daemon's event stream for the task (``POST /tasks/events``),
+  which reports the delivery confirmation and the arrival of the result as
+  they happen;
+* a front before the hub, which forwards to it as nginx does before a
+  production hub, counts every request and records when the hub answered
+  the ``POST /relay/send`` that committed an envelope;
+* the recipient's bench capability, which records when the call reached it,
+  that is, at the end of the recipient's receive pipeline.
+
+Before the first timed message, two identities exchange contact
+credentials: the first message is a first contact, after which each side
+has the other on its allow list, so that the messages that follow travel
+under a contact credential and carry no sender identity, as between two
+contacts. The identities are put on the hub's admission list, so that they
+register without proof of work, quota or probation.
+
+Scenarios
+---------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 58 24
+
+   * - Scenario
+     - Measures
+     - Where
+   * - ``push``
+     - For one message at a time: the hub's commit to the recipient's
+       pipeline, the request to the commit, to the delivery confirmation and
+       to the result; and messages whose result comes 10 s late
+     - Lab ``flat``
+   * - ``idle-hub``
+     - One idle node with 1, 4 and 16 identities: hub requests and HTTP
+       bytes per hour, bytes on the node's uplink, hub database writes
+     - Lab ``flat``
+   * - ``failover``
+     - Two hubs; the home hub's process is stopped by its recorded process
+       identifier for one minute: when sending resumes, when mail from
+       another hub arrives, when the returned hub serves its identities
+       again
+     - Lab ``flat``
+   * - ``failover-3hub``
+     - Three hubs: the recipient's home hub stops, the sender's hub
+       restarts so that its knowledge of the recipient is cold, and the
+       sender sends
+     - Lab ``flat``
+   * - ``failover-7h``
+     - The home hub stays down; probes in both directions show how long
+       sending continues and whether mail still arrives (7 hours in the
+       acceptance run)
+     - Lab ``flat``
+   * - ``loss-dial``
+     - Repeated first messages to a known peer with 1 %, 5 % and 20 % loss
+       per uplink: none may stall
+     - Lab ``loss1``, ``loss5``, ``loss20``
+   * - ``p2p-matrix``
+     - Fresh pairs per NAT topology: the share of messages each path
+       delivered
+     - Lab NAT topologies
+   * - ``relay-blackhole``
+     - A delivery in flight when the direct path, after its relay path was
+       retired, is black-holed; it must complete over a reopened relay path
+       within 5 s
+     - Lab ``cone-cone``
+   * - ``soak``
+     - Two nodes and a hub with a message each way every minute, network
+       outages of one side and a hub restart: failures and memory growth
+       (72 hours in the acceptance run)
+     - Lab ``cone-cone``
+
+.. ANET-RESULTS
+
 .. _netbench-next:
 
 Next measurements

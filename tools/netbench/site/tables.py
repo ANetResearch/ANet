@@ -187,6 +187,46 @@ def when(note):
     return ""
 
 
+def anet_targets(d):
+    """Section 8.4 of the connectivity design: each acceptance row with the
+    value this bench measured on the configuration under test."""
+    st = "anet"
+    flat, idle = load(d, "anet-flat"), load(d, "anet-idle")
+    loss = {t: load(d, "anet-" + t) for t in ("loss1", "loss5", "loss20")}
+    nat = {t: load(d, "anet-" + t) for t, _ in NAT}
+
+    def v(rows, sc, m, unit="", digits=0):
+        return fmt(val(rows, st, sc, m), unit, digits)
+
+    def failover(m):
+        x = val(flat, st, "failover", m)
+        w = when(note_of(flat, st, "failover", m))
+        return "–" if x is None else f"{ms(x)}, {w}"
+
+    stalls = [val(loss[t], st, "loss-dial", "stalls") for t in loss]
+    stalls_txt = "–" if any(x is None for x in stalls) else f"{int(sum(stalls))} stalls in {len(stalls)} x 30 dials"
+    direct = [val(nat[t], st, "p2p-matrix", "share.direct") for t in ("cone-cone", "pub-sym")]
+    direct_txt = "–" if any(x is None for x in direct) else " and ".join(f"{x:.0f} %" for x in direct)
+    long_ = val(flat, st, "failover-7h", "sending_continued_s")
+    p50 = val(flat, st, "push", "commit_to_pipeline.p50")
+    p99 = val(flat, st, "push", "commit_to_pipeline.p99")
+    rows = [
+        ["Hub HTTP requests per idle node per hour, 1 identity", v(idle, "idle-hub", "requests_per_h.i1"), "at most 12"],
+        ["Same, 16 identities", v(idle, "idle-hub", "requests_per_h.i16"), "at most 12, plus one WebSocket per mailbox hub"],
+        ["Hub database writes per idle identity per hour", v(idle, "idle-hub", "sqlite_writes_per_h_per_identity.i1") + " (derived)", "at most 1"],
+        ["Hub commit to the recipient's pipeline, P50 / P99",
+         "–" if p50 is None else f"{ms(p50)} / {ms(p99)}", "at most RTT + 50 ms / RTT + 500 ms"],
+        ["Request to delivery confirmation, both online, P50", ms(val(flat, st, "push", "send_to_confirmed.p50")), "at most 400 ms"],
+        ["Sending after the home hub fails", failover("sends_resume_ms"), "resumes within 15 s (P95)"],
+        ["Mail to an identity whose home hub is down", failover("mail_arrives_ms"), "arrives through the standby within 60 s (P95)"],
+        ["Sending during a long outage of the home hub", "–" if long_ is None else f"{long_ / 3600:.1f} h", "at least 5.5 h, then stops"],
+        ["Direct paths, cone and cone / public and symmetric", direct_txt, "5 of 5 pairs, direct within 1 s"],
+        ["Repeated dials under 1 to 20 % loss", stalls_txt, "no stall; each completes or falls back within 3 s"],
+    ]
+    table("Acceptance numbers of ANet 0.4.0 and the baseline measured here",
+          ["Measure", "anet 0.3.9, measured", "Target for 0.4.0"], rows, [40, 30, 30])
+
+
 def anet(d):
     """The section "ANet end to end": the anet stack's result files."""
     flat = load(d, "anet-flat")
@@ -194,10 +234,12 @@ def anet(d):
     st = "anet"
     if flat:
         body = []
+        late = row_of(flat, st, "push", "send_to_confirmed_late_reply.p50")
+        late_s = ((late or {}).get("params", {}).get("reply_after_ms") or 0) / 1000
         for metric, label in (("commit_to_pipeline", "Hub commit to the recipient's pipeline"),
                               ("send_to_commit", "Request to the hub's commit"),
                               ("send_to_confirmed", "Request to the delivery confirmation"),
-                              ("send_to_confirmed_late_reply", "The same, result 10 s later"),
+                              ("send_to_confirmed_late_reply", f"The same, result {late_s:.0f} s later"),
                               ("round_trip", "Request to the result (round trip)")):
             body.append([label] + [ms(val(flat, st, "push", f"{metric}.p{p}")) for p in (50, 95, 99)])
         table("Hub path, two public hosts, 20 ms per uplink: one message at a time",
@@ -230,7 +272,9 @@ def anet(d):
             out = r["params"].get("outage_s", 0) / 60
             body.append([f"Sending while the home hub stays down ({out:.0f} min run)", f"{long_ / 60:.0f} min",
                          f"{val(flat, st, 'failover-7h', 'received_share'):.0f} % of the mail to it arrived"])
-        table("Hub failure (outage 1 minute): time from the stop",
+        fo = row_of(flat, st, "failover", "sends_resume_ms")
+        out_s = (fo or {}).get("params", {}).get("outage_s") or 0
+        table(f"Hub failure (outage {out_s:.0f} s): time from the stop",
               ["Event", "Time", "When"], body, [50, 14, 36])
     loss = {t: load(d, "anet-" + t) for t in ("loss1", "loss5", "loss20")}
     if any(loss.values()):
@@ -256,7 +300,8 @@ def anet(d):
     soak = load(d, "anet-soak")
     if soak:
         r = row_of(soak, st, "soak", "messages")
-        hours = (r or {}).get("params", {}).get("hours")
+        prm = (r or {}).get("params", {})
+        hours, every = prm.get("hours"), prm.get("every_s") or 60
         body = [["Messages", fmt(val(soak, st, "soak", "messages"))],
                 ["Not completed within 5 minutes", fmt(val(soak, st, "soak", "failed"))],
                 ["Round trip, P50 / P99", ms(val(soak, st, "soak", "round_trip.p50")) + " / "
@@ -264,7 +309,8 @@ def anet(d):
         for k, label in (("node_a", "node A"), ("node_b", "node B"), ("hub", "hub")):
             v = val(soak, st, "soak", "rss_growth." + k)
             body.append([f"Memory growth, {label}", fmt(v / 1024 if v is not None else None, "MiB", 1)])
-        table(f"Soak: two nodes and a hub for {hours} h, a message each way every minute, network changes and a hub restart",
+        table(f"Soak: two nodes and a hub for {hours} h, a message each way every {every:.0f} s, "
+              f"{prm.get('network_changes', 0)} network outages of one side and {prm.get('hub_restarts', 0)} hub restart",
               ["Measure", "Value"], body, [60, 40])
 
 
@@ -272,5 +318,6 @@ if __name__ == "__main__":
     d = sys.argv[1] if len(sys.argv) > 1 else "results"
     if len(sys.argv) > 2 and sys.argv[2] == "anet":
         anet(d)
+        anet_targets(d)
     else:
         main(d)

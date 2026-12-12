@@ -172,6 +172,9 @@ func TestAnetLossDialSoakMatrix(t *testing.T) {
 		t.Fatalf("p2p-matrix %v", pm)
 	}
 	need(t, pm, "first_delivery.p50")
+	if r := need(t, pm, "send.4MiB"); r.Value <= 0 || r.Params["path"] != "hub" {
+		t.Fatalf("matrix send %v", r)
+	}
 }
 
 type fakeLab struct{ flaps, holes int }

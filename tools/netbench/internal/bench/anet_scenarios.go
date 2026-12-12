@@ -852,7 +852,18 @@ func (e *Env) anetP2PMatrix(stack string, o Options) error {
 		if err != nil {
 			return err
 		}
-		c, ms, _, err := Dial(a, b, o.Timeout)
+		c, ms, path, err := Dial(a, b, o.Timeout)
+		if err == nil && i == 0 && o.MatrixBytes > 0 {
+			// One larger message on the first pair: the throughput of the
+			// path it takes (on the hub path, through the mailbox).
+			res, serr := call(a, "send", map[string]any{"conn": c, "bytes": o.MatrixBytes}, 10*time.Minute)
+			if serr != nil {
+				return serr
+			}
+			sms, _ := peer.Num(res, "ms")
+			e.add(Row{Stack: stack, Scenario: "p2p-matrix", Metric: "send." + sizeName(o.MatrixBytes), Value: float64(o.MatrixBytes) * 8 / (sms / 1000) / 1e6,
+				Unit: "Mbit/s", Params: map[string]any{"bytes": o.MatrixBytes, "ms": sms, "path": path}})
+		}
 		if err == nil {
 			first = append(first, ms)
 			for j := 0; j < o.PairMessages; j++ {

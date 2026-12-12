@@ -210,6 +210,7 @@ func run(args []string) error {
 	soakChange := fs.Duration("soak-change", time.Hour, "soak: interval between network changes (lab)")
 	pairs := fs.Int("pairs", 5, "p2p-matrix and relay-blackhole: fresh pairs")
 	pairMsgs := fs.Int("pair-messages", 5, "p2p-matrix: messages per pair")
+	matrixBytes := fs.String("matrix-bytes", "4MiB", "p2p-matrix: one larger message on the first pair (0 for none)")
 	retireWait := fs.Duration("retire-wait", 35*time.Second, "relay-blackhole: wait after the direct path, for the relay path's retirement")
 	_ = fs.Parse(args)
 
@@ -223,6 +224,12 @@ func run(args []string) error {
 	var err error
 	if o.IdentitySets, err = ints(*identities); err != nil {
 		return err
+	}
+	if o.MatrixBytes, err = bench.ParseSize(*matrixBytes); err != nil {
+		return err
+	}
+	if o.MatrixBytes == 0 {
+		o.MatrixBytes = -1
 	}
 	for _, s := range strings.Split(*sizes, ",") {
 		n, err := bench.ParseSize(strings.TrimSpace(s))
