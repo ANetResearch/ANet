@@ -206,3 +206,31 @@ func TestIrohStrangerRefused(t *testing.T) {
 		t.Fatalf("no refusal counted: %v", st)
 	}
 }
+
+// On a direct path the relay's admission check (F3) does not apply: a stranger that knows the
+// endpoint ID completes the TLS handshake, and the connection is closed by the admission hook
+// before any stream (4.1.4, RT-SSRC-1).
+func TestIrohStrangerRefusedDirect(t *testing.T) {
+	a := newTestNode(t, "")
+	b := newTestNode(t, "")
+	b.host(aidB) // nobody admitted
+	lb := b.waitLocal("")
+	if len(lb.Direct) == 0 {
+		t.Fatal("no direct address on loopback")
+	}
+	loc := Locator{Profile: 1, ID: lb.ID, Direct: lb.Direct}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	// The dialer's TLS handshake completes before the responder's hook closes the connection, so
+	// the dialer may already have written the header: handed is then true (bytes may have left),
+	// which the outbox treats as an attempt without a dack. Nothing reaches the pipeline.
+	if _, _, err := a.s.Deliver(ctx, loc, aidB, []byte("x")); err == nil {
+		t.Fatal("a stranger delivered over a direct path")
+	}
+	if b.got.Load() != 0 {
+		t.Fatal("a stranger's envelope reached the pipeline")
+	}
+	if b.s.Stats().Counters[CtrConnRefused] == 0 {
+		t.Fatalf("the connection was not refused after the handshake: %v", b.s.Stats().Counters)
+	}
+}

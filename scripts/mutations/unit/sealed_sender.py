@@ -1469,7 +1469,7 @@ MUTS += [
 # ---- SS-11: the peer link and credential v2 (connectivity v2: SSR-P1 to SSR-P4 revised, SI-18,
 # RT-SSRC-1, SR-3, SR-4, SR-13, SR-18, M15 in internal/peerlink), and coredet's null and undefined
 # (core CORE-E4, revision 7)
-S11_LINK = [('ANet:./internal/peerlink', '^(TestAddressRules|TestAdvertisedOrder|TestResponderBudgetsAfterAdmission|TestIrohUnknownToIdentical|TestIrohStrangerRefused|TestTokenClient.*)$')]
+S11_LINK = [('ANet:./internal/peerlink', '^(TestAddressRules|TestAdvertisedOrder|TestResponderBudgetsAfterAdmission|TestIrohUnknownToIdentical|TestIrohStrangerRefused.*|TestTokenClient.*)$')]
 S11_CRED = [('ANet:./internal/daemon', '^(TestGate.*|TestKey7OnlyInRule5ContactGrants|TestNewestPeerCred.*|TestPeerConfirmed|TestPeerCredRefusesStrangerGrant|TestPeerCredAllowedPeerKept)$')]
 S11_MODULE = [('ANet:./module/p2p', '^(TestReachableConditions|TestSendResults|TestCardHasNoP2PInterface)$')]
 S11_NULL = [('ANetCore:./coredet', '^(TestUnmarshalStrictRefusesNullAndUndefined|TestNullErrorSaysWhereAndWhat)$'),
@@ -1495,7 +1495,7 @@ MUTS += [
   edits=[('internal/daemon/peercred.go', '\tif aid == "" || aid == d.AID() || d.ix == nil || !ps.allowed(aid) {', '\tif aid == "" || aid == d.AID() || d.ix == nil {')],
   tests=S11_CRED, full=['ANet:./internal/daemon']),
  dict(id='ss11-newest-cred', group='SS-11', repo='ANet', desc='较旧的 PeerCred(轮换前封好的信封)覆盖较新的',
-  edits=[('internal/daemon/peercred.go', '\t\tif err == nil && (msgTS < oldTS || (msgTS == oldTS && pc.Exp <= old.Exp)) {', '\t\tif err == nil && false {')],
+  edits=[('internal/daemon/peercred.go', '\t\tif err == nil && (msgTS < oldTS || (msgTS == oldTS && pc.Exp <= old.Exp)) {', '\t\tif err == nil && false && (msgTS < oldTS || (msgTS == oldTS && pc.Exp <= old.Exp)) {')],
   tests=S11_CRED, full=['ANet:./internal/daemon']),
  dict(id='ss11-key7-rule5', group='SS-11', repo='ANet', desc='key 7 也写进陌生人级与一次性能力的授予',
   edits=[('internal/daemon/peercred.go', '\tif !oneShotEnv && rule5Contact(dec) {', '\tif !oneShotEnv {')],
@@ -1512,7 +1512,7 @@ MUTS += [
   tests=S11_CRED, full=['ANet:./internal/daemon']),
  # ---- SR-13 (4.4.1): Reachable needs the peer's confirmation of this endpoint
  dict(id='ss11-reachable-unconfirmed', group='SS-11', repo='ANet', desc='Reachable 不要求对方确认过本节点当前端点的 PeerCred',
-  edits=[('module/p2p/transport.go', '\treturn t.h.PeerConfirmed(aid, local.ID)', '\treturn true')],
+  edits=[('module/p2p/transport.go', '\treturn t.h.PeerConfirmed(aid, local.ID)', '\treturn t.h.PeerConfirmed(aid, local.ID) || true')],
   tests=S11_MODULE, full=['ANet:./module/p2p']),
  dict(id='ss11-card-iface', group='SS-11', repo='ANet', desc='网络卡片贡献直连接口(SSR-P1)',
   edits=[('module/p2p/card.go', 'func (m *Module) CardInterfaces(module.CardContext) []map[string]any { return nil }',

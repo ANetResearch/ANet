@@ -97,3 +97,39 @@ Building without peer-to-peer
 The build tag ``no_p2p`` removes the peer-to-peer module, the peer endpoint and its QUIC library
 from the binary. The node then reports the peer endpoint as unavailable and every message travels
 through the hub.
+
+The cost of peer-to-peer in the binary, measured for 0.4.0 development builds of ``anet``
+(``CGO_ENABLED=0``, ``-trimpath -ldflags "-s -w"``):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 25 20
+
+   * - Target
+     - Default build
+     - ``no_p2p``
+     - Difference
+   * - linux/amd64
+     - 26.8 MB
+     - 22.8 MB
+     - 4.0 MB
+   * - linux/arm64
+     - 24.6 MB
+     - 21.0 MB
+     - 3.6 MB
+   * - darwin/amd64
+     - 27.4 MB
+     - 23.3 MB
+     - 4.1 MB
+   * - darwin/arm64
+     - 25.4 MB
+     - 21.6 MB
+     - 3.8 MB
+   * - windows/amd64
+     - 27.1 MB
+     - 23.1 MB
+     - 4.0 MB
+   * - windows/arm64
+     - 24.7 MB
+     - 21.0 MB
+     - 3.6 MB
