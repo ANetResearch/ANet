@@ -155,31 +155,72 @@ const ServiceEnvList = "ANET_SERVICE_ENV"
 // serviceEnv is the environment of the node under a service manager: the variables of
 // serviceEnvKeep and of ANET_SERVICE_ENV from the caller's environment, and ANET_HOME naming the
 // home. Identity selectors and variables a service manager sets for its own children are never
-// passed.
+// passed. ANET_SERVICE_ENV itself is passed with the names it actually added (names only), so that
+// the node can say in node.log and in its status which variables it was given that way (re-check
+// R-2).
 func serviceEnv(env []string, home string) []string {
 	keep := map[string]bool{}
 	for _, k := range serviceEnvKeep {
 		keep[k] = true
 	}
+	extra := map[string]bool{}
 	for _, kv := range env {
 		if k, v, _ := strings.Cut(kv, "="); k == ServiceEnvList {
 			for _, n := range strings.Split(v, ",") {
-				if n = strings.TrimSpace(n); n != "" {
-					keep[n] = true
+				if n = strings.TrimSpace(n); n != "" && !keep[n] {
+					extra[n] = true
 				}
 			}
 		}
 	}
 	out := []string{}
+	var added []string
 	for _, kv := range env {
 		k, _, ok := strings.Cut(kv, "=")
-		if !ok || k == "" || !keep[k] || dropEnv[k] || strings.HasPrefix(k, "LISTEN_") {
+		if !ok || k == "" || k == ServiceEnvList || !(keep[k] || extra[k]) || dropEnv[k] || strings.HasPrefix(k, "LISTEN_") {
 			continue
 		}
 		out = append(out, kv)
+		if extra[k] {
+			added = append(added, k)
+		}
 	}
 	out = append(out, "ANET_HOME="+home)
+	if len(added) > 0 {
+		sort.Strings(added)
+		out = append(out, ServiceEnvList+"="+strings.Join(added, ","))
+	}
 	return out
+}
+
+// ServiceEnvNames are the variable names a service-managed node was given through ANET_SERVICE_ENV
+// (serviceEnv passes them in it), for node.log and the node's status; names only, never values. A
+// node started directly, or under the Windows task (which does not choose the environment), has
+// none.
+func ServiceEnvNames(supervisor string, getenv func(string) string) []string {
+	if supervisor != SupervisorSystemd && supervisor != SupervisorLaunchd {
+		return nil
+	}
+	var names []string
+	for _, n := range strings.Split(getenv(ServiceEnvList), ",") {
+		if n = strings.TrimSpace(n); validEnvName(n) {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// validEnvName reports whether n is a portable environment variable name.
+func validEnvName(n string) bool {
+	if n == "" {
+		return false
+	}
+	for i, c := range n {
+		if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || i > 0 && c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // dropEnv are variables never passed to the node's service: identity selectors (the service
@@ -218,7 +259,14 @@ func (systemdManager) Usable() (bool, string) {
 // caller's environment (it reaches the user manager through it) and ANET_HOME.
 func systemdRunArgs(spec ServiceSpec) (args []string, runEnv []string) {
 	env := serviceEnv(spec.Env, spec.Home)
-	runEnv = append(withoutNames(spec.Env, "ANET_HOME", "ANET_DATA_DIR", "ANET_ID"), "ANET_HOME="+spec.Home)
+	// systemd-run takes each -E value from its own environment: the home, and ANET_SERVICE_ENV with
+	// the names serviceEnv kept.
+	runEnv = append(withoutNames(spec.Env, "ANET_HOME", "ANET_DATA_DIR", "ANET_ID", ServiceEnvList), "ANET_HOME="+spec.Home)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, ServiceEnvList+"=") {
+			runEnv = append(runEnv, kv)
+		}
+	}
 	args = []string{"--user", "--unit=" + spec.Name, "--description=ANet node (" + spec.Home + ")", "--collect",
 		"-p", "Restart=on-failure", "-p", "RestartSec=2", "-p", "RestartPreventExitStatus=78",
 		"-p", "StartLimitIntervalSec=300", "-p", "StartLimitBurst=10", "-p", "TimeoutStopSec=45"}

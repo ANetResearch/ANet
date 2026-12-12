@@ -43,12 +43,44 @@ func TestSystemdRunArgs(t *testing.T) {
 		slices.Contains(runEnv, "ANET_DATA_DIR=/elsewhere") || slices.Contains(runEnv, "ANET_ID=other") {
 		t.Errorf("systemd-run environment %v", runEnv)
 	}
-	// An operator may pass a named variable on purpose.
+	// An operator may pass a named variable on purpose. ANET_SERVICE_ENV goes along with the names
+	// it added (a name that is not set adds nothing), so that the node can name them (R-2).
 	spec := testSpec("/h/.anet")
 	spec.Env = append(spec.Env, ServiceEnvList+"=OPENAI_API_KEY, MISSING")
-	args, _ = systemdRunArgs(spec)
-	if line := strings.Join(args, " "); !strings.Contains(line, "-E OPENAI_API_KEY") || strings.Contains(line, "MISSING") || strings.Contains(line, "-E "+ServiceEnvList) {
+	args, runEnv = systemdRunArgs(spec)
+	if line := strings.Join(args, " "); !strings.Contains(line, "-E OPENAI_API_KEY") || strings.Contains(line, "MISSING") || !strings.Contains(line, "-E "+ServiceEnvList) {
 		t.Errorf("ANET_SERVICE_ENV: %s", line)
+	}
+	if !slices.Contains(runEnv, ServiceEnvList+"=OPENAI_API_KEY") || slices.Contains(runEnv, ServiceEnvList+"=OPENAI_API_KEY, MISSING") {
+		t.Errorf("systemd-run environment for ANET_SERVICE_ENV: %v", runEnv)
+	}
+}
+
+// R-2: the names ANET_SERVICE_ENV added reach a systemd or launchd node, names only; a node started
+// directly or by the Windows task names none; a malformed name is not repeated.
+func TestServiceEnvNames(t *testing.T) {
+	env := serviceEnv([]string{"PATH=/bin", "OPENAI_API_KEY=sk-x", "B_KEY=y", ServiceEnvList + "=B_KEY,OPENAI_API_KEY,PATH,NOPE"}, "/h")
+	if got := strings.Join(env, " "); got != "PATH=/bin OPENAI_API_KEY=sk-x B_KEY=y ANET_HOME=/h "+ServiceEnvList+"=B_KEY,OPENAI_API_KEY" {
+		t.Fatalf("serviceEnv = %s", got)
+	}
+	get := func(v string) func(string) string {
+		return func(k string) string {
+			if k == ServiceEnvList {
+				return v
+			}
+			return ""
+		}
+	}
+	if got := ServiceEnvNames(SupervisorSystemd, get("B_KEY,OPENAI_API_KEY")); !slices.Equal(got, []string{"B_KEY", "OPENAI_API_KEY"}) {
+		t.Fatalf("systemd: %v", got)
+	}
+	if got := ServiceEnvNames(SupervisorLaunchd, get("A, bad name,9X,C=1,_OK")); !slices.Equal(got, []string{"A", "_OK"}) {
+		t.Fatalf("launchd: %v", got)
+	}
+	for _, sup := range []string{"", SupervisorSchtasks} {
+		if got := ServiceEnvNames(sup, get("A")); got != nil {
+			t.Fatalf("%q: %v", sup, got)
+		}
 	}
 }
 

@@ -101,6 +101,7 @@ type Node struct {
 	ctx        context.Context // the node layer's goroutines belong to nodeOwner
 	cancel     context.CancelFunc
 	logger     *log.Logger
+	serviceEnv []string // ServiceEnvNames at the start
 	logFile    *os.File
 	ctlAddr    string
 	ln         net.Listener
@@ -120,26 +121,26 @@ type Node struct {
 
 // hosted is one identity the node runs or ran.
 type hosted struct {
-	name    string
-	layout  daemon.Layout
-	mu      sync.Mutex
-	state   string
-	reason  string // why it failed, one line
-	d       *daemon.Daemon
-	aid     string
-	ctx     context.Context // the identity's run context (its owner is identityOwner)
-	octx    context.Context // carries identityOwner from the start on (calls into the identity's code)
-	cancel  context.CancelFunc
-	ended   chan struct{} // closed when the run goroutine has finished (store closed)
-	panics  []safego.Record
+	name   string
+	layout daemon.Layout
+	mu     sync.Mutex
+	state  string
+	reason string // why it failed, one line
+	d      *daemon.Daemon
+	aid    string
+	ctx    context.Context // the identity's run context (its owner is identityOwner)
+	octx   context.Context // carries identityOwner from the start on (calls into the identity's code)
+	cancel context.CancelFunc
+	ended  chan struct{} // closed when the run goroutine has finished (store closed)
+	panics []safego.Record
 	// panicked counts this identity's panics since its last start: a run with none ends stopped,
 	// although panics recorded before a restart are still shown.
 	panicked int
-	logFile *os.File // the identity's daemon.log while it runs (its daemon's logger writes there)
-	since   time.Time
-	stopped bool   // stopped on request (not by a failure)
-	refused string // the StartError code of the last refused start ("config", "busy", ...)
-	ran     bool   // the current run reached the running state
+	logFile  *os.File // the identity's daemon.log while it runs (its daemon's logger writes there)
+	since    time.Time
+	stopped  bool   // stopped on request (not by a failure)
+	refused  string // the StartError code of the last refused start ("config", "busy", ...)
+	ran      bool   // the current run reached the running state
 }
 
 // Run is the node process: it takes node.lock, migrates the home (3.5.6), binds the control API,
@@ -240,6 +241,12 @@ func (n *Node) logf(format string, args ...any) {
 
 func (n *Node) run(ctx context.Context) (int, error) {
 	n.logf("node: anet %s starting (pid %d, %s)", version.V, os.Getpid(), n.kind())
+	// What ANET_SERVICE_ENV added to the service's environment, by name (re-check R-2): a list
+	// left in a shell profile carries those variables into every later start.
+	n.serviceEnv = ServiceEnvNames(n.opts.Supervisor, os.Getenv)
+	if len(n.serviceEnv) > 0 {
+		n.logf("node: the service manager passes these variables named in %s: %s", ServiceEnvList, strings.Join(n.serviceEnv, ", "))
+	}
 	// The control API is bound and written to node.json before anything else (security review
 	// F-5): from the moment node.lock is held, node.json names this node's listener and not the
 	// address of an earlier run. It is served after the migration, so that no identity is

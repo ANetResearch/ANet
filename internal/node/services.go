@@ -121,12 +121,15 @@ type IdentityStatus struct {
 
 // Status is POST /node/status.
 type Status struct {
-	Version    string                `json:"version"`
-	PID        int                   `json:"pid"`
-	Started    time.Time             `json:"started"`
-	Home       string                `json:"home"`
-	Standalone bool                  `json:"standalone"`
-	Supervisor string                `json:"supervisor"`
+	Version    string    `json:"version"`
+	PID        int       `json:"pid"`
+	Started    time.Time `json:"started"`
+	Home       string    `json:"home"`
+	Standalone bool      `json:"standalone"`
+	Supervisor string    `json:"supervisor"`
+	// ServiceEnv names the variables the service manager was given through ANET_SERVICE_ENV
+	// (names only, never values; re-check R-2).
+	ServiceEnv []string              `json:"service_env,omitempty"`
 	Identities []IdentityStatus      `json:"identities"`
 	Hubs       []nodesvc.HubStatus   `json:"hubs"`
 	Peer       nodesvc.PeerSummary   `json:"peer"`
@@ -160,7 +163,7 @@ func (n *Node) Status() Status {
 	}
 	n.mu.Unlock()
 	st := Status{Version: version.V, PID: os.Getpid(), Started: n.started, Home: n.l.Root, Standalone: n.l.Standalone,
-		Supervisor: n.opts.Supervisor, Identities: []IdentityStatus{}}
+		Supervisor: n.opts.Supervisor, ServiceEnv: n.serviceEnv, Identities: []IdentityStatus{}}
 	for _, h := range hs {
 		st.Identities = append(st.Identities, n.identityStatus(h))
 	}

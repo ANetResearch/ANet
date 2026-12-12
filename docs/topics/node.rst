@@ -125,7 +125,9 @@ the proxy's credentials; it is passed because the node cannot reach a hub
 behind such a proxy otherwise. ``ANET_SERVICE_ENV`` names further variables,
 comma separated, for agents that read a provider key from the environment;
 their values are then held by the service manager in the same way. A key kept
-in a file or in ``config.json`` is not affected.
+in a file or in ``config.json`` is not affected. The node writes the names it
+was given this way, never their values, to ``node/node.log`` at each start, and
+``anet doctor`` shows them in the check ``node.service``.
 
 The node is started without a service manager, as a detached process, when the
 service manager is not available (no user session of systemd, for example),

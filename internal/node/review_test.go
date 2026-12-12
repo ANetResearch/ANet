@@ -159,3 +159,19 @@ func TestTimedOutStartIsStopped(t *testing.T) {
 		t.Fatalf("node.log:\n%s", b)
 	}
 }
+
+// R-2 of the re-check: a node under a service manager writes the names ANET_SERVICE_ENV gave it to
+// node.log and its status, never a value.
+func TestServiceEnvNamesInLogAndStatus(t *testing.T) {
+	t.Setenv(ServiceEnvList, "B_KEY,OPENAI_API_KEY")
+	t.Setenv("OPENAI_API_KEY", "sk-test-value")
+	l := testHome(t, "default")
+	tn := startTestNode(t, Options{Layout: l, Supervisor: SupervisorSystemd})
+	if got := tn.Status().ServiceEnv; strings.Join(got, ",") != "B_KEY,OPENAI_API_KEY" {
+		t.Fatalf("status service_env %v", got)
+	}
+	b, _ := os.ReadFile(l.LogPath())
+	if !strings.Contains(string(b), "variables named in "+ServiceEnvList+": B_KEY, OPENAI_API_KEY") || strings.Contains(string(b), "sk-test-value") {
+		t.Fatalf("node.log:\n%s", b)
+	}
+}

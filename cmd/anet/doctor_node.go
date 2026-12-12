@@ -68,15 +68,25 @@ func nodeChecks(add func(id, status, detail, hint string), layout daemon.Layout)
 		return
 	}
 	svc := sm.Check(node.ServiceName(nl.Root, accountHome()))
+	extra := serviceEnvNote(st)
 	switch {
 	case st != nil && st.Supervisor == "":
 		add("node.service", stWarn, "the node runs without "+sm.Kind()+" (started directly); it is not restarted after a fatal error",
 			"anet stop --all && anet up")
 	case svc.Restarts > 0:
-		add("node.service", stWarn, fmt.Sprintf("%s %s: restarted %d times after a failure", sm.Kind(), svc.Name, svc.Restarts), "anet logs")
+		add("node.service", stWarn, fmt.Sprintf("%s %s: restarted %d times after a failure%s", sm.Kind(), svc.Name, svc.Restarts, extra), "anet logs")
 	case svc.Active:
-		add("node.service", stOK, sm.Kind()+" "+svc.Name+" ("+svc.Detail+")", "")
+		add("node.service", stOK, sm.Kind()+" "+svc.Name+" ("+svc.Detail+")"+extra, "")
 	default:
 		add("node.service", stInfo, sm.Kind()+" "+svc.Name+" is not active; anet up starts it", "")
 	}
+}
+
+// serviceEnvNote names the variables the running node's service manager was given through
+// ANET_SERVICE_ENV (names only, never values), for the node.service line; "" when none.
+func serviceEnvNote(st *node.Status) string {
+	if st == nil || len(st.ServiceEnv) == 0 {
+		return ""
+	}
+	return "; " + node.ServiceEnvList + " passes " + strings.Join(st.ServiceEnv, ", ")
 }
