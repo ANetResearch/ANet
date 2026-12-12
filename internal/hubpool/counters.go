@@ -39,6 +39,7 @@ const (
 	cntStateDegraded     = "hub-state-degraded"   // state changes to degraded
 	cntStateDown         = "hub-state-down"       // state changes to down
 	cntRevokedPending    = "cap-revoked-pending-standby"
+	cntHubWire3          = "hub-wire3" // a hub refused hub wire 4 (wire_too_new)
 )
 
 type counters struct {

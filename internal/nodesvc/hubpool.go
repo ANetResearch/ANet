@@ -286,7 +286,8 @@ type IdentityHub struct {
 	Role  string   `json:"role"` // "home" or "standby"
 	State HubState `json:"state"`
 	// Transport is how mail arrives from this hub: "push", "longpoll", "poll" (the 0.3.9 loop of
-	// internal/daemon) or "none".
+	// internal/daemon), "wire3" (the hub refused hub wire 4; the identity's daemon polls it over
+	// wire 3) or "none".
 	Transport string `json:"transport"`
 }
 

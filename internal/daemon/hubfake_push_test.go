@@ -1,0 +1,422 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ANetResearch/ANetCore/identity"
+
+	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/hubpool"
+	"github.com/ANetResearch/ANet/internal/hubpool/hubpooltest"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
+)
+
+// ---- the fake hub's push and watch channels (hub wire 4) ----
+
+func (h *fakeHub) hPush(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	ch := h.push
+	h.mu.Unlock()
+	if ch == nil {
+		fakeHubRefuse(w, http.StatusNotFound, "not_found", nil)
+		return
+	}
+	ch.PushHandler().ServeHTTP(w, r)
+}
+
+func (h *fakeHub) hWatch(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	ch := h.push
+	h.mu.Unlock()
+	if ch == nil {
+		fakeHubRefuse(w, http.StatusNotFound, "not_found", nil)
+		return
+	}
+	ch.WatchHandler().ServeHTTP(w, r)
+}
+
+// notifyPushLocked tells the push channel that aid has a new row; the caller holds h.mu, so
+// the channel reads it after the lock is released.
+func (h *fakeHub) notifyPushLocked(aid string) {
+	if ch := h.push; ch != nil {
+		time.AfterFunc(0, func() { ch.Notify(aid) })
+	}
+}
+
+// fakePushBackend is the fake's mailbox as the push and watch channels read it.
+type fakePushBackend struct{ h *fakeHub }
+
+func (b fakePushBackend) HubAID() string { return b.h.self.AID() }
+
+func (b fakePushBackend) KEL(aid string) ([]identity.SignedEvent, bool, bool) {
+	b.h.mu.Lock()
+	a := b.h.agents[aid]
+	b.h.mu.Unlock()
+	if a == nil {
+		return nil, false, false
+	}
+	kel, err := identity.UnmarshalKEL(a.kel)
+	if err != nil {
+		return nil, false, false
+	}
+	return kel, false, true
+}
+
+func (b fakePushBackend) Rows(aid string, after uint64, limit int) ([]hubpooltest.Row, bool) {
+	b.h.mu.Lock()
+	defer b.h.mu.Unlock()
+	var out []hubpooltest.Row
+	for _, m := range b.h.mailbox {
+		if m.toAID != aid || m.id < 0 || uint64(m.id) <= after {
+			continue
+		}
+		if len(out) == limit {
+			return out, true
+		}
+		var at uint64
+		if t, err := time.Parse(time.RFC3339Nano, m.createdAt); err == nil {
+			at = uint64(t.UnixMilli())
+		}
+		out = append(out, hubpooltest.Row{ID: uint64(m.id), At: at, Env: m.payload})
+	}
+	return out, false
+}
+
+func (b fakePushBackend) Ack(aid string, items []hubpooltest.AckItem) (int, int) {
+	b.h.mu.Lock()
+	defer b.h.mu.Unlock()
+	byID := map[int64]hubpooltest.AckItem{}
+	for _, it := range items {
+		if it.ID <= math.MaxInt64 {
+			byID[int64(it.ID)] = it
+		}
+	}
+	kept := b.h.mailbox[:0]
+	acked, stored := 0, 0
+	for _, m := range b.h.mailbox {
+		if it, ok := byID[m.id]; ok && m.toAID == aid {
+			acked++
+			if it.Handle != nil {
+				if b.h.relayDacks == nil {
+					b.h.relayDacks = map[string]string{}
+				}
+				b.h.relayDacks[hubapi.B64(it.Handle)] = hubapi.B64(it.DAck)
+				stored++
+			}
+			continue
+		}
+		kept = append(kept, m)
+	}
+	b.h.mailbox = kept
+	return acked, stored
+}
+
+func (b fakePushBackend) Notice(aid string) ([]byte, string) {
+	b.h.mu.Lock()
+	n, ne := b.h.noticeForLocked(aid)
+	b.h.mu.Unlock()
+	if n == "" {
+		return nil, ne
+	}
+	raw, err := hubapi.DecodeB64(n, -1)
+	if err != nil {
+		return nil, ""
+	}
+	return raw, ""
+}
+
+func (b fakePushBackend) Status(items []hubpooltest.StatusItem, _ string) []hubpooltest.StatusItem {
+	b.h.mu.Lock()
+	defer b.h.mu.Unlock()
+	out := make([]hubpooltest.StatusItem, len(items))
+	for i, it := range items {
+		out[i] = hubpooltest.StatusItem{RID: it.RID, Handle: it.Handle, State: "unknown"}
+		if d, ok := b.h.relayDacks[hubapi.B64(it.Handle)]; ok {
+			raw, _ := hubapi.DecodeB64(d, hubapi.DAckLen)
+			out[i].State, out[i].DAck = "done", raw
+			continue
+		}
+		for _, m := range b.h.mailbox {
+			if string(m.rid) == string(it.RID) {
+				out[i].State = "queued"
+			}
+		}
+	}
+	return out
+}
+
+func (b fakePushBackend) Got([][]byte) {}
+
+func (b fakePushBackend) Floor(aid string, _ uint64, sig string) string {
+	b.h.mu.Lock()
+	defer b.h.mu.Unlock()
+	if b.h.sigSeen[aid+"|"+sig] {
+		return "replayed"
+	}
+	b.h.sigSeen[aid+"|"+sig] = true
+	return ""
+}
+
+// enableFakePush gives the fake behind srv the push and watch channels.
+func enableFakePush(t testing.TB, srv *httptest.Server) *hubpooltest.Channels {
+	t.Helper()
+	h := fakeHubAt(t, srv.URL)
+	ch := hubpooltest.NewChannels(fakePushBackend{h})
+	u, _ := url.Parse(srv.URL)
+	ch.AllowAuthority(u.Host)
+	h.mu.Lock()
+	h.push = ch
+	h.mu.Unlock()
+	return ch
+}
+
+// ---- a node host with a hub pool ----
+
+// poolHost is the node as a test identity sees it: a real hub pool, no peer stack.
+type poolHost struct {
+	name string
+	pool nodesvc.HubPool
+}
+
+func (p *poolHost) Name() string                                { return p.name }
+func (p *poolHost) Hubs() nodesvc.HubPool                       { return p.pool }
+func (p *poolHost) Peer() nodesvc.PeerStack                     { return nil }
+func (p *poolHost) AttachPeer(nodesvc.PeerIdentity)             {}
+func (p *poolHost) DetachPeer()                                 {}
+func (p *poolHost) PeerAdmissionChanged()                       {}
+func (p *poolHost) Summary(context.Context) nodesvc.NodeSummary { return nodesvc.NodeSummary{} }
+
+// loopbackDial dials loopback addresses only: a test pool reaches no other host.
+func loopbackDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, errors.New("test dialer: only loopback addresses are dialled")
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, network, addr)
+}
+
+// startTestPool starts a hub pool for a test node: no federation key (no roster is fetched),
+// loopback only, short intervals.
+func startTestPool(t testing.TB) *hubpool.Pool {
+	t.Helper()
+	tm := hubpool.Timing{BackoffSteps: []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond},
+		AckDelay: 20 * time.Millisecond, RedoEvery: 300 * time.Millisecond, DrainEvery: 100 * time.Millisecond,
+		LongPollWait: 500 * time.Millisecond, WSRetry: 2 * time.Second, HealthWindow: time.Second}
+	p := hubpool.New(hubpool.Options{Seeds: []string{"http://127.0.0.1:1"}, DialContext: loopbackDial, Timing: tm})
+	if err := p.Start(context.Background(), nodesvc.HubPoolConfig{Dir: t.TempDir(), Push: true, UserAgent: "anet/test",
+		Logf: t.Logf}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = p.Close(ctx)
+	})
+	return p
+}
+
+// buildPoolDaemon is buildTestDaemon for an identity hosted by a node with pool: its relay loop
+// is left to run, so that it attaches to the pool.
+func buildPoolDaemon(t testing.TB, hubURL string, pool nodesvc.HubPool) *Daemon {
+	t.Helper()
+	root := t.TempDir()
+	writeTestConfig(t, root, map[string]any{"control_addr": "127.0.0.1:0", "hub_url": hubURL})
+	self, err := identity.InceptAgent(uint64(time.Now().Add(-24 * time.Hour).UnixMilli()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveIdentity(NewLayout(root), self); err != nil {
+		t.Fatal(err)
+	}
+	witnessRoots.Store(root, uint64(0))
+	t.Cleanup(func() { witnessRoots.Delete(root) })
+	d, err := NewWithOptions(NewLayout(root), Options{Host: &poolHost{name: "default", pool: pool}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+
+// An identity hosted by a node with a hub pool receives over the push channel in place of its
+// relay poll loop: a delegation reaches its inbox with no /relay/poll, the row is acknowledged
+// and the resume cursor persisted; the epoch-key rule then waits for the pool's drained rounds.
+func TestHubPoolDeliversToTheDaemonOverPush(t *testing.T) {
+	srv := newFakeHub(t)
+	ch := enableFakePush(t, srv)
+	ctx := context.Background()
+	pool := startTestPool(t)
+	req := newTestDaemon(t, srv.URL, false)
+	prov := buildPoolDaemon(t, srv.URL, pool)
+	joinTestGroup(t, prov, true)
+	allowPeers(t, prov, req.AID())
+	if err := req.RegisterWithHub(ctx, srv.URL, "Alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", []string{"haiku"}); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the pool attached", func() bool { return prov.poolView() != nil })
+	waitPool(t, "the push subscription", func() bool { return ch.Subscribed(prov.AID()) })
+	id, err := req.Delegate(ctx, prov.AID(), "write a haiku about agents", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the task in the inbox", func() bool {
+		inbox, err := prov.Inbox(true)
+		return err == nil && len(inbox) == 1 && inbox[0].InteractionID == id
+	})
+	waitPool(t, "the row acknowledged", func() bool {
+		h := fakeHubAt(t, srv.URL)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, m := range h.mailbox {
+			if m.toAID == prov.AID() {
+				return false
+			}
+		}
+		return true
+	})
+	if n := relayPollTriesFor(srv.URL, prov.AID()); n != 0 {
+		t.Fatalf("the hosted identity made %d relay polls while the pool served its mailbox", n)
+	}
+	waitPool(t, "the cursor persisted", func() bool {
+		b, err := os.ReadFile(filepath.Join(prov.layout.Root, hubqDir, cursorsFile))
+		if err != nil {
+			return false
+		}
+		var m map[string]uint64
+		return json.Unmarshal(b, &m) == nil && m[fakeHubAt(t, srv.URL).self.AID()] > 0
+	})
+	// The drained round of the home hub reached the epoch-key rule under the pool's key.
+	waitPool(t, "the home's drain mark", func() bool {
+		mark, _ := prov.drainInputs()
+		return mark > 0 && mark != math.MaxUint64
+	})
+	if v := prov.poolView(); v == nil || len(v.Hubs()) != 1 || v.Hubs()[0].Transport != "push" {
+		t.Fatalf("pool view %+v", v)
+	}
+	// A freshness poll does not race the pool.
+	prov.pollFresh(ctx)
+	if n := relayPollTriesFor(srv.URL, prov.AID()); n != 0 {
+		t.Fatal("pollFresh polled while the pool served the mailbox")
+	}
+}
+
+// Without a hub pool in the binary the identity keeps its relay poll loop.
+func TestUnavailablePoolKeepsTheRelayLoop(t *testing.T) {
+	srv := newFakeHub(t)
+	ctx := context.Background()
+	prov := buildPoolDaemon(t, srv.URL, nodesvc.UnavailableHubPool{})
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "a relay poll", func() bool { return relayPollTriesFor(srv.URL, prov.AID()) > 0 })
+	if prov.poolView() != nil {
+		t.Fatal("attached to an unavailable pool")
+	}
+}
+
+// drainInputs, with the pool attached, takes every mailbox hub's mark (home and standbys): a
+// standby that has not drained holds the epoch keys.
+func TestDrainInputsWaitForEveryPoolHub(t *testing.T) {
+	d := &Daemon{}
+	d.cfg = Config{HubURL: "https://home.test"}
+	d.poolHubs = fakeIdentityHubs{hubs: []nodesvc.IdentityHub{{AID: "home"}, {AID: "standby"}}}
+	d.drain.markDrained(poolDrainKey("home"), 100)
+	if mark, _ := d.drainInputs(); mark != 0 {
+		t.Fatalf("mark %d with the standby not drained, want 0", mark)
+	}
+	d.drain.markDrained(poolDrainKey("standby"), 50)
+	d.drain.hold(poolDrainKey("standby"), 7, []byte("kid-1"))
+	mark, held := d.drainInputs()
+	if mark != 50 {
+		t.Fatalf("mark %d, want the least of the hubs' (50)", mark)
+	}
+	if _, ok := held["kid-1"]; !ok {
+		t.Fatal("a kid the standby holds is not kept")
+	}
+	d.drain.release(poolDrainKey("standby"), 7)
+	if _, held := d.drainInputs(); len(held) != 0 {
+		t.Fatal("a released row still holds its kid")
+	}
+}
+
+type fakeIdentityHubs struct {
+	nodesvc.IdentityHubs
+	hubs []nodesvc.IdentityHub
+}
+
+func (f fakeIdentityHubs) Hubs() []nodesvc.IdentityHub { return f.hubs }
+
+// standby_hubs reads "auto" or at most two https URLs.
+func TestStandbyHubsConfig(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		ok   bool
+		auto bool
+		n    int
+	}{
+		{`"auto"`, true, true, 0}, {`[]`, true, false, 0}, {`["https://a.test"]`, true, false, 1},
+		{`["https://a.test","https://b.test"]`, true, false, 2}, {`["https://a","https://b","https://c"]`, false, false, 0},
+		{`"none"`, false, false, 0}, {`["http://a.test"]`, false, false, 0}, {`5`, false, false, 0},
+	} {
+		var s StandbyHubs
+		err := json.Unmarshal([]byte(c.in), &s)
+		if (err == nil) != c.ok || err == nil && (s.Auto != c.auto || len(s.URLs) != c.n) {
+			t.Errorf("%s: %+v %v", c.in, s, err)
+		}
+		if err == nil {
+			out, _ := json.Marshal(s)
+			var back StandbyHubs
+			if json.Unmarshal(out, &back) != nil || back.Auto != s.Auto || len(back.URLs) != len(s.URLs) {
+				t.Errorf("%s: round trip %s", c.in, out)
+			}
+		}
+	}
+}
+
+// waitPool polls cond for up to 15 seconds.
+func waitPool(t testing.TB, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// A home hub older than hub wire 4 answers the pool 400 wire_too_new: the identity detaches and
+// its relay poll loop takes over, so mail still arrives.
+func TestWire3HomeHubFallsBackToTheRelayLoop(t *testing.T) {
+	srv := newFakeHub(t) // wire 3 only: no push channel
+	ctx := context.Background()
+	pool := startTestPool(t)
+	prov := buildPoolDaemon(t, srv.URL, pool)
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the relay loop polling", func() bool { return relayPollTriesFor(srv.URL, prov.AID()) > 0 })
+	if prov.poolView() != nil {
+		t.Fatal("still attached to the pool after the hub refused wire 4")
+	}
+}

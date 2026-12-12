@@ -298,3 +298,23 @@ func TestNoticeFromHomeOnly(t *testing.T) {
 		return len(id.notices) > 0 && bytes.Equal(id.notices[0], []byte{1, 2, 3})
 	})
 }
+
+// A hub that refuses hub wire 4 (400 wire_too_new) is left to the daemon's wire-3 loop: its
+// transport reads wire3 and nothing more is sent to it.
+func TestWire3HubIsLeftAlone(t *testing.T) {
+	h := newTestHub(t)
+	h.Ch.RefuseStatus, h.Ch.RefuseReason = 400, "wire_too_new"
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	p := startPool(t, Options{}, true)
+	v := attach(t, p, id)
+	eventually(t, "wire3", func() bool { return v.Hubs()[0].Transport == transportWire3 })
+	n := len(h.Requests())
+	time.Sleep(300 * time.Millisecond)
+	if m := len(h.Requests()); m != n {
+		t.Fatalf("%d more requests to a wire-3 hub", m-n)
+	}
+	if p.cnt.get(cntHubWire3) != 1 {
+		t.Fatalf("hub-wire3 %d", p.cnt.get(cntHubWire3))
+	}
+}

@@ -27,6 +27,7 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
 )
 
@@ -240,6 +241,12 @@ func (d *Daemon) publishKeysOnce(ctx context.Context, hubURL string) error {
 	}
 	d.publishedKeySeq.Store(seq)
 	d.noteKeysAtHub(ks, true)
+	if strings.TrimRight(hubURL, "/") == strings.TrimRight(d.config().HubURL, "/") {
+		// The standby hubs take the same set (3.3.4, SR-11).
+		if b, err := json.Marshal(body); err == nil {
+			d.poolPublish(nodesvc.Publication{Kind: nodesvc.PublishKeys, Body: b})
+		}
+	}
 	if err := d.enc.markRemoved(ks, d.nowMS()); err != nil {
 		d.logger().Printf("anet: record the keys %s no longer holds: %v", hubURL, err)
 	}

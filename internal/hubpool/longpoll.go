@@ -178,6 +178,13 @@ func (h *hub) longPollLoop(ctx context.Context, s *subscription) {
 			return
 		}
 		h.https(err == nil || (statusOf(err) != 0 && statusOf(err) < 500))
+		if err != nil && statusOf(err) == 400 && reasonOf(err) == "wire_too_new" {
+			h.mu.Lock()
+			h.markWire3Locked()
+			h.mu.Unlock()
+			h.poke()
+			return
+		}
 		if err != nil {
 			d := max(bo.next(), retryAfterOf(err))
 			select {

@@ -264,6 +264,9 @@ type Daemon struct {
 	// nor lose one of the two (redteam F9).
 	cfgWrite  sync.Mutex
 	relayStop context.CancelFunc // cancels the currently-running relay poll loop, if any
+	// poolHubs is the node's hub pool as this identity sees it while attached in place of the
+	// relay poll loop (hubpool_identity.go); nil otherwise.
+	poolHubs nodesvc.IdentityHubs
 
 	// turnWake wakes whatever answers owed turns (TurnHost.Wake) the instant an inbound delegate/message
 	// lands (via the relay poll), instead of waiting for its next scan. Buffered (cap 1) so bursts

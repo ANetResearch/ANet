@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/hubpool"
 	"github.com/ANetResearch/ANet/internal/node"
 )
 
@@ -85,6 +86,9 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	defer stop()
 	code, err := node.Run(ctx, node.Options{
 		Layout: nl, Requested: []string{name}, All: flags["all"] == "true", Supervisor: sup,
+		// The hub pool (connectivity v2 3.3): push connections to the identities' mailbox hubs,
+		// the roster under the compiled federation keys, standby mailboxes.
+		Hubs: hubpool.New(hubpool.Options{}),
 		// The banner (AID, control address) is for a terminal: under a service manager it would
 		// go to the journal (security review F-9).
 		Ready: func(n *node.Node) {

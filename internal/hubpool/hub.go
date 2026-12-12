@@ -15,6 +15,9 @@ const (
 	transportPush     = "push"
 	transportLongPoll = "longpoll"
 	transportNone     = "none"
+	// transportWire3: the hub refused hub wire 4 (400 wire_too_new): a hub older than ANetHub
+	// 0.4.0. The pool leaves it alone and the identity's daemon polls it over wire 3.
+	transportWire3 = "wire3"
 )
 
 // hub is one hub of the pool: its health, its endpoint ladder and the driver that keeps its push
@@ -36,6 +39,7 @@ type hub struct {
 	lpUntil   time.Time // on long poll until this time (the next WebSocket round)
 	wsRound   int       // URLs left to try in a WebSocket round from long poll
 	noUpgrade bool      // a 400 at upgrade was reported (a proxy without WebSocket)
+	wire3     time.Time // until then the hub is left to the daemon's wire-3 loop (it refused wire 4)
 	wake      chan struct{}
 	cancel    context.CancelFunc
 	done      chan struct{}
@@ -212,6 +216,14 @@ func (h *hub) run(ctx context.Context) {
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		subs := h.subsSnapshot()
+		if until := h.wire3Until(); h.p.now().Before(until) {
+			// A hub of an older wire: tried again after an hour, in case it was upgraded.
+			h.setTransport(transportWire3)
+			if !h.sleep(ctx, until.Sub(h.p.now()), tick) {
+				return
+			}
+			continue
+		}
 		if len(subs) == 0 || h.pinned() == "" {
 			h.setTransport(transportNone)
 			if !h.sleep(ctx, time.Minute, tick) {
@@ -239,6 +251,24 @@ func (h *hub) run(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// wire3Until is when the hub is tried at wire 4 again after it refused it (zero: it did not).
+func (h *hub) wire3Until() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.wire3
+}
+
+// markWire3Locked records a 400 wire_too_new: the hub is older than hub wire 4. The caller holds
+// h.mu.
+func (h *hub) markWire3Locked() {
+	now := h.p.now()
+	if !now.Before(h.wire3) {
+		h.p.logf("hubpool: %s does not speak hub wire 4 (400 wire_too_new); it is polled over wire 3 until it is upgraded", hostOf(h.key))
+		h.p.cnt.inc(cntHubWire3)
+	}
+	h.wire3 = now.Add(time.Hour)
 }
 
 // sleep waits d (or a wake-up) and re-evaluates the health on the way; false when ctx ended.
@@ -292,6 +322,10 @@ func (h *hub) afterPush(res pushResult) time.Duration {
 			d = res.retryAfter
 		}
 		return d
+	}
+	if res.status == 400 && res.reason == "wire_too_new" {
+		h.markWire3Locked()
+		return 0
 	}
 	if res.status == 429 || res.status == 503 {
 		// A refused push stays on long poll until a slot frees (3.1.2).

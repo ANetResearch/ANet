@@ -28,6 +28,9 @@ type Config struct {
 	// HubURL is the official Hub base URL (registry + relay + reviews). When set, the daemon runs a
 	// background loop polling the Hub relay to receive delegations and results.
 	HubURL string `json:"hub_url,omitempty"`
+	// StandbyHubs is standby_hubs (connectivity v2 3.3.2): "auto" when absent, or 0-2 roster hub
+	// API URLs. The node's hub pool registers standby mailboxes there.
+	StandbyHubs *StandbyHubs `json:"standby_hubs,omitempty"`
 	// Name is the operator-declared display name published to the Hub registry.
 	Name string `json:"name,omitempty"`
 	// (Availability is intentionally NOT modeled: anet always store-and-forwards, so an agent may be
