@@ -50,6 +50,7 @@ Getting help
    topics/identity
    topics/node
    topics/hubs
+   topics/hub-pool
    topics/messaging
    topics/capabilities
    topics/delegation

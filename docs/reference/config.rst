@@ -71,6 +71,13 @@ Top-level keys
 ``hub_url``
    Default: empty. The hub of the node. It is written only by ``anet hub-register``.
 
+``standby_hubs``
+   Default: ``"auto"`` (also when the key is absent). The standby mailbox hubs of the
+   identity (see :ref:`topics-hub-pool-standby`). ``"auto"`` lets the node choose one
+   standby hub from the hub roster; an empty list ``[]`` turns standby mailboxes off; a
+   list of one or two ``https`` hub URLs names them. Listed hubs must be roster hubs with
+   the mailbox role and must differ from ``hub_url``; others are ignored.
+
 ``name``, ``caps``
    Default: empty. The display name and the capability tags that the directory
    shows. Set with ``anet hub-register --name`` and ``--caps``.
