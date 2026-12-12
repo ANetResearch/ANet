@@ -693,6 +693,8 @@ func (d *Daemon) hStatus(w http.ResponseWriter, r *http.Request) {
 	out["clock"] = map[string]any{"ts_retries": d.TSRetries()}
 	// What may still be paid today, for doctor's payments line.
 	out["payments"] = d.SpendStatus()
+	// The node hosting this identity: node, hubs and peer (connectivity v2, 3.5.5).
+	d.nodeStatusMembers(r.Context(), out)
 	// The status summary, last: it reads the members above (ux UX-C6).
 	out["summary"] = d.statusSummary(out, a2ashape.Lang())
 	writeJSON(w, http.StatusOK, out)

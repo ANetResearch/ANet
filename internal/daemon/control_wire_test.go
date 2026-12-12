@@ -38,13 +38,35 @@ func anetRoot(t *testing.T) string {
 // identity-key signing call in this repository's code matches the registry, or is a v0.2
 // leftover listed in ANetCore wire/transition.json with the work item that removes it.
 func TestWireRegistry(t *testing.T) {
-	ps, err := scan.Check(scan.Config{Dir: anetRoot(t), Repo: "ANet", Tags: [][]string{{"shell"}}})
+	tr, err := wire.LoadTransition()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := *tr
+	pending.Entries = append(append([]*wire.TransitionEntry(nil), tr.Entries...), pendingRegistration...)
+	ps, err := scan.Check(scan.Config{Dir: anetRoot(t), Repo: "ANet", Tags: [][]string{{"shell"}}, Transition: &pending})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
 		t.Error(p.String())
 	}
+}
+
+// pendingRegistration are shapes of ANet 0.4.0 that the registry of ANetCore v0.17.0 registers
+// (connectivity v2, work package C1: registry 0.4.0 and package peerwire with PeerKeyFile). The
+// scan accepts each exactly as written and fails once it matches nothing, so the change that moves
+// to ANetCore v0.17.0 (peerwire.PeerKeyFile, the registered strings) also empties this list.
+var pendingRegistration = []*wire.TransitionEntry{
+	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransStruct, Go: "internal/node.peerKeyFile",
+		Keys: []string{"1 V uint64", "2 Seed []byte", "3 Created uint64"},
+		Note: "<home>/node/peer.key (3.5.2, PEERKEY-1); peerwire.PeerKeyFile in ANetCore v0.17.0"},
+	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node/1",
+		Note: "node.json format (3.5.3), a local file type tag (class file)"},
+	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node",
+		Note: "service manager unit name of the node of ~/.anet (program name)"},
+	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node-",
+		Note: "prefix of the service manager unit name of the node of another home (program name)"},
 }
 
 // TestControlWireFields (CORE-S5): the control-plane bodies the registry lists (its control section) have

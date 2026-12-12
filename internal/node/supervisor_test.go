@@ -1,0 +1,207 @@
+package node
+
+import (
+	"encoding/xml"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+)
+
+func testSpec(home string) ServiceSpec {
+	return ServiceSpec{Name: "anet-node-test", Home: home, Exe: "/opt/anet/bin/anet", Args: NodeArgs("default", SupervisorSystemd),
+		WorkDir: "/work dir", Env: []string{"PATH=/usr/bin", "ANET_DATA_DIR=/elsewhere", "ANET_ID=other", "ANET_HOME=/old",
+			"OPENAI_API_KEY=sk-test-secret", "NOTIFY_SOCKET=/run/x", "LANG=en_US.UTF-8", "ANET_LANG=zh"}}
+}
+
+// The systemd unit restarts after a failure only, never after ExitConfig, and its command line
+// carries names of variables, not values (a key in the environment never reaches argv).
+func TestSystemdRunArgs(t *testing.T) {
+	args, env := systemdRunArgs(testSpec("/h/.anet"))
+	line := strings.Join(args, " ")
+	for _, want := range []string{"--user", "--unit=anet-node-test", "--collect", "Restart=on-failure", "RestartPreventExitStatus=78",
+		"StartLimitBurst=10", "TimeoutStopSec=45", "--working-directory=/work dir", "-E ANET_HOME", "-E OPENAI_API_KEY",
+		"-- /opt/anet/bin/anet --id default daemon --all --supervised=systemd"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("systemd-run lacks %q:\n%s", want, line)
+		}
+	}
+	if strings.Contains(line, "Restart=always") || strings.Contains(line, "sk-test-secret") || strings.Contains(line, "=/elsewhere") {
+		t.Errorf("systemd-run command line:\n%s", line)
+	}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "ANET_DATA_DIR" || k == "ANET_ID" || k == "NOTIFY_SOCKET" {
+			t.Errorf("%s passed to the node", k)
+		}
+	}
+	if !slices.Contains(env, "ANET_HOME=/h/.anet") || slices.Contains(env, "ANET_HOME=/old") {
+		t.Errorf("ANET_HOME in %v", env)
+	}
+}
+
+// launchd: KeepAlive {SuccessfulExit = false} with a throttle (no restart after a normal end,
+// second review N-12 item 1), a fixed list of variables on disk, the home in ANET_HOME.
+func TestLaunchdPlist(t *testing.T) {
+	p := string(launchdPlist(testSpec("/Users/x/.anet"), "/Users/x/.anet/node/launchd.log"))
+	for _, want := range []string{
+		"<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>",
+		"<key>ThrottleInterval</key>\n\t<integer>10</integer>",
+		"<string>org.anet0.anet-node-test</string>", "<key>ANET_HOME</key>\n\t\t<string>/Users/x/.anet</string>",
+		"<key>ANET_LANG</key>", "<string>--supervised=systemd</string>", "<key>WorkingDirectory</key>",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("plist lacks %q:\n%s", want, p)
+		}
+	}
+	for _, bad := range []string{"sk-test-secret", "OPENAI_API_KEY", "/elsewhere", "NOTIFY_SOCKET", "<true/>\n\t<key>ThrottleInterval"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("plist contains %q", bad)
+		}
+	}
+	if err := xml.Unmarshal([]byte(p), new(struct{})); err != nil {
+		t.Fatalf("plist is not XML: %v", err)
+	}
+	esc := string(launchdPlist(ServiceSpec{Name: "n", Home: "/h", Exe: "/a&b<c>", Env: nil}, "/l"))
+	if !strings.Contains(esc, "/a&amp;b&lt;c&gt;") {
+		t.Error("plist strings are not escaped")
+	}
+}
+
+// Windows: the task's action is the restarting parent; arguments are quoted for CommandLineToArgvW;
+// the file is UTF-16 as schtasks /XML expects.
+func TestSchtasksXML(t *testing.T) {
+	spec := testSpec(`C:\Users\a b\.anet`)
+	spec.Exe = `C:\Program Files\ANet\anet.exe`
+	spec.Args = append([]string{NodeHomeFlag, spec.Home}, NodeArgs("default", SupervisorSchtasks)...)
+	x := string(schtasksXML(spec))
+	for _, want := range []string{`<Command>C:\Program Files\ANet\anet.exe</Command>`,
+		`<Arguments>--node-home &#34;C:\Users\a b\.anet&#34; --id default daemon --all --supervised=schtasks --restart-on-failure</Arguments>`,
+		"<RestartOnFailure>", "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", "<Triggers />", "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"} {
+		if !strings.Contains(x, want) {
+			t.Errorf("task XML lacks %q:\n%s", want, x)
+		}
+	}
+	if strings.Contains(x, "sk-test-secret") {
+		t.Error("the task carries the environment")
+	}
+	for in, want := range map[string]string{
+		`plain`: `plain`, `a b`: `"a b"`, ``: `""`, `C:\dir with space\`: `"C:\dir with space\\"`,
+		`say "hi"`: `"say \"hi\""`, `a\"b c`: `"a\\\"b c"`,
+	} {
+		if got := windowsQuote(in); got != want {
+			t.Errorf("windowsQuote(%q) = %s; want %s", in, got, want)
+		}
+	}
+	b := utf16File("<a>é</a>")
+	if b[0] != 0xff || b[1] != 0xfe || len(b) != 2+2*8 {
+		t.Fatalf("utf16File: % x", b)
+	}
+	u := make([]uint16, 0, 8)
+	for i := 2; i < len(b); i += 2 {
+		u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+	}
+	if string(utf16.Decode(u)) != "<a>é</a>" {
+		t.Fatal("utf16File round trip")
+	}
+}
+
+// A standalone node never has a service (second review N-12 item 2); ANET_SUPERVISOR=none turns
+// the service manager off; a home node gets its platform's.
+func TestSelectServiceManager(t *testing.T) {
+	t.Setenv(SupervisorEnv, "")
+	if m := SelectServiceManager(Layout{Root: "/x", Standalone: true}); m != nil {
+		t.Fatalf("standalone: %v", m.Kind())
+	}
+	want := map[string]string{"linux": SupervisorSystemd, "darwin": SupervisorLaunchd, "windows": SupervisorSchtasks}[runtime.GOOS]
+	if m := SelectServiceManager(Layout{Root: "/x"}); want != "" && (m == nil || m.Kind() != want) {
+		t.Fatalf("home on %s: %v", runtime.GOOS, m)
+	}
+	for _, v := range []string{"none", "off", "unknown"} {
+		t.Setenv(SupervisorEnv, v)
+		if m := SelectServiceManager(Layout{Root: "/x"}); m != nil {
+			t.Errorf("ANET_SUPERVISOR=%s: %v", v, m.Kind())
+		}
+	}
+	t.Setenv(SupervisorEnv, SupervisorLaunchd)
+	if m := SelectServiceManager(Layout{Root: "/x"}); m == nil || m.Kind() != SupervisorLaunchd {
+		t.Fatal("ANET_SUPERVISOR=launchd")
+	}
+}
+
+func TestServiceName(t *testing.T) {
+	acct := t.TempDir()
+	if n := ServiceName(filepath.Join(acct, ".anet"), acct); n != "anet-node" {
+		t.Fatalf("account home: %s", n)
+	}
+	a, b := ServiceName("/srv/a/.anet", acct), ServiceName("/srv/b/.anet", acct)
+	if a == b || !strings.HasPrefix(a, "anet-node-") || len(a) != len("anet-node-")+16 {
+		t.Fatalf("other homes: %s %s", a, b)
+	}
+	if ServiceName("/srv/a/.anet", acct) != a {
+		t.Fatal("not stable")
+	}
+}
+
+// systemd Start and Check through the command seam: a unit left failed is reset, an active one
+// is not started twice.
+func TestSystemdCheckAndStart(t *testing.T) {
+	var calls [][]string
+	show := "LoadState=loaded\nActiveState=failed\nSubState=failed\nMainPID=0\nNRestarts=10\n"
+	restore := runCmd
+	t.Cleanup(func() { runCmd = restore })
+	runCmd = func(name string, args ...string) ([]byte, error) {
+		calls = append(calls, append([]string{name}, args...))
+		if slices.Contains(args, "show") {
+			return []byte(show), nil
+		}
+		return nil, nil
+	}
+	st := systemdManager{}.Check("anet-node")
+	if !st.Installed || st.Active || st.Restarts != 10 || st.Detail != "failed/failed" {
+		t.Fatalf("check %+v", st)
+	}
+	show = "LoadState=loaded\nActiveState=activating\nSubState=auto-restart\nMainPID=0\nNRestarts=2\n"
+	if st := (systemdManager{}).Check("anet-node"); !st.Active {
+		t.Fatalf("auto-restart is active: %+v", st)
+	}
+	if err := (systemdManager{}).Start(ServiceSpec{Name: "anet-node"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls {
+		if slices.Contains(c, "reset-failed") {
+			t.Fatal("an active unit was reset")
+		}
+	}
+}
+
+// RunRestarting (the Windows task's action) starts the node again after a failure, never after
+// status 0 or ExitConfig.
+func TestRunRestarting(t *testing.T) {
+	restoreThrottle := restartThrottle
+	restartThrottle = 10 * time.Millisecond
+	t.Cleanup(func() { restartThrottle = restoreThrottle })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for codes, want := range map[string]struct {
+		runs int
+		code int
+	}{"ff0": {3, 0}, "c": {1, ExitConfig}, "0": {1, 0}, "fc": {2, ExitConfig}} {
+		count := filepath.Join(t.TempDir(), "count")
+		t.Setenv("NODE_TEST_HELPER", "exit-sequence")
+		t.Setenv("NODE_TEST_COUNT", count)
+		t.Setenv("NODE_TEST_CODES", codes)
+		var restarts int
+		got := RunRestarting(exe, []string{"-test.run=^$"}, func(string, ...any) { restarts++ })
+		b, _ := os.ReadFile(count)
+		if got != want.code || len(b) != want.runs || restarts != want.runs-1 {
+			t.Errorf("%s: status %d after %d runs (%d restarts); want %d after %d", codes, got, len(b), restarts, want.code, want.runs)
+		}
+	}
+}
