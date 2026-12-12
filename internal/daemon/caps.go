@@ -34,15 +34,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"strconv"
-	"strings"
 	"sync"
-
-	"github.com/ANetResearch/ANet/module"
 
 	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/seal"
@@ -150,8 +144,6 @@ type capRel struct {
 	// StrangerOneShots counts the stranger one-shot capabilities valid now
 	// that G holds from this node for other interactions than this one.
 	StrangerOneShots int
-	// P2P is modules.p2p.advertise, "" when not configured.
-	P2P string
 	// Prices: this node prices some capability (the grant's pay).
 	Prices bool
 }
@@ -160,7 +152,8 @@ type capRel struct {
 
 // GrantDecision is what grantFor decides for inner key 14 of one message:
 // no grant, or a capability of Scope (and IX for a one-shot), Class and
-// CapExp, with P2P (Grant key 5) and Pay (key 6, written only when true).
+// CapExp, with Pay (key 6, written only when true). Keys 7 and 8 are
+// credential v2's, decided when the grant is planned (peercred.go).
 type GrantDecision struct {
 	// Rule is the row of SS §4.3.2 that decided (0 to 5), or ruleDenied.
 	Rule   int
@@ -169,7 +162,6 @@ type GrantDecision struct {
 	IX     string
 	Class  uint64
 	CapExp uint64
-	P2P    string
 	Pay    bool
 }
 
@@ -235,7 +227,7 @@ func grantFor(msg capMsg, rel capRel, now uint64) GrantDecision {
 	switch {
 	case rel.Listed:
 		return GrantDecision{Rule: 5, Issue: true, Scope: interactions.CapScopePeer, Class: seal.CapClassContact,
-			CapExp: now + capLifeContactMS, P2P: rel.P2P, Pay: rel.Prices}
+			CapExp: now + capLifeContactMS, Pay: rel.Prices}
 	case rel.Role == capRoleProvider:
 		return GrantDecision{Rule: 5, Issue: true, Scope: interactions.CapScopePeer, Class: seal.CapClassStranger,
 			CapExp: now + capLifeStrangerMS, Pay: rel.Prices}
@@ -834,21 +826,29 @@ func (l *p2pRxLimiter) capBucketLocked(k rxBucketKey) *tokenBucket {
 // 8: a preview frame, anet.card.get/1) does not leave its grant (SSR-W8).
 // A grant that fails the check is ignored and counted grant-invalid, and
 // the message is not affected (CORE-K4).
-func (d *Daemon) grantToKeep(in *seal.SealedInner, keys *seal.EncKeySet, oneShot bool, now uint64) *interactions.HeldCap {
+//
+// It also returns what the grant says for credential v2 (connectivity v2
+// 4.2.3, 4.2.4): whether it carried key 7 or key 8, and its PeerCred; the
+// step-10 transaction's commit applies them (noteGrantRx).
+func (d *Daemon) grantToKeep(in *seal.SealedInner, keys *seal.EncKeySet, oneShot bool, now uint64) (*interactions.HeldCap, *rxGrantV2) {
 	if in == nil || len(in.Grant) == 0 || oneShot {
-		return nil
+		return nil, nil
 	}
 	g, body, err := seal.CheckGrant(in, keys, now)
 	if err != nil {
 		d.countErr(cntGrantInvalid, err)
-		return nil
+		return nil, nil
 	}
 	h, err := interactions.HeldFromGrant(g, body, now)
 	if err != nil {
 		d.countErr(cntGrantInvalid, err)
-		return nil
+		return nil, nil
 	}
-	return &h
+	v2 := &rxGrantV2{v2: g.Peer != nil || g.Mbox != nil, capID: bytes.Clone(h.CapID)}
+	if g.Peer != nil && h.Scope == interactions.CapScopePeer && h.Class == seal.CapClassContact {
+		v2.peer = g.Peer
+	}
+	return &h, v2
 }
 
 // ---- the daemon's facts and the issuing transaction
@@ -873,12 +873,15 @@ type grantPlan struct {
 	Grant []byte
 	op    grantOp
 	row   interactions.IssuedCap
+	// v2 is what the grant carries of credential v2 (keys 7 and 8,
+	// peercred.go), recorded with the version (noteSentV2).
+	v2 grantV2
 }
 
 // grantRel gathers capRel for a message to `to`.
 func (d *Daemon) grantRel(to string, msg capMsg, now uint64) (capRel, error) {
 	ps := d.readPeers()
-	rel := capRel{Listed: ps.allowed(to), Denied: ps.denied(to), P2P: p2pAdvertise(d.config(), d.avail), Prices: d.pricesSomething()}
+	rel := capRel{Listed: ps.allowed(to), Denied: ps.denied(to), Prices: d.pricesSomething()}
 	held, err := d.ix.HeldCaps(to)
 	if err != nil {
 		return rel, err
@@ -977,58 +980,6 @@ func (d *Daemon) pricesSomething() bool {
 	return p != nil && p.HasPrices()
 }
 
-// p2pAdvertise is modules.p2p.advertise, the address a contact peer
-// capability tells its holder (Grant key 5, SSR-D8), in the form the grant
-// carries (grantP2PAddr); "" when not set.
-//
-// Empty whenever the p2p module is not available, whichever way it is absent
-// (not in this binary, or in `without`): this is the one place the kernel
-// reads a module's block to decide what goes on the wire, so it does not
-// rely on the refusal to start that a configured-but-absent module gets
-// (MOD-F1) — a direct call, a test, a later change, still signs a grant
-// without key 5.
-func p2pAdvertise(cfg Config, av module.Availability) string {
-	if !av.Available("p2p") {
-		return ""
-	}
-	raw, ok := cfg.Modules["p2p"]
-	if !ok {
-		return ""
-	}
-	var mc struct {
-		Advertise string `json:"advertise"`
-	}
-	if json.Unmarshal(raw, &mc) != nil {
-		return ""
-	}
-	return grantP2PAddr(mc.Advertise)
-}
-
-// grantP2PAddr writes an advertise value as Grant key 5 holds it (core
-// §2.3): host:port with a decimal port, without the "tcp://" and the
-// surrounding space the p2p module also accepts. A grant whose p2p is not
-// such an address cannot be written at all (seal.Grant.Marshal), so a value
-// that is not one even then is left out: the peer gets its capability
-// without the direct address and reaches this node through the hub.
-func grantP2PAddr(a string) string {
-	a = strings.TrimPrefix(strings.TrimSpace(a), "tcp://")
-	host, port, err := net.SplitHostPort(a)
-	if err != nil {
-		return ""
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil {
-		return ""
-	}
-	a = net.JoinHostPort(host, strconv.Itoa(n))
-	// The rule seal.ValidP2PAddr applied before ANetCore v0.17.0 retired Grant key 5: at most 262
-	// bytes, a host, a port from 1 to 65535.
-	if len(a) > 262 || host == "" || n < 1 || n > 65535 {
-		return ""
-	}
-	return a
-}
-
 // grantForMessage is the grant of one message to `to`: grantFor over the
 // daemon's facts, then planGrant. nil is no grant.
 func (d *Daemon) grantForMessage(to string, msg capMsg, now uint64) (*grantPlan, error) {
@@ -1100,12 +1051,17 @@ func (d *Daemon) planGrant(to string, dec GrantDecision, now uint64) (*grantPlan
 		return nil, err
 	}
 	g := seal.Grant{Cap: *capw, HolderSeed: p.row.HolderSeed, Home: home}
+	// Keys 7 and 8 by the learned-capability gate (connectivity v2 4.2.3);
+	// rule 0 is the reply capability of an anet.card.get/1, which travels
+	// in a one-shot envelope.
+	p.v2 = d.grantV2For(to, dec, p.row.CapExp, dec.Rule == 0, now)
+	g.Peer, g.Mbox = p.v2.peer, p.v2.mbox
 	if dec.Scope == interactions.CapScopeIX {
 		ix := dec.IX
 		g.IX = &ix
 	} else {
-		// Grant key 5 (dec.P2P, the 0.3.x direct address) is retired in wire 4 and not written:
-		// ANetCore v0.17.0 has no field for it (connectivity v2, 4.2.1; key 7 replaces it, D3).
+		// Grant key 5 (the 0.3.x direct address) is retired in wire 4 and not written; key 7
+		// (above) replaces it (connectivity v2, 4.2.1).
 		if dec.Pay {
 			pay := true
 			g.Pay = &pay

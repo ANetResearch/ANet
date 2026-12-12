@@ -106,6 +106,10 @@ func (d *Daemon) sealVersion(ctx context.Context, row *interactions.OutboxRow, b
 		return nil, err
 	}
 	sv.grant = plan
+	if plan != nil {
+		// What this version's grant carried of credential v2, by its ack_key (peercred.go).
+		d.noteSentV2(sv.ackKey[:], row.ToAID, plan.v2, now)
+	}
 	return sv, nil
 }
 

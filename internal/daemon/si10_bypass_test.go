@@ -7,6 +7,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/module"
 )
 
 // directTo is a direct transport to one daemon: Send hands the envelope to
@@ -32,7 +34,8 @@ func (p *directTo) Name() string                           { return "p2p-direct"
 func (p *directTo) Reachable(context.Context, string) bool { return true }
 func (p *directTo) Send(ctx context.Context, _ string, env []byte) ([]byte, bool, error) {
 	if p.refuse.Add(-1) >= 0 {
-		return nil, false, errors.New("p2p: receiving daemon refused the delivery for now")
+		// A nack from the receiving node: the hub now, no backoff (connectivity v2 4.4.4).
+		return nil, false, fmt.Errorf("%w: receiving daemon refused the delivery for now", module.ErrPeerRefused)
 	}
 	p.refuse.Store(0)
 	p.sent.Add(1)

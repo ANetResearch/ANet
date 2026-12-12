@@ -207,6 +207,9 @@ type rxMsg struct {
 	// step-10 transaction that commits the message, and by no other
 	// (SSR-W8, grantToKeep); nil for none.
 	grant *interactions.HeldCap
+	// grantV2 is what grant says for credential v2 (keys 7 and 8), applied
+	// once the step-10 transaction committed (noteGrantRx); nil with grant.
+	grantV2 *rxGrantV2
 
 	// Filled by step 9.
 	existing *interactions.Interaction
@@ -459,7 +462,7 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 		}
 	}
 	// Step 8: the grant, checked against the key set this message carries.
-	m.grant = d.grantToKeep(in, verifiedKeys, oneShot, now)
+	m.grant, m.grantV2 = d.grantToKeep(in, verifiedKeys, oneShot, now)
 
 	// Steps 8½ to 10 for one (from, mid) at a time, and a message handled
 	// or refused before is not judged again [redteam:F26]. Two copies of
@@ -938,6 +941,8 @@ func (d *Daemon) authorize(m *rxMsg, now uint64) *rxResult {
 		res = d.authorizeMessage(m)
 	case seal.TypeStatus, seal.TypeResult:
 		res = d.authorizeReply(m)
+	case seal.TypePeerCred:
+		return d.authorizePeerCredMsg(m) // peercred.go: no task, no rk
 	default:
 		r := d.drop(dropUnknownType, fmt.Errorf("type %q", m.typ))
 		return &r
@@ -1430,6 +1435,9 @@ func (d *Daemon) process(ctx context.Context, m *rxMsg) rxResult {
 		res = d.ingestResult(ctx, m)
 	case seal.TypeStatus:
 		res = d.ingestStatus(ctx, m)
+	case seal.TypePeerCred:
+		// The grant is kept as for any message; no handler runs (4.2.3).
+		res = d.commitRx(m, nil)
 	default:
 		res = d.drop(dropUnknownType, nil)
 	}
@@ -1596,6 +1604,7 @@ func (d *Daemon) commitRx(m *rxMsg, fn func(*interactions.Tx) error) rxResult {
 	case err == nil:
 		m.committed()
 		d.implicitConfirmed(m.ix, implicit)
+		d.noteGrantRx(m)
 		return accepted()
 	case errors.Is(err, errReplayDuplicate):
 		return d.drop(dropDuplicate, nil)

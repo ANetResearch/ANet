@@ -287,6 +287,12 @@ func (d *Daemon) directTransports() []module.Transport {
 	return append([]module.Transport(nil), d.extraTransports...)
 }
 
+// p2pBacksOff reports whether a direct send that did not confirm the row
+// puts the recipient's direct path into backoff (connectivity v2 4.4.4).
+func p2pBacksOff(err error) bool {
+	return !errors.Is(err, module.ErrPeerRefused) && !errors.Is(err, module.ErrPeerTooLarge)
+}
+
 // p2pPath is the direct path that can take a message to `to` now: one that
 // says it reaches it (a contact peer capability with an address, ENG-I7)
 // while its AID is not backing off; nil when there is none.
@@ -672,10 +678,17 @@ rounds:
 					return d.confirmOutbox(row.ID, o, n, cntDAckConfirmedP2P)
 				}
 			}
-			if handed {
+			if handed && p2pBacksOff(serr) {
 				// The bytes went, and no valid token came back: maybe a
 				// stale address, maybe a liar (DLV-S-30). The hub is next.
 				d.count(cntDAckP2PNoDAck)
+			}
+			if p2pBacksOff(serr) {
+				// Connectivity v2 4.4.4: an ack without a valid dack, a bad
+				// answer, a failed dial and any other error put the direct
+				// path into backoff; nack, busy and unknown_to, and an
+				// envelope too large for a relayed path, go to the hub
+				// without one.
 				d.outboxMem.p2pFailed(row.ToAID, a.now)
 			}
 			d.noteTransport(t.Name(), serr)
@@ -1192,22 +1205,24 @@ func parseRetryAfterHeader(v string) (time.Duration, bool) {
 // (DLV-S-18). counter is the path that confirmed it.
 func (d *Daemon) confirmOutbox(id int64, o seal.Outcome, n seal.Note, counter string) error {
 	var row *interactions.OutboxRow
+	var vers []interactions.OutboxVer
 	var publish bool
 	err := d.ix.Update(func(tx *interactions.Tx) error {
-		r, _, err := tx.OutboxState(id)
+		r, vs, err := tx.OutboxState(id)
 		if errors.Is(err, interactions.ErrNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		row = r
+		row, vers = r, vs
 		publish, err = d.confirmRowTx(tx, r, o, n)
 		return err
 	})
 	if err != nil || row == nil {
 		return err
 	}
+	d.noteConfirmedV2(row.ToAID, vers, d.nowMS()) // credential v2: the probe and the PeerCred (peercred.go)
 	d.outboxMem.forgetRow(id)
 	d.count(counter)
 	if o == seal.OutcomeRefused {

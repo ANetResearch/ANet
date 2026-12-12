@@ -309,6 +309,9 @@ type Daemon struct {
 	// daemon outside a node (tests). The node's services (hub pool, peer
 	// stack) are shared by every identity it hosts (connectivity v2 D2-ext).
 	host nodesvc.IdentityHost
+	// peer is credential v2's state (peercred.go): peer.db and the pool's view of this identity's
+	// mailbox hubs.
+	peer peerState
 	// log is this identity's logger (Options.Logger); see logger.
 	log *log.Logger
 }
@@ -491,6 +494,9 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 	d.startJoinLoop()
 	d.startIdentityLoop()
 	d.inFeed.open() // modules' A2A backends get tasks from here on (inbound_tasks.go)
+	// The identity joins the node's peer admission and dispatch (connectivity v2 4.1.4,
+	// peercred.go); a delivery that arrives before ready waits for it (awaitReady).
+	d.attachPeer(ctx)
 	// Deliveries a transport module received during start-up are processed
 	// from here on, after recovery has classified what the previous process
 	// left: processed earlier, a call accepted in that window could be
@@ -569,6 +575,7 @@ func (d *Daemon) Close() error {
 		// to actually be done, because what it does on the way out is
 		// write its result — to the store this function is about to
 		// close.
+		d.detachPeer() // no more peer deliveries to this identity (peercred.go)
 		d.bgMu.Lock()
 		d.cancel()
 		d.bgMu.Unlock()
@@ -597,6 +604,7 @@ func (d *Daemon) Close() error {
 		if ix != nil {
 			err = ix.Close()
 		}
+		d.closePeerDB()
 		d.dataLock.Release()
 	})
 	return err

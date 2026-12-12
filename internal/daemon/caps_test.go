@@ -28,13 +28,13 @@ const (
 
 // grantOracle is SS §4.3.2 written out as its table, one row at a time,
 // for P-SS-6: the first row whose condition holds decides.
-func grantOracle(msg capMsg, rel capRel) (rule int, scope string, class, life uint64, p2p string, pay bool) {
-	none := func(r int) (int, string, uint64, uint64, string, bool) { return r, "", 0, 0, "", false }
+func grantOracle(msg capMsg, rel capRel) (rule int, scope string, class, life uint64, pay bool) {
+	none := func(r int) (int, string, uint64, uint64, bool) { return r, "", 0, 0, false }
 	if msg.Kind == capMsgCardGet {
 		if msg.IX == "" {
 			return none(0)
 		}
-		return 0, "ix", 1, 15 * 60 * 1000, "", false
+		return 0, "ix", 1, 15 * 60 * 1000, false
 	}
 	if msg.Kind == capMsgPreview || msg.Kind == capMsgNotice || msg.Kind == capMsgCard {
 		return none(1)
@@ -54,29 +54,29 @@ func grantOracle(msg capMsg, rel capRel) (rule int, scope string, class, life ui
 		if c == 2 && rel.StrangerOneShots >= 8 || msg.IX == "" {
 			return none(3)
 		}
-		return 3, "ix", c, week, "", false
+		return 3, "ix", c, week, false
 	}
 	if rel.Role == capRoleRequester && !rel.Listed {
 		if msg.IX == "" {
 			return none(4)
 		}
-		return 4, "ix", 1, week, "", false
+		return 4, "ix", 1, week, false
 	}
 	if rel.Listed {
-		return 5, "peer", 1, 30 * 24 * 3600 * 1000, rel.P2P, rel.Prices
+		return 5, "peer", 1, 30 * 24 * 3600 * 1000, rel.Prices
 	}
 	if rel.Role == capRoleProvider {
-		return 5, "peer", 2, week, "", rel.Prices
+		return 5, "peer", 2, week, rel.Prices
 	}
 	return none(5)
 }
 
 // P-SS-6, the issuing half: every combination of message kind, relation,
-// role, possible payment, stranger one-shots held, p2p address and prices
-// gives the cell of SS §4.3.2; and across all of them a preview frame, a
-// notice and anet.card/1 never carry a grant, a possibly paid interaction
-// never gets a peer capability, p2p is only in a listed peer's contact peer
-// capability and pay only in a peer capability.
+// role, possible payment, stranger one-shots held and prices gives the cell
+// of SS §4.3.2; and across all of them a preview frame, a notice and
+// anet.card/1 never carry a grant, a possibly paid interaction never gets a
+// peer capability, and pay is only in a peer capability. (Grant key 5 is
+// retired; key 7 is decided by credential v2, peercred_test.go.)
 func TestGrantForCoversTheTable(t *testing.T) {
 	kinds := []capMsgKind{capMsgOther, capMsgDelegate, capMsgNotice, capMsgPreview, capMsgCardGet, capMsgCard}
 	roles := []capRole{capRoleNone, capRoleRequester, capRoleUnaccepted, capRoleProvider}
@@ -88,13 +88,13 @@ func TestGrantForCoversTheTable(t *testing.T) {
 					for _, role := range roles {
 						for _, paid := range []bool{false, true} {
 							for _, ones := range []int{0, 7, 8, 9} {
-								for _, p2p := range []string{"", "203.0.113.7:4001"} {
+								{
 									for _, prices := range []bool{false, true} {
 										msg := capMsg{Kind: kind, IX: ix}
 										rel := capRel{Listed: listed && !denied, Denied: denied, Role: role, MaybePaid: paid,
-											StrangerOneShots: ones, P2P: p2p, Prices: prices}
+											StrangerOneShots: ones, Prices: prices}
 										got := grantFor(msg, rel, tNow)
-										rule, scope, class, life, wp2p, wpay := grantOracle(msg, rel)
+										rule, scope, class, life, wpay := grantOracle(msg, rel)
 										cells++
 										name := fmt.Sprintf("%+v %+v", msg, rel)
 										if got.Rule != rule || got.Issue != (scope != "") {
@@ -103,8 +103,8 @@ func TestGrantForCoversTheTable(t *testing.T) {
 										if !got.Issue {
 											continue
 										}
-										if got.Scope != scope || got.Class != class || got.CapExp != tNow+life || got.P2P != wp2p || got.Pay != wpay {
-											t.Fatalf("%s: %+v, want scope %s class %d life %d p2p %q pay %v", name, got, scope, class, life, wp2p, wpay)
+										if got.Scope != scope || got.Class != class || got.CapExp != tNow+life || got.Pay != wpay {
+											t.Fatalf("%s: %+v, want scope %s class %d life %d pay %v", name, got, scope, class, life, wpay)
 										}
 										if scope == "ix" && got.IX != ix || scope == "peer" && got.IX != "" {
 											t.Fatalf("%s: ix %q", name, got.IX)
@@ -115,8 +115,6 @@ func TestGrantForCoversTheTable(t *testing.T) {
 											t.Fatalf("%s: a grant on a %d", name, kind)
 										case paid && kind != capMsgCardGet && got.Scope == interactions.CapScopePeer:
 											t.Fatalf("%s: a peer capability inside a possibly paid interaction", name)
-										case got.P2P != "" && (got.Scope != interactions.CapScopePeer || got.Class != seal.CapClassContact || !rel.Listed):
-											t.Fatalf("%s: p2p outside a listed peer's contact peer capability", name)
 										case got.Pay && got.Scope != interactions.CapScopePeer:
 											t.Fatalf("%s: pay on a one-shot capability", name)
 										case denied && kind != capMsgCardGet:
@@ -131,7 +129,7 @@ func TestGrantForCoversTheTable(t *testing.T) {
 			}
 		}
 	}
-	if cells != 6*2*2*2*4*2*4*2*2 {
+	if cells != 6*2*2*2*4*2*4*2 {
 		t.Fatalf("%d cells", cells)
 	}
 }
@@ -141,7 +139,7 @@ func TestGrantForCoversTheTable(t *testing.T) {
 func TestNoticesCarryNoGrant(t *testing.T) {
 	for _, kind := range []capMsgKind{capMsgNotice, capMsgCard, capMsgPreview} {
 		for _, rel := range []capRel{
-			{Listed: true, Role: capRoleProvider, P2P: "203.0.113.7:4001", Prices: true},
+			{Listed: true, Role: capRoleProvider, Prices: true},
 			{Role: capRoleRequester},
 			{Role: capRoleProvider, MaybePaid: true},
 		} {
@@ -1036,7 +1034,7 @@ func FuzzGrantToKeep(f *testing.F) {
 	f.Add([]byte{0xa0}, false)
 	f.Fuzz(func(t *testing.T, grant []byte, oneShot bool) {
 		in := &seal.SealedInner{From: tPeer, IX: "ix-1", Grant: grant}
-		h := d.grantToKeep(in, keys, oneShot, tNow)
+		h, _ := d.grantToKeep(in, keys, oneShot, tNow)
 		if h == nil {
 			return
 		}
