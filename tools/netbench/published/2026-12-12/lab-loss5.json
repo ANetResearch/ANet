@@ -1,0 +1,296 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "loss5",
+   "-stacks",
+   "tcp,libp2p,iroh,easytier,ironwood,pinecone",
+   "-scenarios",
+   "rtt,throughput",
+   "-rtt",
+   "100",
+   "-sizes",
+   "10MiB",
+   "-opts",
+   "{\"stun\":\"11.0.0.10:3478\"}",
+   "-out",
+   "results/lab-loss5.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-12T13:35:09Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "mode": "lab:loss5",
+  "os": "linux/amd64",
+  "started": "2026-12-12T13:29:40Z"
+ },
+ "rows": [
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.384
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 286.309
+  },
+  {
+   "stack": "tcp",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 296.482
+  },
+  {
+   "stack": "tcp",
+   "scenario": "throughput",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 10485760,
+    "ms": 54671.554,
+    "path": "direct"
+   },
+   "value": 1.5343642875049794
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.959
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 114.148
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 178.574
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "throughput",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 10485760,
+    "ms": 25616.959,
+    "path": "direct"
+   },
+   "value": 3.2746306850863918
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 40.601491
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 152.180474
+  },
+  {
+   "stack": "iroh",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 154.96226399999998
+  },
+  {
+   "stack": "iroh",
+   "scenario": "throughput",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 10485760,
+    "ms": 52973.262312000006,
+    "path": "direct"
+   },
+   "value": 1.5835551057046628
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.628
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 1042.365
+  },
+  {
+   "stack": "easytier",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 2041.769
+  },
+  {
+   "stack": "easytier",
+   "scenario": "throughput",
+   "metric": "error",
+   "unit": "",
+   "note": "easytier/peer16 dial: timeout: no stream to 10.154.97.206:44085: socks5 connect: EOF",
+   "value": null
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.066668
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 171.861969
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 278.448587
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "throughput",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 10485760,
+    "ms": 53914.805266,
+    "path": "direct"
+   },
+   "value": 1.5559006396504713
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p50",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 41.751702
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p95",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 204.573637
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "rtt",
+   "metric": "rtt64.p99",
+   "unit": "ms",
+   "params": {
+    "n": 100,
+    "path": "direct"
+   },
+   "value": 349.508743
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "throughput",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 10485760,
+    "ms": 58298.386696,
+    "path": "direct"
+   },
+   "value": 1.4389091148856032
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+# Built peers and the pinned third-party programs build.sh fetches.
+/bin/
+# Raw results of local runs; published results are copied into docs.
+/results/

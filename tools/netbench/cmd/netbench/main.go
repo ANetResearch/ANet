@@ -1,0 +1,335 @@
+// netbench is ANet-Network-Bench: it measures candidate peer-to-peer stacks
+// for ANet through bench peers (PROTOCOL.md), on the loopback interface or
+// in a lab of Linux network namespaces with emulated NATs and lossy links.
+//
+//	netbench build    [stack...]
+//	netbench conform  -stack <name>
+//	netbench run      -stacks a,b -scenarios connect,rtt,... [-lab nat] [-out file.json]
+//	netbench report   results.json...
+//	netbench lab      up|down|status
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ANetResearch/ANet/tools/netbench/internal/bench"
+	"github.com/ANetResearch/ANet/tools/netbench/internal/lab"
+	"github.com/ANetResearch/ANet/tools/netbench/internal/peer"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	// An interrupted run stops the peers it started (by the PIDs it
+	// recorded) before it exits.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		s := <-sigs
+		fmt.Fprintf(os.Stderr, "netbench: %v: stopping the peers of this run\n", s)
+		peer.StopAll()
+		os.Exit(130)
+	}()
+	var err error
+	switch os.Args[1] {
+	case "build":
+		err = build(os.Args[2:])
+	case "conform":
+		err = conform(os.Args[2:])
+	case "run":
+		err = run(os.Args[2:])
+	case "report":
+		err = report(os.Args[2:])
+	case "lab":
+		err = labCmd(os.Args[2:])
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "netbench:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage:
+  netbench build    [stack...]
+  netbench conform  -stack <name>
+  netbench run      -stacks a,b [-scenarios ...] [-lab <topology>] [-out file.json]
+  netbench report   results.json...
+  netbench lab      up|down|status`)
+	os.Exit(2)
+}
+
+// root is the netbench directory (the one holding go.mod).
+func root() string {
+	if d := os.Getenv("NETBENCH_ROOT"); d != "" {
+		return d
+	}
+	wd, _ := os.Getwd()
+	for d := wd; d != "/"; d = filepath.Dir(d) {
+		if b, err := os.ReadFile(filepath.Join(d, "go.mod")); err == nil && strings.Contains(string(b), "tools/netbench\n") {
+			return d
+		}
+	}
+	return wd
+}
+
+func binDir() string {
+	if d := os.Getenv("NETBENCH_BIN"); d != "" {
+		return d
+	}
+	return filepath.Join(root(), "bin")
+}
+
+func stacksAvailable() []string {
+	ents, _ := os.ReadDir(filepath.Join(root(), "peers"))
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func build(args []string) error {
+	stacks := args
+	if len(stacks) == 0 {
+		stacks = stacksAvailable()
+	}
+	bin := binDir()
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return err
+	}
+	for _, s := range stacks {
+		dir := filepath.Join(root(), "peers", s)
+		var cmd *exec.Cmd
+		if s == "tcp" {
+			cmd = exec.Command("go", "build", "-o", filepath.Join(bin, "peer-tcp"), "./peers/tcp")
+			cmd.Dir = root()
+		} else {
+			cmd = exec.Command("sh", filepath.Join(dir, "build.sh"))
+			cmd.Dir = dir
+		}
+		cmd.Env = append(os.Environ(), "NETBENCH_BIN="+bin)
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		fmt.Fprintf(os.Stderr, "build %s\n", s)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("build %s: %w", s, err)
+		}
+	}
+	return nil
+}
+
+func env(place bench.Place, opts map[string]any) *bench.Env {
+	return &bench.Env{BinDir: binDir(), User: os.Getenv("USER"), Log: os.Stderr, Place: place, Opts: opts}
+}
+
+func conform(args []string) error {
+	fs := flag.NewFlagSet("conform", flag.ExitOnError)
+	stack := fs.String("stack", "", "stack to check")
+	_ = fs.Parse(args)
+	if *stack == "" {
+		return errors.New("conform: -stack is required")
+	}
+	failed := bench.Conform(env(bench.Loopback, nil), *stack)
+	if failed > 0 {
+		return fmt.Errorf("%s: %d check(s) failed", *stack, failed)
+	}
+	fmt.Fprintf(os.Stderr, "%s: conforms\n", *stack)
+	return nil
+}
+
+func ints(s string) ([]int, error) {
+	var out []int
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	stacks := fs.String("stacks", "tcp", "comma-separated stacks")
+	scen := fs.String("scenarios", strings.Join(bench.Scenarios, ","), "comma-separated scenarios")
+	out := fs.String("out", "", "results file (default results/<time>.json)")
+	warm := fs.Int("warm", 100, "warm dials")
+	cold := fs.Int("cold", 20, "cold pairs")
+	rtt := fs.Int("rtt", 200, "round trips")
+	sizes := fs.String("sizes", "1MiB,100MiB,1GiB", "throughput sizes")
+	neigh := fs.String("neighbors", "16,64,256", "idle scenario neighbour counts")
+	idleFor := fs.Duration("idle", 2*time.Minute, "idle window for keep-alive traffic (0 skips it)")
+	agents := fs.String("agents", "1,10,100", "agents scenario sizes")
+	hops := fs.String("hops", "2,4,8", "multihop chain lengths")
+	relayed := fs.String("relayed", "10MiB", "bytes sent in the relay scenario")
+	timeout := fs.Duration("timeout", 15*time.Second, "dial timeout")
+	wait := fs.Duration("wait", 30*time.Second, "how long to wait for a direct path")
+	relayRuns := fs.Int("relay-runs", 5, "fresh endpoint pairs in the relay scenario")
+	labTopo := fs.String("lab", "", "run in the namespace lab with this topology (see netbench lab)")
+	optsJSON := fs.String("opts", "", "stack options as JSON, passed in every start")
+	_ = fs.Parse(args)
+
+	o := bench.Options{Warm: *warm, Cold: *cold, RTTCount: *rtt, IdleFor: *idleFor, Timeout: *timeout, Wait: *wait, PortBase: 39200, RelayRuns: *relayRuns}
+	var err error
+	for _, s := range strings.Split(*sizes, ",") {
+		n, err := bench.ParseSize(strings.TrimSpace(s))
+		if err != nil {
+			return err
+		}
+		o.Sizes = append(o.Sizes, n)
+	}
+	if o.Relayed, err = bench.ParseSize(*relayed); err != nil {
+		return err
+	}
+	if o.Neighbors, err = ints(*neigh); err != nil {
+		return err
+	}
+	if o.Agents, err = ints(*agents); err != nil {
+		return err
+	}
+	if o.Hops, err = ints(*hops); err != nil {
+		return err
+	}
+	var opts map[string]any
+	if *optsJSON != "" {
+		if err := json.Unmarshal([]byte(*optsJSON), &opts); err != nil {
+			return fmt.Errorf("-opts: %w", err)
+		}
+	}
+	place := bench.Place(bench.Loopback)
+	mode := "loopback"
+	var counter func(string, int) (float64, float64, error)
+	if *labTopo != "" {
+		t, err := lab.Load(*labTopo)
+		if err != nil {
+			return err
+		}
+		place = t.Place
+		mode = "lab:" + *labTopo
+		counter = t.Counters
+	}
+	e := env(place, opts)
+	e.Counter = counter
+	started := time.Now().UTC()
+	for _, st := range strings.Split(*stacks, ",") {
+		st = strings.TrimSpace(st)
+		for _, sc := range strings.Split(*scen, ",") {
+			sc = strings.TrimSpace(sc)
+			fmt.Fprintf(os.Stderr, "== %s %s\n", st, sc)
+			if err := e.Run(st, sc, o); err != nil {
+				fmt.Fprintf(os.Stderr, "   %s %s: %v\n", st, sc, err)
+				e.Fail(st, sc, err)
+			}
+		}
+	}
+	if *out == "" {
+		_ = os.MkdirAll(filepath.Join(root(), "results"), 0o755)
+		*out = filepath.Join(root(), "results", started.Format("20060102-150405")+".json")
+	}
+	doc := map[string]any{"meta": meta(started, mode, args), "rows": e.Rows()}
+	b, err := json.MarshalIndent(doc, "", " ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "results:", *out)
+	return nil
+}
+
+func meta(started time.Time, mode string, args []string) map[string]any {
+	m := map[string]any{
+		"started": started.Format(time.RFC3339), "finished": time.Now().UTC().Format(time.RFC3339),
+		"mode": mode, "args": args, "go": runtime.Version(), "cpus": runtime.NumCPU(), "os": runtime.GOOS + "/" + runtime.GOARCH,
+	}
+	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
+		m["kernel"] = strings.TrimSpace(string(b))
+	}
+	if b, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(line, "model name"); ok {
+				m["cpu"] = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), ":"))
+				break
+			}
+		}
+	}
+	return m
+}
+
+func report(args []string) error {
+	if len(args) == 0 {
+		return errors.New("report: name one or more results files")
+	}
+	var rows []bench.Row
+	var metas []map[string]any
+	for _, f := range args {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		var doc struct {
+			Meta map[string]any `json:"meta"`
+			Rows []bench.Row    `json:"rows"`
+		}
+		if err := json.Unmarshal(b, &doc); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		rows = append(rows, doc.Rows...)
+		metas = append(metas, doc.Meta)
+	}
+	bench.WriteRST(os.Stdout, rows, metas)
+	return nil
+}
+
+func labCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New("lab: up <topology> | down | status | topologies")
+	}
+	switch args[0] {
+	case "up":
+		if len(args) < 2 {
+			return errors.New("lab up <topology>")
+		}
+		return lab.Up(args[1], os.Stderr)
+	case "down":
+		return lab.Down(os.Stderr)
+	case "status":
+		return lab.Status(os.Stdout)
+	case "stun":
+		addr := "0.0.0.0:3478"
+		if len(args) > 1 {
+			addr = args[1]
+		}
+		return lab.ServeSTUN(addr, os.Stderr)
+	case "topologies":
+		for _, n := range lab.Names() {
+			fmt.Println(n)
+		}
+		return nil
+	}
+	return fmt.Errorf("lab: unknown command %q", args[0])
+}

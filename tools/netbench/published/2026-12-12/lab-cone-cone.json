@@ -1,0 +1,309 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "cone-cone",
+   "-stacks",
+   "libp2p,iroh,easytier,ironwood,pinecone",
+   "-scenarios",
+   "relay",
+   "-relay-runs",
+   "5",
+   "-wait",
+   "20s",
+   "-relayed",
+   "10MiB",
+   "-opts",
+   "{\"stun\":\"11.0.0.10:3478\"}",
+   "-out",
+   "results/lab-cone-cone.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-12T14:04:33Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "mode": "lab:cone-cone",
+  "os": "linux/amd64",
+  "started": "2026-12-12T13:59:02Z"
+ },
+ "rows": [
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 195.0666685269674
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 416.858
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 100
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "libp2p",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 128.591
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 124.72477843683318
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 176.24115300000003
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 100
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "iroh",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 80.76225
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "direct"
+   },
+   "value": 2.796156809694988
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 248.525
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 100
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 100
+  },
+  {
+   "stack": "easytier",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 3708.95
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "overlay"
+   },
+   "value": 42.246579349061136
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 1251.406904
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 100
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 0
+  },
+  {
+   "stack": "ironwood",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "no direct path in any run",
+   "value": null
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "send.10MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "path": "overlay"
+   },
+   "value": 28.296512544711348
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "dial.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 169.262891
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "connected",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "value": 100
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "direct",
+   "unit": "%",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "runs whose connection reached a direct path within 20s",
+   "value": 0
+  },
+  {
+   "stack": "pinecone",
+   "scenario": "relay",
+   "metric": "to_direct.p50",
+   "unit": "ms",
+   "params": {
+    "failed": 0,
+    "runs": 5
+   },
+   "note": "no direct path in any run",
+   "value": null
+  }
+ ]
+}
