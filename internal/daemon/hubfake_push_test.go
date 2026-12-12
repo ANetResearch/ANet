@@ -360,10 +360,33 @@ func TestDrainInputsWaitForEveryPoolHub(t *testing.T) {
 
 type fakeIdentityHubs struct {
 	nodesvc.IdentityHubs
-	hubs []nodesvc.IdentityHub
+	hubs     []nodesvc.IdentityHub
+	send     *nodesvc.SendHub // nil: no hub (SendHub ok false)
+	homeDown bool             // the home is down: a first contact gets no hub
+	down     map[string]bool  // HubDown answers
+	reports  *[]string        // Report calls, "url ok|fail"
 }
 
 func (f fakeIdentityHubs) Hubs() []nodesvc.IdentityHub { return f.hubs }
+
+func (f fakeIdentityHubs) SendHub(first bool) (nodesvc.SendHub, bool) {
+	if f.send == nil || first && f.homeDown {
+		return nodesvc.SendHub{}, false
+	}
+	return *f.send, true
+}
+
+func (f fakeIdentityHubs) HubDown(aid string) bool { return f.down[aid] }
+
+func (f fakeIdentityHubs) Report(url string, ok bool) {
+	if f.reports != nil {
+		s := "fail"
+		if ok {
+			s = "ok"
+		}
+		*f.reports = append(*f.reports, url+" "+s)
+	}
+}
 
 // standby_hubs reads "auto" or at most two https URLs.
 func TestStandbyHubsConfig(t *testing.T) {

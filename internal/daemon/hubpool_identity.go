@@ -314,6 +314,7 @@ func (d *Daemon) setPoolView(v nodesvc.IdentityHubs) {
 	d.mu.Lock()
 	d.poolHubs = v
 	d.mu.Unlock()
+	d.callIdentityHubsSeam(v)
 }
 
 // receiveLoop receives the mailbox of hubURL: through the node's hub pool when the binary has

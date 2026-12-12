@@ -116,6 +116,10 @@ type HeldCap struct {
 	RefusedN     uint64
 	RefusedSince uint64
 	ReceivedAt   uint64
+	// Mbox is Grant key 8: the issuer's standby hub AIDs (0-2), from a contact peer capability
+	// only (SR-21). It is not a caps_held column: the daemon keeps it beside the row
+	// (internal/daemon/hubpool_send.go) for the failover X-ANet-Home (connectivity v2 3.3.4).
+	Mbox []string
 }
 
 // HeldFromGrant is the caps_held row for a grant seal.CheckGrant accepted:
@@ -140,6 +144,9 @@ func HeldFromGrant(g *seal.Grant, body *seal.CapBody, receivedAt uint64) (HeldCa
 	// received one and drops it, so the held row has no direct address (connectivity v2, 4.2.1).
 	if g.Pay != nil {
 		h.Pay = *g.Pay
+	}
+	if g.Mbox != nil && h.Scope == CapScopePeer && h.Class == seal.CapClassContact {
+		h.Mbox = append([]string(nil), (*g.Mbox)...)
 	}
 	return h, h.check()
 }

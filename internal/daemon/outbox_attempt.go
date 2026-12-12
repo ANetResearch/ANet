@@ -709,6 +709,9 @@ rounds:
 		switch ans.kind {
 		case ansAccepted:
 			acc := &interactions.OutboxAccepted{Ver: ver, Hub: hub, ViaHub: res.ViaHub}
+			if res.Hub != "" {
+				acc.Hub = res.Hub // the hub the pool sent through (3.3.4)
+			}
 			if res.HasRID {
 				acc.RID = bytes.Clone(res.RID[:])
 				a.lastErr = ""
