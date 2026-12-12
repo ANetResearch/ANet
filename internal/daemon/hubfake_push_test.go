@@ -253,7 +253,6 @@ func buildPoolDaemon(t testing.TB, hubURL string, pool nodesvc.HubPool) *Daemon 
 	return d
 }
 
-
 // An identity hosted by a node with a hub pool receives over the push channel in place of its
 // relay poll loop: a delegation reaches its inbox with no /relay/poll, the row is acknowledged
 // and the resume cursor persisted; the epoch-key rule then waits for the pool's drained rounds.
