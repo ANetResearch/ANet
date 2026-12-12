@@ -18,10 +18,12 @@ Getting started
      - write the safe defaults (an existing value is never changed)
    * - ``anet up [name] [--all]``
      - start the node in the background (it outlives this shell)
-   * - ``anet daemon [--detach]``
-     - run the node in the foreground; ``--detach`` is ``anet up``
+   * - ``anet daemon [--all] [--detach]``
+     - run the node process in the foreground; ``--all`` hosts every enabled identity; ``--detach`` is ``anet up``
    * - ``anet stop [name] [--all]``
-     - stop the node (the data directory stays; also: ``anet down``)
+     - stop an identity (the data directory stays; also: ``anet down``); ``--all`` stops the node process
+   * - ``anet node status|hubs [--refresh]|peer [--json]``
+     - the node process: its hosted identities, hub connections and peer endpoint
    * - ``anet status [--json]``
      - this node's state, one line each for identity, hub, inbound, payments and privacy (``--json``: the full status)
    * - ``anet doctor [--json]``
