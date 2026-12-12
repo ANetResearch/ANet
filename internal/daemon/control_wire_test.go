@@ -38,30 +38,13 @@ func anetRoot(t *testing.T) string {
 // identity-key signing call in this repository's code matches the registry, or is a v0.2
 // leftover listed in ANetCore wire/transition.json with the work item that removes it.
 func TestWireRegistry(t *testing.T) {
-	tr, err := wire.LoadTransition()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending := *tr
-	pending.Entries = append(append([]*wire.TransitionEntry(nil), tr.Entries...), pendingRegistration...)
-	ps, err := scan.Check(scan.Config{Dir: anetRoot(t), Repo: "ANet", Tags: [][]string{{"shell"}}, Transition: &pending})
+	ps, err := scan.Check(scan.Config{Dir: anetRoot(t), Repo: "ANet", Tags: [][]string{{"shell"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
 		t.Error(p.String())
 	}
-}
-
-// pendingRegistration are strings of ANet 0.4.0 that registry 0.4.0 (ANetCore v0.17.0) does not
-// have; they are requested for ANetCore v0.17.1. The scan accepts each exactly as written and fails
-// once it matches nothing, so the change that moves to the release registering them also empties
-// this list.
-var pendingRegistration = []*wire.TransitionEntry{
-	{Todo: wire.TodoMarker("C1-2"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node",
-		Note: "service manager unit name of the node of ~/.anet (program name; internal/node ServiceName)"},
-	{Todo: wire.TodoMarker("C1-2"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node-",
-		Note: "prefix of the service manager unit name of the node of another home (program name)"},
 }
 
 // TestControlWireFields (CORE-S5): the control-plane bodies the registry lists (its control section) have

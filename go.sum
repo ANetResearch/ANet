@@ -2,6 +2,8 @@ github.com/ANetResearch/ANetCore v0.16.2 h1:YFj+S21jYj8nLUpdtCEfUB4xEI7vqBtBksOz
 github.com/ANetResearch/ANetCore v0.16.2/go.mod h1:FrU7HLvemqe6ZWbwR/j1YhDCyNriCMi/45z/XjVl/Y0=
 github.com/ANetResearch/ANetCore v0.17.0 h1:vhfLAIca6u30X+FrxF6hKK/bH8HY7igc87djtp0LTkk=
 github.com/ANetResearch/ANetCore v0.17.0/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
+github.com/ANetResearch/ANetCore v0.17.1 h1:meC2boLtM2rQo4NO2x6cKqIhonB7w1W6WQbejG7yAsc=
+github.com/ANetResearch/ANetCore v0.17.1/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
 github.com/a2aproject/a2a-go/v2 v2.6.0 h1:QflB0gHxOP0o5quvA/h9EbYgfOsmRsSmFkeBYtKdwwk=
 github.com/a2aproject/a2a-go/v2 v2.6.0/go.mod h1:rvFIb0sBJl2qmJRYU2fQxI6hhIQksmGGMEhT/uRwWww=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
