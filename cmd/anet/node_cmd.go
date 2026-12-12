@@ -208,7 +208,7 @@ func ensureNode(nl node.Layout, name string, wait time.Duration, dir string) (*n
 	if sm := node.SelectServiceManager(nl); sm != nil {
 		if ok, why := sm.Usable(); ok {
 			spec := node.ServiceSpec{Name: node.ServiceName(nl.Root, accountHome()), Home: nl.Root, Exe: exe,
-				Args: node.NodeArgs(name, sm.Kind()), WorkDir: dir, Env: os.Environ()}
+				Args: node.NodeArgs(name, sm.Kind()), WorkDir: nl.Root, Env: os.Environ()}
 			if err := sm.Start(spec); err != nil {
 				fmt.Fprintf(os.Stderr, "note: the node could not be started by %s (%v); starting it without a service manager\n", sm.Kind(), err)
 			} else {

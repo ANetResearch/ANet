@@ -18,29 +18,46 @@ func testSpec(home string) ServiceSpec {
 			"OPENAI_API_KEY=sk-test-secret", "NOTIFY_SOCKET=/run/x", "LANG=en_US.UTF-8", "ANET_LANG=zh"}}
 }
 
-// The systemd unit restarts after a failure only, never after ExitConfig, and its command line
-// carries names of variables, not values (a key in the environment never reaches argv).
+// The systemd unit restarts after a failure only, never after ExitConfig; its command line carries
+// names, not values; and only the fixed list of variables (and those an operator names in
+// ANET_SERVICE_ENV) reach the unit, whose file systemd keeps with the values (security review F-1).
 func TestSystemdRunArgs(t *testing.T) {
-	args, env := systemdRunArgs(testSpec("/h/.anet"))
+	args, runEnv := systemdRunArgs(testSpec("/h/.anet"))
 	line := strings.Join(args, " ")
 	for _, want := range []string{"--user", "--unit=anet-node-test", "--collect", "Restart=on-failure", "RestartPreventExitStatus=78",
-		"StartLimitBurst=10", "TimeoutStopSec=45", "--working-directory=/work dir", "-E ANET_HOME", "-E OPENAI_API_KEY",
+		"StartLimitBurst=10", "TimeoutStopSec=45", "--working-directory=/work dir", "-E ANET_HOME", "-E PATH", "-E LANG", "-E ANET_LANG",
 		"-- /opt/anet/bin/anet --id default daemon --all --supervised=systemd"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("systemd-run lacks %q:\n%s", want, line)
 		}
 	}
-	if strings.Contains(line, "Restart=always") || strings.Contains(line, "sk-test-secret") || strings.Contains(line, "=/elsewhere") {
-		t.Errorf("systemd-run command line:\n%s", line)
-	}
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		if k == "ANET_DATA_DIR" || k == "ANET_ID" || k == "NOTIFY_SOCKET" {
-			t.Errorf("%s passed to the node", k)
+	for _, bad := range []string{"Restart=always", "sk-test-secret", "=/elsewhere", "-E OPENAI_API_KEY", "-E ANET_DATA_DIR",
+		"-E ANET_ID", "-E NOTIFY_SOCKET"} {
+		if strings.Contains(line, bad) {
+			t.Errorf("systemd-run command line has %q:\n%s", bad, line)
 		}
 	}
-	if !slices.Contains(env, "ANET_HOME=/h/.anet") || slices.Contains(env, "ANET_HOME=/old") {
-		t.Errorf("ANET_HOME in %v", env)
+	// systemd-run runs with the caller's environment (it reaches the user manager through it) and
+	// the home; the selectors of another identity are gone.
+	if !slices.Contains(runEnv, "ANET_HOME=/h/.anet") || slices.Contains(runEnv, "ANET_HOME=/old") ||
+		slices.Contains(runEnv, "ANET_DATA_DIR=/elsewhere") || slices.Contains(runEnv, "ANET_ID=other") {
+		t.Errorf("systemd-run environment %v", runEnv)
+	}
+	// An operator may pass a named variable on purpose.
+	spec := testSpec("/h/.anet")
+	spec.Env = append(spec.Env, ServiceEnvList+"=OPENAI_API_KEY, MISSING")
+	args, _ = systemdRunArgs(spec)
+	if line := strings.Join(args, " "); !strings.Contains(line, "-E OPENAI_API_KEY") || strings.Contains(line, "MISSING") || strings.Contains(line, "-E "+ServiceEnvList) {
+		t.Errorf("ANET_SERVICE_ENV: %s", line)
+	}
+}
+
+func TestServiceEnvIsTheFixedList(t *testing.T) {
+	env := serviceEnv([]string{"PATH=/bin", "GH_TOKEN=x", "AWS_SECRET_ACCESS_KEY=y", "XDG_RUNTIME_DIR=/run/user/1", "ANET_HOME=/old",
+		"ANET_DATA_DIR=/d", "TMPDIR=/t", "LISTEN_FDS=3", "ANET_LANG=zh"}, "/h")
+	got := strings.Join(env, " ")
+	if got != "PATH=/bin XDG_RUNTIME_DIR=/run/user/1 TMPDIR=/t ANET_LANG=zh ANET_HOME=/h" {
+		t.Fatalf("serviceEnv = %s", got)
 	}
 }
 
@@ -58,7 +75,7 @@ func TestLaunchdPlist(t *testing.T) {
 			t.Errorf("plist lacks %q:\n%s", want, p)
 		}
 	}
-	for _, bad := range []string{"sk-test-secret", "OPENAI_API_KEY", "/elsewhere", "NOTIFY_SOCKET", "<true/>\n\t<key>ThrottleInterval"} {
+	for _, bad := range []string{"sk-test-secret", "OPENAI_API_KEY", "/elsewhere", "NOTIFY_SOCKET", "<true/>\n\t<key>ThrottleInterval", "ANET_ID"} {
 		if strings.Contains(p, bad) {
 			t.Errorf("plist contains %q", bad)
 		}

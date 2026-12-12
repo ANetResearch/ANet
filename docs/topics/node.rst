@@ -99,23 +99,33 @@ which restarts it after a failure only:
        ``anet-node`` for ``~/.anet`` and ``anet-node-<hash>`` for any other
        home, with ``Restart=on-failure``, ``RestartSec=2``,
        ``RestartPreventExitStatus=78`` and a start limit of 10 starts in 300
-       seconds. The environment is passed by name, so no value appears on a
-       command line or in a unit file. The unit is removed when the node ends.
-       Its standard output and error are in the journal
+       seconds, running in the anet home. The unit is removed when the node
+       ends. Its standard output and error are in the journal
        (``journalctl --user -u anet-node``).
    * - macOS
      - A launchd agent ``org.anet0.<service name>`` loaded for the login
        session, with ``KeepAlive = {SuccessfulExit = false}`` and
        ``ThrottleInterval = 10``. Its property list is kept in
-       ``<home>/node/launchd.plist`` and carries a fixed list of environment
-       variables (``PATH``, locale, proxy settings and ``ANET_LANG``); no key
-       or token is written to it. The agent is not started at login.
+       ``<home>/node/launchd.plist``. The agent is not started at login.
    * - Windows
      - A scheduled task ``\ANet\<service name>`` without a trigger, whose
        action is a restarting parent process (``anet daemon
        --restart-on-failure``): it starts the node again after a non-zero
        status other than 78, at most once every 10 seconds, and ends after a
        status of 0.
+
+A service manager keeps the values of the environment variables it is given:
+systemd in the transient unit file under ``/run/user/<uid>/systemd/transient/``
+(also shown by ``systemctl --user show``), launchd in the property list. The
+node is therefore given a fixed list of variables only: ``PATH``, ``HOME``,
+``USER``, ``LOGNAME``, the locale variables, ``TZ``, ``TMPDIR``, the ``XDG_*``
+directories, ``SSL_CERT_FILE``, ``SSL_CERT_DIR``, the proxy variables and
+``ANET_LANG``, and ``ANET_HOME`` naming the home. A proxy variable can carry
+the proxy's credentials; it is passed because the node cannot reach a hub
+behind such a proxy otherwise. ``ANET_SERVICE_ENV`` names further variables,
+comma separated, for agents that read a provider key from the environment;
+their values are then held by the service manager in the same way. A key kept
+in a file or in ``config.json`` is not affected.
 
 The node is started without a service manager, as a detached process, when the
 service manager is not available (no user session of systemd, for example),

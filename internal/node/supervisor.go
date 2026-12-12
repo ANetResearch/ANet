@@ -8,8 +8,11 @@ package node
 // reports it.
 //
 //   - Linux: a transient systemd user service (systemd-run --user), Restart=on-failure,
-//     RestartPreventExitStatus=78. The caller's environment is passed by name (-E NAME), so no
-//     value is written to disk or appears on a command line, and nothing is left installed.
+//     RestartPreventExitStatus=78, nothing left installed after the node ends. systemd keeps the
+//     values of the variables it is given in the transient unit file (under
+//     /run/user/<uid>/systemd/transient) and shows them in systemctl --user show, so only the
+//     fixed list serviceEnvKeep is given (security review F-1), plus the names an operator
+//     lists in ANET_SERVICE_ENV.
 //   - macOS: a launchd agent, KeepAlive {SuccessfulExit = false} with ThrottleInterval 10 s
 //     (second review N-12 item 1: a plain KeepAlive would restart the node after anet stop). The
 //     property list lives in the node directory and is loaded for the login session only.
@@ -134,13 +137,43 @@ func NodeArgs(name, kind string) []string {
 	return []string{"--id", name, "daemon", "--all", "--supervised=" + kind}
 }
 
-// serviceEnv is the environment of the node under a service manager: the caller's, without the
-// selectors that would point it at another identity, and with ANET_HOME naming the home.
+// serviceEnvKeep are the variables of the caller's environment the node gets under a service
+// manager, which writes them down (a systemd transient unit file, a launchd property list): what
+// the node needs to run, to find its files and to reach its hubs, and nothing that is a key or a
+// token by its purpose. Proxy variables can carry a proxy's credentials; they are kept because the
+// node cannot reach a hub behind such a proxy otherwise.
+var serviceEnvKeep = []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
+	"LC_MESSAGES", "TZ", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+	"XDG_STATE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY",
+	"https_proxy", "http_proxy", "no_proxy", "all_proxy", "ANET_LANG"}
+
+// ServiceEnvList names further variables for the node's service, comma separated, for an operator
+// whose agents read a provider key from the environment. Their values are then held by the service
+// manager as described above.
+const ServiceEnvList = "ANET_SERVICE_ENV"
+
+// serviceEnv is the environment of the node under a service manager: the variables of
+// serviceEnvKeep and of ANET_SERVICE_ENV from the caller's environment, and ANET_HOME naming the
+// home. Identity selectors and variables a service manager sets for its own children are never
+// passed.
 func serviceEnv(env []string, home string) []string {
+	keep := map[string]bool{}
+	for _, k := range serviceEnvKeep {
+		keep[k] = true
+	}
+	for _, kv := range env {
+		if k, v, _ := strings.Cut(kv, "="); k == ServiceEnvList {
+			for _, n := range strings.Split(v, ",") {
+				if n = strings.TrimSpace(n); n != "" {
+					keep[n] = true
+				}
+			}
+		}
+	}
 	out := []string{}
 	for _, kv := range env {
 		k, _, ok := strings.Cut(kv, "=")
-		if !ok || k == "" || dropEnv[k] || strings.HasPrefix(k, "LISTEN_") {
+		if !ok || k == "" || !keep[k] || dropEnv[k] || strings.HasPrefix(k, "LISTEN_") {
 			continue
 		}
 		out = append(out, kv)
@@ -179,10 +212,13 @@ func (systemdManager) Usable() (bool, string) {
 	return false, "the systemd user manager is " + oneLine(fmt.Errorf("%s", state))
 }
 
-// systemdRunArgs is the systemd-run command line for spec (values of the environment are not on
-// it: -E NAME passes the value from systemd-run's own environment).
-func systemdRunArgs(spec ServiceSpec) (args []string, env []string) {
-	env = serviceEnv(spec.Env, spec.Home)
+// systemdRunArgs is the systemd-run command line for spec and the environment systemd-run runs
+// with. The values are not on the command line: -E NAME passes the value of NAME from systemd-run's
+// own environment, and only the names of serviceEnv are given; systemd-run itself runs with the
+// caller's environment (it reaches the user manager through it) and ANET_HOME.
+func systemdRunArgs(spec ServiceSpec) (args []string, runEnv []string) {
+	env := serviceEnv(spec.Env, spec.Home)
+	runEnv = append(withoutNames(spec.Env, "ANET_HOME", "ANET_DATA_DIR", "ANET_ID"), "ANET_HOME="+spec.Home)
 	args = []string{"--user", "--unit=" + spec.Name, "--description=ANet node (" + spec.Home + ")", "--collect",
 		"-p", "Restart=on-failure", "-p", "RestartSec=2", "-p", "RestartPreventExitStatus=78",
 		"-p", "StartLimitIntervalSec=300", "-p", "StartLimitBurst=10", "-p", "TimeoutStopSec=45"}
@@ -199,7 +235,23 @@ func systemdRunArgs(spec ServiceSpec) (args []string, env []string) {
 		args = append(args, "-E", k)
 	}
 	args = append(args, "--", spec.Exe)
-	return append(args, spec.Args...), env
+	return append(args, spec.Args...), runEnv
+}
+
+// withoutNames is env without the named variables.
+func withoutNames(env []string, names ...string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, n := range names {
+			drop = drop || k == n
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 func (m systemdManager) Start(spec ServiceSpec) error {
@@ -269,13 +321,6 @@ func (launchdManager) Usable() (bool, string) {
 // launchdLabel is the agent's label.
 func launchdLabel(name string) string { return "org.anet0." + name }
 
-// launchdEnvKeep are the variables the agent's property list carries (launchd starts the agent
-// with its own environment; the list is written to disk, so only what the node needs).
-// It is a fixed list: a property list on disk must not carry a key or token from the caller's
-// environment.
-var launchdEnvKeep = []string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "HTTPS_PROXY", "HTTP_PROXY",
-	"NO_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "no_proxy", "all_proxy", "ANET_LANG"}
-
 // launchdPlist is the agent's property list: KeepAlive {SuccessfulExit = false} and a throttle,
 // so that the node is started again after a failure and never after a normal end.
 func launchdPlist(spec ServiceSpec, logPath string) []byte {
@@ -294,17 +339,11 @@ func launchdPlist(spec ServiceSpec, logPath string) []byte {
 		b.WriteString("\t\t<string>" + esc(a) + "</string>\n")
 	}
 	b.WriteString("\t</array>\n\t<key>EnvironmentVariables</key>\n\t<dict>\n")
-	keep := map[string]bool{"ANET_HOME": true}
-	for _, k := range launchdEnvKeep {
-		keep[k] = true
-	}
 	env := serviceEnv(spec.Env, spec.Home)
 	sort.Strings(env)
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
-		if keep[k] {
-			b.WriteString("\t\t<key>" + esc(k) + "</key>\n\t\t<string>" + esc(v) + "</string>\n")
-		}
+		b.WriteString("\t\t<key>" + esc(k) + "</key>\n\t\t<string>" + esc(v) + "</string>\n")
 	}
 	b.WriteString("\t</dict>\n")
 	if spec.WorkDir != "" {
