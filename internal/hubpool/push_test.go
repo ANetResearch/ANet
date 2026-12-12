@@ -73,6 +73,12 @@ func TestHelloForeignHubRefusedWithoutSigning(t *testing.T) {
 	if n := h.Ch.Count(func(c *hubChannels) int { return len(c.SubAuthorities) }); n != 0 {
 		t.Fatalf("%d sub frames were sent to a hub that named another AID", n)
 	}
+	id.mu.Lock()
+	signs := id.signs
+	id.mu.Unlock()
+	if signs != 0 {
+		t.Fatalf("the identity signed %d times for a hub that named another AID", signs)
+	}
 }
 
 // A subscription the hub ends (a KEL change: unauthorized) is subscribed again at once, once; a

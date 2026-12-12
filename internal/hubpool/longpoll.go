@@ -44,7 +44,7 @@ func (p *Pool) noteTS(aid, hubAID string, ts uint64) bool {
 func (h *hub) runMail(s *subscription, item nodesvc.MailItem) decision {
 	item.Hub = h.pinned()
 	kid := outerKID(item.Env)
-	if s.role == roleStandby && s.m.revocationPending(item.Hub, outerCapID(item.Env)) {
+	if s.role == roleStandby && s.m.revocationPending(item.Hub, envCapID(item.Env)) {
 		h.p.cnt.inc(cntRevokedPending)
 		return decision{id: item.ID, ack: true, item: ackItem{ID: item.ID}}
 	}
@@ -58,6 +58,9 @@ func (h *hub) runMail(s *subscription, item nodesvc.MailItem) decision {
 	}
 	return decision{id: item.ID, ack: true, item: it}
 }
+
+// envCapID reads an envelope's capability id; tests replace it.
+var envCapID = outerCapID
 
 // outerKID is the kid of the epoch key an envelope is sealed to, or nil.
 func outerKID(env []byte) []byte {

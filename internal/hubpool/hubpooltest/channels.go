@@ -90,6 +90,8 @@ type Channels struct {
 	PingEvery time.Duration
 	// HelloTS, when set, replaces the hub clock in the hello.
 	HelloTS func() uint64
+	// RosterSeq is the roster_seq the hello states.
+	RosterSeq uint64
 	// SubErr, when set for an AID, refuses its subs with that reason.
 	SubErr map[string]string
 
@@ -236,7 +238,7 @@ func (c *Channels) PushHandler() http.Handler {
 		if c.HelloTS != nil {
 			ts = c.HelloTS()
 		}
-		ping := c.PingEvery
+		ping, rseq := c.PingEvery, c.RosterSeq
 		c.mu.Unlock()
 		if hb == 0 {
 			hb = 25
@@ -253,7 +255,7 @@ func (c *Channels) PushHandler() http.Handler {
 			pc.cancel()
 		}()
 		if err := pc.send(map[string]any{"t": "hello", "v": 4, "hub": hub, "nonce": b64(pc.nonce), "ts": ts,
-			"inline_max": inl, "hb": hb, "roster_seq": 0}); err != nil {
+			"inline_max": inl, "hb": hb, "roster_seq": rseq}); err != nil {
 			return
 		}
 		if ping > 0 {

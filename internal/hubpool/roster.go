@@ -253,6 +253,13 @@ func (rs *rosterState) current() *heldRoster {
 	return rs.held
 }
 
+// provisionalNow reports whether the held roster was confirmed by one roster hub only.
+func (rs *rosterState) provisionalNow() bool {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.provisional
+}
+
 // heldKey is the current federation key of the held state (nil for none).
 func (rs *rosterState) heldKey() []byte {
 	rs.mu.Lock()
@@ -429,10 +436,14 @@ func (rs *rosterState) refresh(ctx context.Context, why string) error {
 		if len(answered) >= 2 {
 			break
 		}
-		src, ch, ok := rs.fetchFrom(ctx, base)
+		_, ch, ok := rs.fetchFrom(ctx, base)
 		if ok {
-			answered[base] = true
-			_ = src
+			// Distinct roster hubs count, by roster AID; a hub outside the roster does not.
+			if r := rs.current(); r != nil {
+				if src := sourceOf(r, base); src != "" {
+					answered[src] = true
+				}
+			}
 		}
 		changed = changed || ch
 	}

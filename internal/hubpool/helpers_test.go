@@ -48,6 +48,7 @@ type fakeID struct {
 	held       map[uint64]bool
 	released   []uint64
 	signErr    error
+	signs      int
 	material   nodesvc.StandbyMaterial
 }
 
@@ -76,6 +77,7 @@ func (f *fakeID) NoteTSStale(string, uint64) bool { return false }
 func (f *fakeID) Sign(req nodesvc.SignRequest) (nodesvc.Signature, error) {
 	f.mu.Lock()
 	err := f.signErr
+	f.signs++
 	ts := uint64(f.clock.Next(req.HubAID, time.Now().UnixMilli()))
 	f.mu.Unlock()
 	if err != nil {
