@@ -136,9 +136,8 @@ func HeldFromGrant(g *seal.Grant, body *seal.CapBody, receivedAt uint64) (HeldCa
 	if g.IX != nil {
 		h.Scope, h.IX = CapScopeIX, *g.IX
 	}
-	if g.P2P != nil {
-		h.P2P = *g.P2P
-	}
+	// Grant key 5 (a direct address) is retired in wire 4 (ANetCore v0.17.0): seal type-checks a
+	// received one and drops it, so the held row has no direct address (connectivity v2, 4.2.1).
 	if g.Pay != nil {
 		h.Pay = *g.Pay
 	}

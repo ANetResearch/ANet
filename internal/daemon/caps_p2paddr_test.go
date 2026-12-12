@@ -2,11 +2,10 @@ package daemon
 
 import (
 	"encoding/json"
-	"github.com/ANetResearch/ANet/module"
 	"strings"
 	"testing"
 
-	"github.com/ANetResearch/ANetCore/seal"
+	"github.com/ANetResearch/ANet/module"
 )
 
 // Grant key 5 is host:port with a decimal port, at most 262 bytes (core
@@ -35,9 +34,6 @@ func TestGrantP2PAddrIsTheGrantsForm(t *testing.T) {
 		got := grantP2PAddr(in)
 		if got != want {
 			t.Errorf("grantP2PAddr(%q) = %q, want %q", in, got, want)
-		}
-		if got != "" && !seal.ValidP2PAddr(got) {
-			t.Errorf("grantP2PAddr(%q) = %q, which a grant cannot carry", in, got)
 		}
 		cfg := Config{Modules: ModulesConfig{"p2p": json.RawMessage(`{"advertise":` + strconvQuote(in) + `}`)}}
 		if p := p2pAdvertise(cfg, module.Availability{}); p != want {

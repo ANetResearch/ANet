@@ -48,7 +48,7 @@ func TestTheWireFieldNamesArePinned(t *testing.T) {
 		{"RelaySendResponse", hubapi.RelaySendResponse{}, []string{"recipient_quiet", "rid", "status", "via_hub"}},
 		{"SessionRequest", hubapi.SessionRequest{}, []string{"epk"}},
 		{"SessionResponse", hubapi.SessionResponse{}, []string{"ct", "enc", "exp", "sid"}},
-		{"RelayPollRequest", hubapi.RelayPollRequest{}, []string{"after_id", "limit"}},
+		{"RelayPollRequest", hubapi.RelayPollRequest{}, []string{"after_id", "limit", "wait_ms"}}, // wait_ms: registry 0.4.0 (wire 4 long poll; ANetHub 0.4.0, H1)
 		{"RelayPollResponse", hubapi.RelayPollResponse{}, []string{"key_state_notice", "key_state_notice_error", "messages", "more"}},
 		{"RelayMessage", hubapi.RelayMessage{}, []string{"accepted_at", "envelope", "id"}},
 		// Delivery tokens (DLV §2.4, core §2.12.2). Mirrors ANetHub
