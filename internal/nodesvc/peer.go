@@ -51,6 +51,14 @@ type PeerConfig struct {
 	AdmittedPair func(from EndpointID, to string) bool
 	// Inbound dispatches a delivered envelope to the identity `to` (the node routes by AID).
 	Inbound PeerInbound
+	// SpoolDir is the data directory of the hosted identity whose AID is to, "" when none runs:
+	// a body above 4 MiB is spooled under <dir>/spool/peer (mode 0700) until it is decided,
+	// instead of being held in memory (4.1.7, SR-14). Called only after AdmittedPair is true.
+	SpoolDir func(to string) string
+	// RosterRelay reports whether url is the relay URL of a roster hub (4.1.5, SR-17): a relay
+	// path, and a relay named in a PeerCred, is used only then. nil admits only the relays of
+	// Relays (the node's own).
+	RosterRelay func(url string) bool
 	// Events receives stack events on the stack's event goroutine; it never blocks.
 	Events      func(PeerEvent)
 	IdleClose   time.Duration // 60 s (4.6 R1)
@@ -131,4 +139,36 @@ type PeerIdentity interface {
 	// PeerReceive hands one envelope that arrived over a peer link to the identity's receive
 	// pipeline (module.Inbound.Receive), with the 10 s limit of 2.2.1 in ctx.
 	PeerReceive(ctx context.Context, from EndpointID, env []byte) (dack []byte, err error)
+}
+
+// RosterRelayLister is implemented by a HubPool that holds a roster (internal/hubpool, D2): every
+// relay URL of the roster, for the peer stack's relay allowlist (4.1.5, SR-17). The node wires it
+// into PeerConfig.RosterRelay.
+type RosterRelayLister interface {
+	RosterRelays() []string
+}
+
+// TokenHub is one hub at which the node keeps its endpoint admitted (4.3.2 "Node behaviour"): a
+// roster hub that runs a relay and holds a mailbox (home or standby) of a hosted identity.
+type TokenHub struct {
+	AID   string // the hub's AID as pinned from the roster
+	API   string // the roster api member, "https://host"
+	Relay string // the roster relay URL
+	// Signers are the hosted identities with a mailbox at this hub; the token client asks one of
+	// them, chosen at random each week, to sign the issuance request (action peer_token).
+	Signers []HubIdentity
+}
+
+// PeerTokenHubs is implemented by a HubPool that holds the roster, the hub records and the
+// token-key log (internal/hubpool, D2). The token client of the peer stack (internal/peerlink,
+// D3) asks it where to keep the endpoint admitted and under which confirmed key to request
+// tokens. The pool implements no token-key rule of its own: TokenKey is fedroster's
+// TokenKeyLog.Confirmed over the log it persists in hubs.json (3.4.3, rev 4 F-4).
+type PeerTokenHubs interface {
+	// TokenHubs lists the hubs of TokenHub, in roster order.
+	TokenHubs() []TokenHub
+	// TokenKey returns the token public key of hub for week kid when fedroster's
+	// Confirmed(hub, kid) holds, and false otherwise (also while the roster is provisional and the
+	// key was served by the hub alone).
+	TokenKey(hub string, kid uint64) (pub []byte, ok bool)
 }
