@@ -16,6 +16,7 @@ stack that only exists as a program (EasyTier) is wrapped by a small adapter.
 | tcp | `peers/tcp` | Baseline: plain TCP, direct only, one connection per stream (the transport of today's `tools/anetpeer`) |
 | libp2p | `peers/libp2p` | go-libp2p: QUIC and TCP, Circuit Relay v2, DCUtR hole punching |
 | iroh | `peers/iroh` | iroh (Rust): QUIC with relay-first connections and direct-path upgrade |
+| goiroh | `peers/goiroh` | go-iroh (pure-Go port of iroh): the same model in Go; its relay has no QUIC address discovery |
 | ironwood | `peers/ironwood` | Ironwood overlay (the routing core of Yggdrasil), QUIC over its packet connection |
 | pinecone | `peers/pinecone` | Pinecone overlay (P2P Matrix), QUIC over its packet connection |
 | easytier | `peers/easytier` | EasyTier mesh (Rust program), driven through its SOCKS5 proxy, no TUN device |
