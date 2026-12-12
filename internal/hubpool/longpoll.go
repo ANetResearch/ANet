@@ -96,7 +96,7 @@ func (h *hub) fetchLarge(ctx context.Context, s *subscription, it mailItem) deci
 	var resp hubapi.RelayPollResponse
 	_, err := h.p.httpc.signed(cctx, s.m.id, h.url, h.pinned(), relayauth.ActionPoll, http.MethodPost, hubapi.RelayPollPath,
 		hubapi.RelayPollRequest{Limit: 1, AfterID: int64(it.ID) - 1}, &resp)
-	h.https(err == nil || statusOf(err) != 0)
+	h.https(exchangeOK(err))
 	if err != nil {
 		return decision{id: it.ID}
 	}
@@ -177,7 +177,7 @@ func (h *hub) longPollLoop(ctx context.Context, s *subscription) {
 		if ctx.Err() != nil {
 			return
 		}
-		h.https(err == nil || (statusOf(err) != 0 && statusOf(err) < 500))
+		h.https(exchangeOK(err))
 		if err != nil && statusOf(err) == 400 && reasonOf(err) == "wire_too_new" {
 			h.mu.Lock()
 			h.markWire3Locked()

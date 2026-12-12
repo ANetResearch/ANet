@@ -486,7 +486,7 @@ func (rs *rosterState) fetchFrom(ctx context.Context, base string) (source strin
 	var ans hubsAnswer
 	rep, err := rs.p.httpc.anonGet(cctx, base, path, &ans)
 	if h := rs.p.hubByKey(base); h != nil {
-		h.https(err == nil || statusOf(err) != 0)
+		h.https(exchangeOK(err))
 	}
 	if err != nil || len(rep.Body) > maxHubsAnswer {
 		return "", false, false

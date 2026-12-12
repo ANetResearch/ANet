@@ -300,6 +300,19 @@ func (c *pushConn) serve() pushResult {
 		case <-c.ctx.Done():
 			return pushResult{bye: c.bye, retryAfter: c.byeRetry}
 		case err := <-c.readErr:
+			// The frames read before the end are handled first: a bye just before the close
+			// carries the retry_after the reconnect must respect.
+			for {
+				select {
+				case msg := <-c.frames:
+					if ferr := c.onFrame(msg); ferr != nil {
+						return c.ended(ferr)
+					}
+					continue
+				default:
+				}
+				break
+			}
 			return c.ended(err)
 		case msg := <-c.frames:
 			if err := c.onFrame(msg); err != nil {

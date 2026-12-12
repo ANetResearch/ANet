@@ -303,3 +303,13 @@ func (c *clients) signedRaw(ctx context.Context, id nodesvc.HubIdentity, base, h
 func pushBody(nonce []byte, authority string) ([]byte, error) {
 	return relayauth.PushBody(nonce, authority)
 }
+
+// exchangeOK is whether an HTTPS exchange counts as reaching the hub for its health state
+// (3.3.4): an answer below 500. A 5xx answer, like no answer, is a failure.
+func exchangeOK(err error) bool {
+	if err == nil {
+		return true
+	}
+	s := statusOf(err)
+	return s != 0 && s < 500
+}

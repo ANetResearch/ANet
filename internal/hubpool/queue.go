@@ -341,7 +341,7 @@ func (m *member) sendQueued(q *queue, it queueItem) error {
 		return &replyError{route: "queue", rep: reply{Status: 400, Reason: "unknown publication"}}
 	}
 	if h := m.p.hubByKey(q.hubKey); h != nil {
-		h.https(err == nil || statusOf(err) != 0)
+		h.https(exchangeOK(err))
 	}
 	return err
 }

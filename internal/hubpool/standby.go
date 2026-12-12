@@ -310,7 +310,7 @@ func (m *member) postStandby(sb standbyHub) error {
 	var out standbyAnswer
 	_, err = m.p.httpc.signed(ctx, m.id, sb.key, sb.aid, relayauth.ActionStandby, http.MethodPost, StandbyPath, body, &out)
 	if h := m.p.hubByKey(sb.key); h != nil {
-		h.https(err == nil || statusOf(err) != 0)
+		h.https(exchangeOK(err))
 	}
 	if err != nil {
 		m.p.cnt.inc(cntStandbyFailed)
