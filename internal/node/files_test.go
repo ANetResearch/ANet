@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ANetResearch/ANetCore/coredet/coredettest"
-
 	"github.com/ANetResearch/ANet/internal/daemon"
 )
 
@@ -56,20 +54,6 @@ func mustHex(t *testing.T, s string) []byte {
 		t.Fatal(err)
 	}
 	return b
-}
-
-// TestEveryStrictDecoderRefusesNullAndUndefined (core CORE-E4, revision 7): every type this package
-// decodes with coredet.UnmarshalStrict refuses f6 (null) and 81 f7 (a list holding undefined).
-func TestEveryStrictDecoderRefusesNullAndUndefined(t *testing.T) {
-	probs, err := coredettest.Check(".", map[string]func() any{
-		"decodePeerKey &f": func() any { return new(peerKeyFile) },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range probs {
-		t.Error(p)
-	}
 }
 
 func TestNodeDirectoryFiles(t *testing.T) {

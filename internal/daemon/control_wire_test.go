@@ -53,19 +53,14 @@ func TestWireRegistry(t *testing.T) {
 	}
 }
 
-// pendingRegistration are shapes of ANet 0.4.0 that the registry of ANetCore v0.17.0 registers
-// (connectivity v2, work package C1: registry 0.4.0 and package peerwire with PeerKeyFile). The
-// scan accepts each exactly as written and fails once it matches nothing, so the change that moves
-// to ANetCore v0.17.0 (peerwire.PeerKeyFile, the registered strings) also empties this list.
+// pendingRegistration are strings of ANet 0.4.0 that registry 0.4.0 (ANetCore v0.17.0) does not
+// have; they are requested for ANetCore v0.17.1. The scan accepts each exactly as written and fails
+// once it matches nothing, so the change that moves to the release registering them also empties
+// this list.
 var pendingRegistration = []*wire.TransitionEntry{
-	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransStruct, Go: "internal/node.peerKeyFile",
-		Keys: []string{"1 V uint64", "2 Seed []byte", "3 Created uint64"},
-		Note: "<home>/node/peer.key (3.5.2, PEERKEY-1); peerwire.PeerKeyFile in ANetCore v0.17.0"},
-	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node/1",
-		Note: "node.json format (3.5.3), a local file type tag (class file)"},
-	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node",
-		Note: "service manager unit name of the node of ~/.anet (program name)"},
-	{Todo: wire.TodoMarker("C1-1"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node-",
+	{Todo: wire.TodoMarker("C1-2"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node",
+		Note: "service manager unit name of the node of ~/.anet (program name; internal/node ServiceName)"},
+	{Todo: wire.TodoMarker("C1-2"), Repo: "ANet", Kind: wire.TransString, Value: "anet-node-",
 		Note: "prefix of the service manager unit name of the node of another home (program name)"},
 }
 

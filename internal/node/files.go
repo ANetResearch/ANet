@@ -14,9 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ANetResearch/ANetCore/coredet"
-
 	"github.com/ANetResearch/ANet/internal/fsperm"
+	"github.com/ANetResearch/ANetCore/peerwire"
 )
 
 // ensureDir creates <root>/node with mode 0700, narrowing an existing directory of this user.
@@ -97,40 +96,20 @@ func ReadToken(l Layout) (string, error) {
 	return t, nil
 }
 
-// peerKeyFile is <node>/peer.key: CoreDet {1: v = 1, 2: seed bstr 32, 3: created uint ms}
-// (3.5.2, vector PEERKEY-1).
-type peerKeyFile struct {
-	V       uint64 `cbor:"1,keyasint"`
-	Seed    []byte `cbor:"2,keyasint"`
-	Created uint64 `cbor:"3,keyasint"`
-}
-
-// encodePeerKey is the file's bytes for seed and created.
+// encodePeerKey is the bytes of <node>/peer.key for seed and created (peerwire.PeerKeyFile, 3.5.2,
+// vector PEERKEY-1).
 func encodePeerKey(seed []byte, created uint64) ([]byte, error) {
-	if len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("peer key seed is %d bytes; want %d", len(seed), ed25519.SeedSize)
-	}
-	return coredet.Marshal(peerKeyFile{V: 1, Seed: seed, Created: created})
+	return (&peerwire.PeerKeyFile{V: peerwire.PeerKeyFileVersion, Seed: seed, Created: created}).Marshal()
 }
 
-// decodePeerKey reads the file's bytes strictly: the closed key space, version 1, a 32-byte seed,
-// and canonical bytes.
+// decodePeerKey reads <node>/peer.key strictly (peerwire.UnmarshalPeerKeyFile: the closed key
+// space, version 1, a 32-byte seed, canonical bytes, at most 64 bytes).
 func decodePeerKey(b []byte) (ed25519.PrivateKey, uint64, error) {
-	var f peerKeyFile
-	if err := coredet.UnmarshalStrict(b, &f); err != nil {
+	f, err := peerwire.UnmarshalPeerKeyFile(b)
+	if err != nil {
 		return nil, 0, fmt.Errorf("peer.key: %w", err)
 	}
-	if f.V != 1 {
-		return nil, 0, fmt.Errorf("peer.key: version %d; this anet reads version 1", f.V)
-	}
-	if len(f.Seed) != ed25519.SeedSize {
-		return nil, 0, fmt.Errorf("peer.key: seed of %d bytes", len(f.Seed))
-	}
-	again, err := encodePeerKey(f.Seed, f.Created)
-	if err != nil || string(again) != string(b) {
-		return nil, 0, errors.New("peer.key: not canonical CoreDet")
-	}
-	return ed25519.NewKeyFromSeed(f.Seed), f.Created, nil
+	return f.PrivateKey(), f.Created, nil
 }
 
 // ensurePeerKey writes a fresh peer key when there is none (3.5.6 step 3: there was no device key
@@ -144,16 +123,16 @@ func ensurePeerKey(l Layout) (ed25519.PrivateKey, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	seed := make([]byte, ed25519.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
+	f, err := peerwire.NewPeerKeyFile(rand.Reader, uint64(time.Now().UnixMilli()))
+	if err != nil {
 		return nil, err
 	}
-	out, err := encodePeerKey(seed, uint64(time.Now().UnixMilli()))
+	out, err := f.Marshal()
 	if err != nil {
 		return nil, err
 	}
 	if err := writePrivate(l.PeerKeyPath(), out); err != nil {
 		return nil, err
 	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	return f.PrivateKey(), nil
 }
