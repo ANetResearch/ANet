@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANetCore/identity/identitytest"
+	"github.com/ANetResearch/ANetCore/relayauth"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
@@ -73,11 +74,15 @@ func TestHelloForeignHubRefusedWithoutSigning(t *testing.T) {
 	if n := h.Ch.Count(func(c *hubChannels) int { return len(c.SubAuthorities) }); n != 0 {
 		t.Fatalf("%d sub frames were sent to a hub that named another AID", n)
 	}
+	// Nothing is signed on the connection (SR-1); a long poll after the ladder is signed for the
+	// pinned AID, which binds it to the real hub.
 	id.mu.Lock()
-	signs := id.signs
+	signs := append([]string(nil), id.signs...)
 	id.mu.Unlock()
-	if signs != 0 {
-		t.Fatalf("the identity signed %d times for a hub that named another AID", signs)
+	for _, a := range signs {
+		if a == relayauth.ActionPush {
+			t.Fatalf("the identity signed a push sub for a hub that named another AID (%v)", signs)
+		}
 	}
 }
 
