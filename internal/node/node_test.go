@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,8 +27,40 @@ func testHome(t *testing.T, names ...string) Layout {
 		if _, _, err := daemon.EnsureLayoutInit(dl); err != nil {
 			t.Fatal(err)
 		}
+		testControlPort(t, dl)
 	}
 	return l
+}
+
+// testControlPort gives the identity a control port the kernel chose instead of the first free
+// one above 39811: every test process that initializes identities starts at 39811, so under a
+// full-suite run another package's daemon can take a port between an old daemon's stop and the
+// node's start, and the daemon then replaces its control token as it must (A2A-DESIGN §7 item 10),
+// which a test that checks the token reads as a change by the migration.
+func testControlPort(t *testing.T, dl daemon.Layout) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	b, err := os.ReadFile(dl.ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["control_addr"] = addr
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dl.ConfigPath(), out, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 type runResult struct {

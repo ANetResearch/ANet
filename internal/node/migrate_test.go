@@ -101,10 +101,12 @@ func TestMigrationFromThreeIdentities(t *testing.T) {
 		keys[name] = identityFiles(t, daemon.Layout{Root: l.IdentityDir(name)})
 	}
 	tn := startTestNode(t, Options{Layout: l, Requested: []string{"beta"}})
+	// The node starts an identity once the old daemon released its data lock; the old daemon's
+	// goroutine closes ended just after (Close returns), so it is given a moment.
 	for _, od := range []*oldDaemon{oldDefault, oldAlpha} {
 		select {
 		case <-od.ended:
-		default:
+		case <-time.After(10 * time.Second):
 			t.Fatal("an old daemon still runs after the node started")
 		}
 	}
