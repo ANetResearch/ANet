@@ -397,6 +397,16 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 			fmt.Fprintln(w, "hubs      each identity polls its home hub itself (no hub pool in this build)")
 		}
 		hubs, _ := pool["hubs"].([]any)
+		if a, _ := pool["available"].(bool); a {
+			if r, ok := pool["roster"].(map[string]any); ok {
+				fmt.Fprintf(w, "roster    seq %v, %v hubs, valid %v\n", r["seq"], r["hubs"], r["valid"])
+			} else {
+				fmt.Fprintln(w, "roster    none held")
+			}
+			if len(hubs) == 0 {
+				fmt.Fprintln(w, "hubs      no hub connection (no running identity has a hub)")
+			}
+		}
 		for _, x := range hubs {
 			m, _ := x.(map[string]any)
 			fmt.Fprintf(w, "hub       %v  %v  %v\n", m["url"], m["state"], m["transport"])

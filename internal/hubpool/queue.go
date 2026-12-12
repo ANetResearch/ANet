@@ -2,7 +2,7 @@ package hubpool
 
 // queue.go: the persistent publication queue of each standby hub of an identity (3.3.4, SR-11):
 // key sets, KEL events and revocations go to every mailbox hub and are retried until each hub
-// accepts them (<data>/hubq/<hub AID>.cbor). Until a standby has confirmed a revocation, the
+// accepts them (<data>/hubq/<hub AID>.json). Until a standby has confirmed a revocation, the
 // node refuses at step 0 every envelope from that standby under the revoked capability
 // (revocationPending; counter cap-revoked-pending-standby).
 //
@@ -12,6 +12,7 @@ package hubpool
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -19,8 +20,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/fxamacker/cbor/v2"
 
 	"github.com/ANetResearch/ANetCore/relayauth"
 
@@ -30,17 +29,17 @@ import (
 
 // queueItem is one queued publication.
 type queueItem struct {
-	Kind   uint8    `cbor:"1,keyasint"`
-	Body   []byte   `cbor:"2,keyasint,omitempty"`
-	CapIDs [][]byte `cbor:"3,keyasint,omitempty"`
-	Added  int64    `cbor:"4,keyasint"`
+	Kind   uint8    `json:"kind"`
+	Body   []byte   `json:"body,omitempty"`
+	CapIDs [][]byte `json:"cap_ids,omitempty"`
+	Added  int64    `json:"added"`
 }
 
 // queueFile is the file of one queue.
 type queueFile struct {
-	V     uint8       `cbor:"1,keyasint"`
-	Hub   string      `cbor:"2,keyasint"`
-	Items []queueItem `cbor:"3,keyasint"`
+	V     uint8       `json:"v"`
+	Hub   string      `json:"hub"`
+	Items []queueItem `json:"items"`
 }
 
 // queue is one standby hub's queue for one identity.
@@ -56,13 +55,13 @@ type queue struct {
 // maxQueueItems bounds a queue (revocations merge into one item, key sets and KELs replace).
 const maxQueueItems = 64
 
-// queuePath is <data>/hubq/<hub AID>.cbor.
+// queuePath is <data>/hubq/<hub AID>.json.
 func (m *member) queuePath(hubAID string) string {
 	d := m.id.QueueDir()
 	if d == "" || strings.ContainsAny(hubAID, `/\`) || hubAID == "" {
 		return ""
 	}
-	return filepath.Join(d, hubAID+".cbor")
+	return filepath.Join(d, hubAID+".json")
 }
 
 // loadQueues reads the queues of the identity's directory.
@@ -82,7 +81,7 @@ func (m *member) loadQueues() error {
 	defer m.mu.Unlock()
 	for _, e := range ents {
 		name := e.Name()
-		if !strings.HasSuffix(name, ".cbor") || e.IsDir() {
+		if !strings.HasSuffix(name, ".json") || e.IsDir() {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(d, name))
@@ -90,7 +89,7 @@ func (m *member) loadQueues() error {
 			continue
 		}
 		var qf queueFile
-		if cbor.Unmarshal(b, &qf) != nil || qf.Hub+".cbor" != name {
+		if json.Unmarshal(b, &qf) != nil || qf.Hub+".json" != name {
 			continue
 		}
 		m.queues[qf.Hub] = &queue{hubAID: qf.Hub, path: filepath.Join(d, name), items: qf.Items}
@@ -113,7 +112,7 @@ func (q *queue) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(q.path), 0o700); err != nil {
 		return err
 	}
-	b, err := cbor.Marshal(queueFile{V: 1, Hub: q.hubAID, Items: q.items})
+	b, err := json.Marshal(queueFile{V: 1, Hub: q.hubAID, Items: q.items})
 	if err != nil {
 		return err
 	}

@@ -390,7 +390,7 @@ func TestRevocationQueueAndStepZero(t *testing.T) {
 		t.Fatal("revocation not pending")
 	}
 	// The queue file exists.
-	if _, err := os.Stat(filepath.Join(id.dir, sb.HubAID()+".cbor")); err != nil {
+	if _, err := os.Stat(filepath.Join(id.dir, sb.HubAID()+".json")); err != nil {
 		t.Fatal(err)
 	}
 	// An envelope under the capability arrives from the standby: refused at step 0.

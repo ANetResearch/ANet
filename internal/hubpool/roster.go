@@ -32,7 +32,7 @@ import (
 const hubsFile = "hubs.json"
 
 // hubsFormat is the format member of hubs.json.
-const hubsFormat = "anet-hubs/1"
+const hubsFormat = "hubs/1"
 
 // Bounds of what a /v4/hubs answer may carry.
 const (

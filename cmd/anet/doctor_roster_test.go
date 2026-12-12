@@ -13,9 +13,9 @@ func TestDoctorReportsRosterKeyTransitionMissed(t *testing.T) {
 		row          bool
 	}{
 		{"", "", false},
-		{`{"format":"anet-hubs/1","epoch":1,"key_void":true}`, stWarn, true},
-		{`{"format":"anet-hubs/1","epoch":1,"provisional":true}`, stInfo, true},
-		{`{"format":"anet-hubs/1","epoch":1}`, stOK, true},
+		{`{"format":"hubs/1","epoch":1,"key_void":true}`, stWarn, true},
+		{`{"format":"hubs/1","epoch":1,"provisional":true}`, stInfo, true},
+		{`{"format":"hubs/1","epoch":1}`, stOK, true},
 		{`{"format":"other"}`, stWarn, true},
 	} {
 		dir := t.TempDir()

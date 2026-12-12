@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANetCore/identity"
+	"github.com/ANetResearch/ANetCore/relayauth"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
 	"github.com/ANetResearch/ANet/internal/hubpool"
@@ -417,5 +418,41 @@ func TestWire3HomeHubFallsBackToTheRelayLoop(t *testing.T) {
 	waitPool(t, "the relay loop polling", func() bool { return relayPollTriesFor(srv.URL, prov.AID()) > 0 })
 	if prov.poolView() != nil {
 		t.Fatal("still attached to the pool after the hub refused wire 4")
+	}
+}
+
+// The pool's signatures are the daemon's hub-request signatures (signHubRequest, L22): they verify
+// over PreimageV2 for the pinned hub AID, the per-hub clock moves on, and a target that does not
+// read as a request URI is refused.
+func TestPoolIdentitySignsLikeTheHubClient(t *testing.T) {
+	srv := newFakeHub(t)
+	d := newPlainTestDaemon(t, srv.URL, false)
+	pi := &poolIdentity{d: d}
+	hubAID := fakeHubAt(t, srv.URL).self.AID()
+	body := []byte("nonce\x00127.0.0.1:1")
+	s1, err := pi.Sign(nodesvc.SignRequest{Action: relayauth.ActionPush, HubAID: hubAID, Method: "GET", PathAndQuery: "/v4/push", Body: body})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := relayauth.DecodeSig(s1.Sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pre := relayauth.PreimageV2(relayauth.ActionPush, d.AID(), hubAID, s1.TS, "GET", "/v4/push", body)
+	if s1.AID != d.AID() || identity.VerifyObject(d.self.Accepted(), d.AID(), s1.Seq, s1.TS, pre, sig) != nil {
+		t.Fatalf("signature %+v does not verify", s1)
+	}
+	s2, err := pi.Sign(nodesvc.SignRequest{Action: relayauth.ActionPoll, HubAID: hubAID, Method: "POST", PathAndQuery: "/relay/poll", Body: []byte("{}")})
+	if err != nil || s2.TS <= s1.TS {
+		t.Fatalf("second signature %+v %v: the per-hub clock did not move on", s2, err)
+	}
+	for _, bad := range []nodesvc.SignRequest{
+		{Action: relayauth.ActionPush, HubAID: hubAID, Method: "GET", PathAndQuery: "v4/push"},
+		{Action: "no_such_action", HubAID: hubAID, Method: "GET", PathAndQuery: "/v4/push"},
+		{Action: relayauth.ActionPush, Method: "GET", PathAndQuery: "/v4/push"},
+	} {
+		if _, err := pi.Sign(bad); err == nil {
+			t.Errorf("signed %+v", bad)
+		}
 	}
 }

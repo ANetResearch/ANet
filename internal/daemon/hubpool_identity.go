@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -133,9 +135,20 @@ func (p *poolIdentity) Sign(req nodesvc.SignRequest) (nodesvc.Signature, error) 
 			return nodesvc.Signature{}, &gateClosedError{state: g.State}
 		}
 	}
-	ts := uint64(d.hubClock.Next(req.HubAID, time.Now().UnixMilli()))
-	sig, seq := d.self.Sign(relayauth.PreimageV2(req.Action, d.AID(), req.HubAID, ts, req.Method, req.PathAndQuery, req.Body))
-	return nodesvc.Signature{AID: d.AID(), TS: ts, Seq: seq, Sig: relayauth.EncodeSig(sig)}, nil
+	// The signature is made by signHubRequest, the daemon's one signer of hub requests (wire
+	// registry L22), over a request with the same method, target and body.
+	u, err := url.ParseRequestURI(req.PathAndQuery)
+	if err != nil || u.RequestURI() != req.PathAndQuery || !relayauth.ValidAction(req.Action) {
+		return nodesvc.Signature{}, errors.New("anet: the pool asked to sign a request this node does not sign")
+	}
+	hr := &http.Request{Method: req.Method, URL: u, Header: http.Header{}}
+	d.signHubRequest(hr, req.HubAID, req.Action, req.Body)
+	ts, err1 := strconv.ParseUint(hr.Header.Get(hubapi.HeaderTS), 10, 64)
+	seq, err2 := strconv.ParseUint(hr.Header.Get(hubapi.HeaderSeq), 10, 64)
+	if err1 != nil || err2 != nil {
+		return nodesvc.Signature{}, errors.New("anet: the hub request signature does not read")
+	}
+	return nodesvc.Signature{AID: hr.Header.Get(hubapi.HeaderAID), TS: ts, Seq: seq, Sig: hr.Header.Get(hubapi.HeaderSig)}, nil
 }
 
 func (p *poolIdentity) NoteTSStale(hubAID string, floor uint64) bool {
