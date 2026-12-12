@@ -157,6 +157,11 @@ func (p *Proc) Events() <-chan map[string]any { return p.events }
 // ErrUnsupported is returned when the peer answers "unsupported".
 var ErrUnsupported = errors.New("unsupported")
 
+// ErrNeedsRelay is returned when a peer answers "needs_relay" to a start
+// without a relay: its stack cannot run a peer without one (PROTOCOL.md,
+// "Hub-based stacks").
+var ErrNeedsRelay = errors.New("needs_relay")
+
 // Call sends one request and waits for its response.
 func (p *Proc) Call(ctx context.Context, op string, args map[string]any, timeout time.Duration) (map[string]any, error) {
 	p.mu.Lock()
@@ -188,8 +193,11 @@ func (p *Proc) Call(ctx context.Context, op string, args map[string]any, timeout
 		}
 		if ok, _ := m["ok"].(bool); !ok {
 			msg, _ := m["error"].(string)
-			if msg == "unsupported" {
+			switch msg {
+			case "unsupported":
 				return m, ErrUnsupported
+			case "needs_relay":
+				return m, ErrNeedsRelay
 			}
 			return m, fmt.Errorf("%s %s: %s", p.Label, op, msg)
 		}

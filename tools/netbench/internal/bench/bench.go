@@ -46,9 +46,14 @@ type Env struct {
 	// namespace lab); nil on the loopback.
 	Counter func(role string, n int) (tx, rx float64, err error)
 
+	// StartTimeout bounds one start request (default 3 minutes: a hub-based
+	// peer starts daemons and registers them at its hub first).
+	StartTimeout time.Duration
+
 	mu   sync.Mutex
 	rows []Row
 	seq  int
+	auto map[string]*peer.Proc // relays started for stacks whose peers need one
 }
 
 // Rows returns what was recorded.
@@ -67,8 +72,61 @@ func (e *Env) add(r Row) {
 
 func (e *Env) bin(stack string) string { return filepath.Join(e.BinDir, "peer-"+stack) }
 
-// Start launches one peer and sends start.
+// Start launches one peer and sends start. A peer that answers
+// needs_relay (a hub-based stack started without a relay) is started again
+// with the relay this Env keeps for that stack, which is started on first
+// use and stopped by StopAuto.
 func (e *Env) Start(stack, role string, n int, args map[string]any) (*peer.Proc, error) {
+	p, err := e.start(stack, role, n, args)
+	if !errors.Is(err, peer.ErrNeedsRelay) || role == "relay" || args["relay"] != nil {
+		return p, err
+	}
+	r, err := e.AutoRelay(stack)
+	if err != nil {
+		return nil, fmt.Errorf("the stack needs a relay: %w", err)
+	}
+	a := map[string]any{"relay": r.Addr}
+	for k, v := range args {
+		a[k] = v
+	}
+	return e.start(stack, role, n, a)
+}
+
+// AutoRelay returns the relay this Env runs for a stack whose peers need
+// one, starting it on first use.
+func (e *Env) AutoRelay(stack string) (*peer.Proc, error) {
+	e.mu.Lock()
+	r := e.auto[stack]
+	e.mu.Unlock()
+	if r != nil {
+		return r, nil
+	}
+	r, err := e.start(stack, "relay", 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	if e.auto == nil {
+		e.auto = map[string]*peer.Proc{}
+	}
+	e.auto[stack] = r
+	e.mu.Unlock()
+	return r, nil
+}
+
+// StopAuto stops the relays AutoRelay started.
+func (e *Env) StopAuto() {
+	e.mu.Lock()
+	var ps []*peer.Proc
+	for k, r := range e.auto {
+		ps = append(ps, r)
+		delete(e.auto, k)
+	}
+	e.mu.Unlock()
+	stopAll(ps)
+}
+
+func (e *Env) start(stack, role string, n int, args map[string]any) (*peer.Proc, error) {
 	ns, ip := e.Place(role, n)
 	e.mu.Lock()
 	e.seq++
@@ -88,7 +146,11 @@ func (e *Env) Start(stack, role string, n int, args map[string]any) (*peer.Proc,
 	for k, v := range args {
 		a[k] = v
 	}
-	res, err := p.Call(context.Background(), "start", a, 60*time.Second)
+	timeout := e.StartTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Minute
+	}
+	res, err := p.Call(context.Background(), "start", a, timeout)
 	if err != nil {
 		p.Stop()
 		return nil, err
@@ -190,6 +252,10 @@ var Scenarios = []string{"connect", "rtt", "throughput", "idle", "agents", "rela
 
 // Run runs one scenario for one stack.
 func (e *Env) Run(stack, scenario string, o Options) error {
+	defer e.StopAuto()
+	if run, ok := anetScenarios[scenario]; ok {
+		return run(e, stack, o)
+	}
 	switch scenario {
 	case "connect":
 		return e.connect(stack, o)

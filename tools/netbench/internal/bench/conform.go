@@ -49,6 +49,7 @@ func (r *Row) UnmarshalJSON(b []byte) error {
 // Conform exercises every request of the protocol on the loopback interface
 // and returns the number of failed checks.
 func Conform(e *Env, stack string) int {
+	defer e.StopAuto()
 	failed := 0
 	check := func(name string, err error) bool {
 		if err != nil {
@@ -75,10 +76,10 @@ func Conform(e *Env, stack string) int {
 	if !check("dial B->A", err) {
 		return failed
 	}
-	check("dial path is known", oneOf(path, "direct", "relay", "overlay", "unknown"))
+	check("dial path is known", oneOf(path, Paths...))
 	res, err := call(b, "path", map[string]any{"conn": conn}, 10*time.Second)
 	if check("path", err) {
-		check("path value", oneOf(peer.Str(res, "path"), "direct", "relay", "overlay", "unknown"))
+		check("path value", oneOf(peer.Str(res, "path"), Paths...))
 	}
 	if path == "direct" {
 		_, err = call(b, "wait_direct", map[string]any{"conn": conn, "timeout_ms": 1000}, 15*time.Second)
@@ -157,6 +158,10 @@ func Conform(e *Env, stack string) int {
 	check("process exits after stop", expect(a.Exited(), "still running"))
 	return failed
 }
+
+// Paths are the values a peer may report as the path of a connection:
+// "hub" is the mailbox of a hub-based stack (PROTOCOL.md).
+var Paths = []string{"direct", "relay", "overlay", "hub", "unknown"}
 
 func nonEmpty(v ...string) error {
 	for _, s := range v {

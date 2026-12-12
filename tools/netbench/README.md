@@ -20,6 +20,7 @@ stack that only exists as a program (EasyTier) is wrapped by a small adapter.
 | ironwood | `peers/ironwood` | Ironwood overlay (the routing core of Yggdrasil), QUIC over its packet connection |
 | pinecone | `peers/pinecone` | Pinecone overlay (P2P Matrix), QUIC over its packet connection |
 | easytier | `peers/easytier` | EasyTier mesh (Rust program), driven through its SOCKS5 proxy, no TUN device |
+| anet | `peers/anet` | ANet itself: anet daemons and an anet-hub as child processes; messages through whatever path the daemons choose (today the hub mailbox) |
 
 ## Build
 

@@ -1,0 +1,564 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// node is the peer role: the identities of one device. With anet 0.3.x
+// (layout "identity") every identity is its own daemon process; a later
+// layout runs one node process for all of them (anet 0.4.0, section 3.5 of
+// the connectivity specification).
+type node struct {
+	log  *slog.Logger
+	o    options
+	work string
+	hub  hubAddr
+	be   *backend
+	ids  []*daemon
+	p2p  bool // the configuration enables a peer-to-peer path
+
+	mu    sync.Mutex
+	conns map[string]*conn
+	next  int
+	exch  map[string]*exchange
+}
+
+type conn struct {
+	id   string
+	to   peerAddr
+	from int
+	path string
+}
+
+// exchange is the contact exchange between one local identity and one
+// remote AID: done once, before the first message.
+type exchange struct {
+	mu   sync.Mutex
+	done bool
+}
+
+// errNeedsRelay is the answer to a start without relay: an anet node
+// cannot exist without its home hub (PROTOCOL.md, "Hub-based stacks").
+var errNeedsRelay = errors.New("needs_relay")
+
+func startNode(req *request, o options, log *slog.Logger) (role, result, error) {
+	if req.Relay == "" {
+		return nil, nil, errNeedsRelay
+	}
+	hub, err := decodeHub(req.Relay)
+	if err != nil {
+		return nil, nil, fmt.Errorf("relay: %w", err)
+	}
+	bin, err := o.binary(o.AnetBin, "anet")
+	if err != nil {
+		return nil, nil, err
+	}
+	extra := map[string]any{}
+	if len(o.NodeConfig) > 0 && string(o.NodeConfig) != "null" {
+		_ = json.Unmarshal(o.NodeConfig, &extra)
+	}
+	work, err := o.mkWork("an")
+	if err != nil {
+		return nil, nil, err
+	}
+	n := &node{log: log, o: o, work: work, hub: hub, conns: map[string]*conn{}, exch: map[string]*exchange{}, p2p: wantsP2P(extra)}
+	fail := func(err error) (role, result, error) {
+		n.shutdown()
+		return nil, nil, err
+	}
+	if n.be, err = newBackend(work, log, n.onHello); err != nil {
+		return fail(err)
+	}
+	count := max(o.Identities, 1)
+	n.ids = make([]*daemon, count)
+	for i := range n.ids {
+		if n.ids[i], err = newDaemon(log, bin, work, i, n.be, extra); err != nil {
+			return fail(err)
+		}
+	}
+	// Start and register up to four identities at a time.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(60+15*count)*time.Second)
+	defer cancel()
+	sem := make(chan struct{}, 4)
+	errs := make([]error, count)
+	var wg sync.WaitGroup
+	name := o.Name
+	if name == "" {
+		name = "bench"
+	}
+	for i, d := range n.ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if errs[i] = d.start(ctx); errs[i] != nil {
+				return
+			}
+			errs[i] = d.register(ctx, hub, name+"-"+strconv.Itoa(i))
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return fail(err)
+	}
+	ids := make([]string, count)
+	for i, d := range n.ids {
+		ids[i] = d.aid
+	}
+	res := result{"peer_id": ids[0], "addr": encodePeer(peerAddr{AID: ids[0], IDs: ids, Hub: hub.URL, HubAID: hub.AID})}
+	if len(o.Standby) > 0 {
+		// Standby mailboxes (connectivity v2, 3.3) need anet 0.4.0; a 0.3.x
+		// node has its home hub only, and says so instead of failing, so
+		// that the failover scenarios measure the baseline.
+		res["standby"] = "unsupported"
+	}
+	log.Info("node up", "identities", count, "aid", ids[0], "hub", hub.URL)
+	return n, res, nil
+}
+
+// wantsP2P reports whether a node configuration turns on a direct path:
+// the 0.3.x p2p module or the 0.4.0 peer endpoint.
+func wantsP2P(cfg map[string]any) bool {
+	if m, ok := cfg["modules"].(map[string]any); ok {
+		if _, ok := m["p2p"]; ok {
+			return true
+		}
+	}
+	if p, ok := cfg["peer"].(map[string]any); ok {
+		if e, ok := p["enabled"].(bool); ok {
+			return e
+		}
+	}
+	return false
+}
+
+func (n *node) onHello(idx int, caller string) error {
+	if idx >= len(n.ids) {
+		return errNoSuchIdentity
+	}
+	return n.ids[idx].allow(caller)
+}
+
+func (n *node) identity(v *float64) (*daemon, error) {
+	i, err := intArg("from", v, 0, 0, int64(len(n.ids)-1))
+	if err != nil {
+		return nil, err
+	}
+	return n.ids[i], nil
+}
+
+func (n *node) dispatch(req *request) (result, error) {
+	switch req.Op {
+	case "dial":
+		return n.dial(req)
+	case "path":
+		c, err := n.conn(req.Conn)
+		if err != nil {
+			return nil, err
+		}
+		return result{"path": c.path, "rtt_ms": nil}, nil
+	case "wait_direct":
+		return n.waitDirect(req)
+	case "rtt":
+		return n.rtt(req)
+	case "send":
+		return n.send(req)
+	case "hold":
+		if _, err := n.conn(req.Conn); err != nil {
+			return nil, err
+		}
+		m, err := intArg("streams", req.Streams, 1, 0, 1<<20)
+		if err != nil {
+			return nil, err
+		}
+		// A message path keeps no per-agent state open on a connection:
+		// there is nothing to hold, so every requested agent is "open".
+		return result{"open": m}, nil
+	case "close":
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if _, ok := n.conns[req.Conn]; !ok {
+			return nil, fmt.Errorf("unknown conn %q", req.Conn)
+		}
+		delete(n.conns, req.Conn)
+		return result{}, nil
+	case "msg":
+		return n.msg(req)
+	case "rx_log":
+		var since int64
+		if req.SinceUS != nil {
+			since = int64(*req.SinceUS)
+		}
+		return result{"events": n.be.since(since)}, nil
+	case "node_status":
+		d, err := n.identity(req.Identity)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		st, err := d.status(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return result{"hub": st["hub"], "identity": st["identity"], "delivery": st["delivery"]}, nil
+	}
+	return nil, fmt.Errorf("unknown op %q", req.Op)
+}
+
+func (n *node) conn(id string) (*conn, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	c, ok := n.conns[id]
+	if !ok {
+		return nil, fmt.Errorf("unknown conn %q", id)
+	}
+	return c, nil
+}
+
+// exchange introduces identity from to the remote AID once: the remote is
+// put on the local allow list (so that the remote's replies get a contact
+// credential), then bench.hello carries the first contact, after which the
+// remote has this identity on its allow list and its reply carries a
+// contact credential for the messages that follow. It returns the time the
+// exchange took, or 0 when it had been done before.
+func (n *node) exchange(ctx context.Context, from int, to string) (float64, error) {
+	key := strconv.Itoa(from) + "/" + to
+	n.mu.Lock()
+	ex := n.exch[key]
+	if ex == nil {
+		ex = &exchange{}
+		n.exch[key] = ex
+	}
+	n.mu.Unlock()
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	if ex.done {
+		return 0, nil
+	}
+	d := n.ids[from]
+	if err := d.allow(to); err != nil {
+		return 0, err
+	}
+	out, err := d.call(ctx, to, "bench.hello", nil, "completed")
+	if err != nil {
+		return 0, fmt.Errorf("contact exchange: %w", err)
+	}
+	ex.done = true
+	return out.Completed, nil
+}
+
+// dial makes sure the contact exchange is done and then times the first
+// message (bench.echo, empty) until the sending node holds its delivery
+// confirmation. The handle names the remote identity; nothing stays open.
+func (n *node) dial(req *request) (result, error) {
+	to, err := decodePeer(req.Addr)
+	if err != nil {
+		return nil, err
+	}
+	d, err := n.identity(req.From)
+	if err != nil {
+		return nil, err
+	}
+	if to.AID == d.aid {
+		return nil, errors.New("dial: that is this identity")
+	}
+	timeout, err := durationArg("timeout_ms", req.TimeoutMS, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	exMS, err := n.exchange(ctx, d.idx, to.AID)
+	if err != nil {
+		return nil, err
+	}
+	before := n.pathBefore(ctx, d)
+	out, err := d.call(ctx, to.AID, "bench.echo", map[string]any{"data": ""}, "confirmed")
+	if err != nil {
+		return nil, fmt.Errorf("dial: %w", err)
+	}
+	path := n.pathAfter(ctx, d, before)
+	n.mu.Lock()
+	n.next++
+	c := &conn{id: "c" + strconv.Itoa(n.next), to: to, from: d.idx, path: path}
+	n.conns[c.id] = c
+	n.mu.Unlock()
+	res := out.result()
+	res["conn"], res["ms"], res["path"], res["exchange_ms"] = c.id, num(out.Confirmed), path, exMS
+	return res, nil
+}
+
+// pathBefore and pathAfter tell which path delivered a message. Without a
+// peer-to-peer configuration every message goes through the hub. With one,
+// the identity's counter dack-confirmed-p2p (a delivery confirmed by the
+// direct path) tells the two apart; telling a relayed peer connection from
+// a direct one needs the node's peer status of anet 0.4.0 (section 4.1.9).
+func (n *node) pathBefore(ctx context.Context, d *daemon) map[string]float64 {
+	if !n.p2p {
+		return nil
+	}
+	return d.counters(ctx)
+}
+
+func (n *node) pathAfter(ctx context.Context, d *daemon, before map[string]float64) string {
+	if !n.p2p {
+		return "hub"
+	}
+	after := d.counters(ctx)
+	if after == nil || before == nil {
+		return "unknown"
+	}
+	if after["dack-confirmed-p2p"] > before["dack-confirmed-p2p"] {
+		return "direct"
+	}
+	return "hub"
+}
+
+// waitDirect answers at once when no peer-to-peer path is configured: a
+// message that goes through the hub never moves to a direct path.
+func (n *node) waitDirect(req *request) (result, error) {
+	c, err := n.conn(req.Conn)
+	if err != nil {
+		return nil, err
+	}
+	if c.path == "direct" {
+		return result{"ms": 0}, nil
+	}
+	if !n.p2p {
+		return nil, errors.New("timeout")
+	}
+	timeout, err := durationArg("timeout_ms", req.TimeoutMS, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	t0 := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	d := n.ids[c.from]
+	for ctx.Err() == nil {
+		before := n.pathBefore(ctx, d)
+		if _, err := d.call(ctx, c.to.AID, "bench.echo", map[string]any{"data": ""}, "confirmed"); err != nil {
+			break
+		}
+		if p := n.pathAfter(ctx, d, before); p == "direct" {
+			c.path = p
+			return result{"ms": ms(time.Since(t0))}, nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return nil, errors.New("timeout")
+}
+
+func randomB64(n int64) (string, error) {
+	if n == 0 {
+		return "", nil
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+// rtt times count round trips: each a bench.echo message carrying size
+// bytes, from the request until its result arrived.
+func (n *node) rtt(req *request) (result, error) {
+	c, err := n.conn(req.Conn)
+	if err != nil {
+		return nil, err
+	}
+	size, err := intArg("size", req.Size, 64, 0, 16<<20)
+	if err != nil {
+		return nil, err
+	}
+	count, err := intArg("count", req.Count, 100, 1, 1_000_000)
+	if err != nil {
+		return nil, err
+	}
+	gap, err := durationArg("interval_ms", req.IntervalMS, 0)
+	if err != nil {
+		return nil, err
+	}
+	data, err := randomB64(size)
+	if err != nil {
+		return nil, err
+	}
+	d := n.ids[c.from]
+	samples := make([]float64, 0, count)
+	for i := int64(0); i < count; i++ {
+		if i > 0 && gap > 0 {
+			time.Sleep(gap)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		out, err := d.call(ctx, c.to.AID, "bench.echo", map[string]any{"data": data}, "completed")
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("round trip %d: %w", i+1, err)
+		}
+		samples = append(samples, out.Completed)
+	}
+	return result{"samples_ms": samples}, nil
+}
+
+// send times one bench.sink message carrying bytes (base64 in the call's
+// arguments) until the receiver's count arrived in its result.
+func (n *node) send(req *request) (result, error) {
+	c, err := n.conn(req.Conn)
+	if err != nil {
+		return nil, err
+	}
+	size, err := intArg("bytes", req.Bytes, 0, 0, 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	data, err := randomB64(size)
+	if err != nil {
+		return nil, err
+	}
+	d := n.ids[c.from]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	out, err := d.call(ctx, c.to.AID, "bench.sink", map[string]any{"data": data}, "completed")
+	if err != nil {
+		return nil, fmt.Errorf("send: %w", err)
+	}
+	got, ok := out.Metrics["bytes"]
+	if !ok {
+		got = 0
+	}
+	return result{"ms": out.Completed, "bytes": got}, nil
+}
+
+// msg sends one message of this stack's own kinds and reports its times:
+// cap "echo" (bytes of data), "sink" (bytes of data) or "note" (a reply
+// after delay_ms); wait "confirmed", "completed" or "both". An error that
+// happened after the message left still reports what was seen.
+func (n *node) msg(req *request) (result, error) {
+	c, err := n.conn(req.Conn)
+	if err != nil {
+		return nil, err
+	}
+	d, err := n.identity(req.From)
+	if err != nil {
+		return nil, err
+	}
+	if req.From == nil {
+		d = n.ids[c.from]
+	}
+	size, err := intArg("bytes", req.Bytes, 0, 0, 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	timeout, err := durationArg("timeout_ms", req.TimeoutMS, 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	delay, err := durationArg("delay_ms", req.DelayMS, 0)
+	if err != nil {
+		return nil, err
+	}
+	wait := req.Wait
+	switch wait {
+	case "":
+		wait = "both"
+	case "confirmed", "completed", "both":
+	default:
+		return nil, fmt.Errorf("msg: wait %q (confirmed, completed or both)", wait)
+	}
+	args := map[string]any{}
+	cp := req.Cap
+	switch cp {
+	case "", "echo", "sink":
+		if cp == "" {
+			cp = "echo"
+		}
+		data, err := randomB64(size)
+		if err != nil {
+			return nil, err
+		}
+		args["data"] = data
+	case "note":
+		args["delay_ms"] = float64(delay.Milliseconds())
+	default:
+		return nil, fmt.Errorf("msg: cap %q (echo, sink or note)", cp)
+	}
+	if d.idx != c.from {
+		ex, cancel := context.WithTimeout(context.Background(), timeout)
+		_, err := n.exchange(ex, d.idx, c.to.AID)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	before := n.pathBefore(ctx, d)
+	out, err := d.call(ctx, c.to.AID, "bench."+cp, args, wait)
+	res := out.result()
+	res["path"] = "unknown"
+	if err == nil {
+		res["path"] = n.pathAfter(ctx, d, before)
+		if v, ok := out.Metrics["bytes"]; ok {
+			res["bytes"] = v
+		}
+		return res, nil
+	}
+	if out.IX == "" {
+		return nil, err
+	}
+	res["error"] = err.Error()
+	return res, nil
+}
+
+func (n *node) stats() result {
+	var total int64
+	var per []map[string]any
+	for _, d := range n.ids {
+		if d == nil || d.proc == nil {
+			continue
+		}
+		rss := int64(0)
+		if !d.proc.exited() {
+			rss = rssKBOf(d.proc.pid)
+		}
+		total += rss
+		per = append(per, map[string]any{"aid": d.aid, "pid": d.proc.pid, "rss_kb": rss})
+	}
+	n.mu.Lock()
+	conns := len(n.conns)
+	n.mu.Unlock()
+	return result{"rss_kb": total, "conns": 0, "streams": 0, "wire": nil, "handles": conns, "identities": per}
+}
+
+func (n *node) shutdown() {
+	var wg sync.WaitGroup
+	for _, d := range n.ids {
+		if d == nil {
+			continue
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); d.stop() }()
+	}
+	wg.Wait()
+	if n.be != nil {
+		n.be.close()
+	}
+	if !n.o.Keep && n.work != "" {
+		_ = os.RemoveAll(n.work)
+	}
+}

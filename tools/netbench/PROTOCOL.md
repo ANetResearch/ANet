@@ -64,7 +64,7 @@ addresses). A relay's `addr` is what peers pass as `relay`.
 | `timeout_ms` | number | Default 15000. |
 | `fresh` | bool | Default `true`: open a new connection even if one to this peer exists (close the old one first). |
 
-Result: `{"conn": "<handle>", "ms": <time until a stream can be opened>, "path": "direct" | "relay" | "overlay" | "unknown"}`.
+Result: `{"conn": "<handle>", "ms": <time until a stream can be opened>, "path": "direct" | "relay" | "overlay" | "hub" | "unknown"}`.
 
 The time runs from the request to the moment the connection can carry a
 stream; a stack that connects lazily must open and complete one empty `E`
@@ -133,6 +133,31 @@ Every peer serves all three on every endpoint, for any peer that connects.
 A stack whose connection model is datagrams (Ironwood, Pinecone) carries
 these streams over a reliable transport layered on its datagrams (QUIC over
 the overlay's packet connection), and says so in its README.
+
+## Hub-based stacks
+
+A stack whose peers cannot exist without a server of their own, as an ANet
+node cannot exist without its home hub, runs that server as its relay and
+follows three additional rules. They leave every other stack unchanged.
+
+- **`needs_relay`.** A `start` with role `peer` and no `relay` answers
+  `ok: false`, `error: "needs_relay"`. The driver then starts one relay for
+  that stack (placed as role `relay`), passes its `addr` as `relay` to every
+  peer of the scenario, and stops it when the scenario ends.
+- **Path `hub`.** A message that a server stored and the recipient fetched
+  reports the path `hub`. `wait_direct` on such a connection may answer
+  `error: "timeout"` at once when the stack's configuration has no direct
+  path at all.
+- **Message semantics.** `dial`, `rtt` and `send` are carried by the
+  stack's own messages instead of streams; the stack's README states what
+  each request sends and what its times measure. `hold` may answer
+  `open: M` without opening anything when the stack keeps no per-agent
+  state on a connection.
+
+A stack may answer further requests of its own (for the `anet` stack:
+`msg`, `rx_log`, `node_status`, `hub_stats`, `hub_events`, `hub_stop`,
+`hub_start`, `hub_federate`, see `peers/anet/README.md`). The driver uses
+them only in scenarios written for that stack.
 
 ## Conformance
 
