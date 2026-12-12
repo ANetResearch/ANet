@@ -19,6 +19,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/backendconn"
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -294,7 +295,7 @@ func (t *Transport) session(ctx context.Context) error {
 			// so the transport reported failure and every capability call
 			// fell through to the hub. A transport that cannot carry a
 			// reply is not carrying anything.
-			go t.deliverInbound(ctx, c, f, bad)
+			safego.Go(ctx, "p2p.deliver", func() { t.deliverInbound(ctx, c, f, bad) })
 		default:
 			t.mu.Lock()
 			ch, waiting := t.pending[f.ID]

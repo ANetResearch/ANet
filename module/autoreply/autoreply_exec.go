@@ -42,6 +42,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/execwork"
 	"github.com/ANetResearch/ANet/internal/fsperm"
 	"github.com/ANetResearch/ANet/internal/pathsafe"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANetCore/anetcid"
 	"github.com/ANetResearch/ANetCore/delegation"
 )
@@ -852,9 +853,9 @@ type diskWatch struct {
 
 // watchDisk starts watching the directories dirs returns, calling kill once they hold more than limit
 // bytes; stop ends the watch and waits for it.
-func watchDisk(dirs func() []string, limit int64, every time.Duration, kill func()) *diskWatch {
+func watchDisk(ctx context.Context, dirs func() []string, limit int64, every time.Duration, kill func()) *diskWatch {
 	w := &diskWatch{stop: make(chan struct{}), done: make(chan struct{})}
-	go func() {
+	safego.Go(ctx, "autoreply.watch-disk", func() {
 		defer close(w.done)
 		t := time.NewTicker(every)
 		defer t.Stop()
@@ -870,7 +871,7 @@ func watchDisk(dirs func() []string, limit int64, every time.Duration, kill func
 				return
 			}
 		}
-	}()
+	})
 	return w
 }
 
@@ -1093,6 +1094,7 @@ func (m *autoReplyModule) runSandboxed(ctx context.Context, req sandboxRequest) 
 	if err != nil {
 		return sandboxResult{}, err
 	}
+	up.owner = ctx
 	var plan *sandboxPlan
 	if sandboxRunnerForTest == nil {
 		if plan, err = m.newSandboxPlan(); err != nil {
@@ -1111,7 +1113,7 @@ func (m *autoReplyModule) runSandboxed(ctx context.Context, req sandboxRequest) 
 	// killed, both are deleted and the turn ends as resource.
 	ctx, kill := context.WithCancel(ctx)
 	defer kill()
-	watch := watchDisk(func() []string { return append(plan.liveRunDirs(), workDir) },
+	watch := watchDisk(ctx, func() []string { return append(plan.liveRunDirs(), workDir) },
 		sandboxDiskMax, sandboxDiskEvery, kill)
 	var reply string
 	res := sandboxResult{Sandboxed: true}

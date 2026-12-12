@@ -49,6 +49,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/anethome"
 	"github.com/ANetResearch/ANet/internal/localpeer"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -148,7 +149,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 			// same range). Nobody can have received the token on it, and the
 			// port frees itself when that connection ends, so the interface
 			// waits for it instead of staying down.
-			go m.awaitPort(ctx, h, seam, dir, token, hadToken, taken)
+			safego.Go(ctx, "a2a.await-port", func() { m.awaitPort(ctx, h, seam, dir, token, hadToken, taken) })
 			return nil
 		}
 		portTaken(dir, taken)
@@ -245,16 +246,16 @@ func (m *Module) serve(ctx context.Context, h module.Host, seam module.TaskSeam,
 	}
 	m.srv, m.ln, m.done = srv, ln, done
 	m.mu.Unlock()
-	go func() {
+	safego.Go(ctx, "a2a.serve", func() {
 		defer close(done)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("anet: a2a: local interface stopped: %v", err)
 		}
-	}()
-	go func() {
+	})
+	safego.Go(ctx, "a2a.shutdown", func() {
 		<-ctx.Done()
 		m.shutdown()
-	}()
+	})
 	log.Printf("anet: a2a: local A2A interface on http://%s/a2a/v1/agents", ln.Addr())
 	return nil
 }

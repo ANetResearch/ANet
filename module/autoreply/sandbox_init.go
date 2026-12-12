@@ -24,6 +24,7 @@ package autoreply
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ import (
 	"syscall"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 const (
@@ -227,7 +229,7 @@ func runSandboxInit(spec sandboxInitSpec) int {
 			return sandboxInitExitBadSpec
 		}
 		defer ln.Close()
-		go serveSandboxBridge(ln, spec.Bridge.UDS)
+		safego.Go(context.Background(), "sandbox-init.bridge", func() { serveSandboxBridge(ln, spec.Bridge.UDS) })
 	}
 
 	cmd := &exec.Cmd{
@@ -256,7 +258,7 @@ func runSandboxInit(spec sandboxInitSpec) int {
 	}
 	pgid := cmd.Process.Pid
 	done := make(chan struct{})
-	go func() {
+	safego.Go(context.Background(), "sandbox-init.signals", func() {
 		for {
 			select {
 			case s := <-sigs:
@@ -265,7 +267,7 @@ func runSandboxInit(spec sandboxInitSpec) int {
 				return
 			}
 		}
-	}()
+	})
 	err = cmd.Wait()
 	close(done)
 	endSandboxAgentGroup()
@@ -352,7 +354,7 @@ func serveSandboxBridge(ln net.Listener, uds string) {
 		if err != nil {
 			return
 		}
-		go func() {
+		safego.Go(context.Background(), "sandbox-init.bridge-conn", func() {
 			defer c.Close()
 			u, err := net.Dial("unix", uds)
 			if err != nil {
@@ -360,7 +362,7 @@ func serveSandboxBridge(ln net.Listener, uds string) {
 			}
 			defer u.Close()
 			pipeHalfClose(c, u)
-		}()
+		})
 	}
 }
 
@@ -377,8 +379,8 @@ func pipeHalfClose(a, b net.Conn) {
 		}
 		done <- struct{}{}
 	}
-	go cp(a, b)
-	go cp(b, a)
+	safego.Go(context.Background(), "sandbox-init.copy", func() { cp(a, b) })
+	safego.Go(context.Background(), "sandbox-init.copy", func() { cp(b, a) })
 	<-done
 	<-done
 }

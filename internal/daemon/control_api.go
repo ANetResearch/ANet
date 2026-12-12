@@ -29,6 +29,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/loopguard"
 	"github.com/ANetResearch/ANet/internal/pathsafe"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -555,9 +556,12 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 	if err := d.serveModuleFaces(ctx); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: d.ControlHandler(token), ReadHeaderTimeout: 5 * time.Second}
+	// A request's context carries the daemon's goroutine owner (internal/safego), so that what a
+	// handler starts belongs to this identity; it is not cancelled with the daemon.
+	srv := &http.Server{Handler: d.ControlHandler(token), ReadHeaderTimeout: 5 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(d.ctx) }}
 	drained := make(chan struct{})
-	go func() {
+	safego.Go(d.ctx, "daemon.control-shutdown", func() {
 		select {
 		case <-ctx.Done(): // OS signal (Ctrl+C / SIGTERM)
 		case <-d.stop: // graceful `anet stop`
@@ -566,7 +570,7 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 		defer cancel()
 		_ = srv.Shutdown(sc)
 		close(drained)
-	}()
+	})
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -799,7 +803,7 @@ func (d *Daemon) hShutdown(w http.ResponseWriter, _ *http.Request) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
-	go d.RequestStop()
+	safego.Go(d.ctx, "daemon.request-stop", func() { d.RequestStop() })
 }
 
 // consoleURL is the address of this daemon's console page. The page opens only with a single-use

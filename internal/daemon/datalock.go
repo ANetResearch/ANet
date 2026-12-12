@@ -63,3 +63,31 @@ func DataLockHeld(l Layout) bool {
 	k.Release()
 	return false
 }
+
+// AcquireLockFile takes the exclusive lock of the file at path, as AcquireDataLock does for a data
+// directory: the node's node.lock (internal/node) is held the same way. The directory must exist.
+func AcquireLockFile(path string) (*DataLock, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockData(f); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &DataLock{f: f}, nil
+}
+
+// LockFileHeld reports whether a process holds the lock of the file at path. A missing file is not
+// held.
+func LockFileHeld(path string) bool {
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	k, err := AcquireLockFile(path)
+	if errors.Is(err, ErrDataLockHeld) {
+		return true
+	}
+	k.Release()
+	return false
+}

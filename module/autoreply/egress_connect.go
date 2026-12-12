@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // The CONNECT port and times (CN-2, CN-4, CN-5). An endpoint keeps the resolve and hello times as its
@@ -354,7 +355,7 @@ func (e *egressEndpoint) dialTunnel(ctx context.Context, addrs []netip.AddrPort)
 // reached or the run's end closes both sides.
 func (e *egressEndpoint) splice(agent net.Conn, fromAgent io.Reader, up net.Conn) {
 	sent := make(chan struct{})
-	go func() {
+	safego.Go(e.ctx, "autoreply.egress-splice", func() {
 		defer close(sent)
 		e.pump(up, fromAgent, true)
 		if cw, ok := up.(interface{ CloseWrite() error }); ok {
@@ -362,7 +363,7 @@ func (e *egressEndpoint) splice(agent net.Conn, fromAgent io.Reader, up net.Conn
 		} else {
 			_ = up.Close()
 		}
-	}()
+	})
 	e.pump(agent, up, false)
 	_ = agent.Close()
 	_ = up.Close()

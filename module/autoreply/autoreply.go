@@ -47,6 +47,7 @@ import (
 	"github.com/ANetResearch/ANetCore/delegation"
 
 	"github.com/ANetResearch/ANet/internal/execwork"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -302,10 +303,10 @@ func (m *autoReplyModule) startLoop(cfg AutoReplyConfig) error {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.stop = cancel
 	m.wg.Add(1)
-	go func() {
+	safego.Go(ctx, "autoreply.loop", func() {
 		defer m.wg.Done()
 		m.autoReplyLoop(ctx, cfg, replier, interval)
-	}()
+	})
 	return nil
 }
 
@@ -485,7 +486,7 @@ func (m *autoReplyModule) announceSlowTurn(th module.Turn) func() {
 		return func() {}
 	}
 	stop, finished := make(chan struct{}), make(chan struct{})
-	go func() {
+	safego.Go(m.ctx, "autoreply.announce", func() {
 		defer close(finished)
 		tm := time.NewTimer(slowTurnAfter)
 		defer tm.Stop()
@@ -499,7 +500,7 @@ func (m *autoReplyModule) announceSlowTurn(th module.Turn) func() {
 		if err := m.turns.WorkingTurn(m.ctx, th.Ix); err != nil && m.ctx.Err() == nil && !errors.Is(err, module.ErrTurnGone) {
 			log.Printf("anet: auto-reply %s: tell the requester the backend is working on it: %v", th.Ix, err)
 		}
-	}()
+	})
 	var once sync.Once
 	return func() {
 		once.Do(func() { close(stop) })
@@ -582,12 +583,12 @@ func (m *autoReplyModule) autoReplyThread(ctx context.Context, cfg AutoReplyConf
 			Peer: th.Peer, Trusted: gate.trusted, Mode: gate.mode, Exit: exitBudget}, wait)
 	}
 	runs.Add(1)
-	go func() {
+	safego.Go(ctx, "autoreply.reply", func() {
 		defer runs.Done()
 		if err := m.replyTurn(ctx, cfg, replier, gate, th, turns, ticket); err != nil && !errors.Is(err, module.ErrTurnGone) {
 			log.Printf("anet: auto-reply %s: %v", th.Ix, err)
 		}
-	}()
+	})
 	return nil
 }
 

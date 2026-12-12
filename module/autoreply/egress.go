@@ -49,6 +49,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // The per-run limits of EG-4.
@@ -294,7 +295,11 @@ type egressEndpoint struct {
 // newEgressEndpoint returns the endpoint of a run whose model service is up. It serves nothing until
 // Serve.
 func newEgressEndpoint(up *egressUpstream) *egressEndpoint {
-	ctx, cancel := context.WithCancel(context.Background())
+	owner := up.owner
+	if owner == nil {
+		owner = context.Background()
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(owner))
 	e := &egressEndpoint{up: up, lang: a2ashape.Lang(), transport: newEgressTransport(up), ctx: ctx, cancel: cancel,
 		bodySlot: make(chan struct{}, 1), net: newEgressConnectNet(), self: egressSelf,
 		connectWait: egressConnectWait{resolve: egressConnectResolveTimeout, hello: egressConnectHelloTimeout}}
@@ -407,7 +412,7 @@ func newEgressTransport(up *egressUpstream) *http.Transport {
 
 // Serve accepts the run's connections on ln until Close.
 func (e *egressEndpoint) Serve(ln net.Listener) {
-	go func() { _ = e.srv.Serve(&egressListener{Listener: ln, e: e}) }()
+	safego.Go(e.ctx, "autoreply.egress-serve", func() { _ = e.srv.Serve(&egressListener{Listener: ln, e: e}) })
 }
 
 // Close ends the run's egress (EG-1): the listener and every connection are closed, CONNECT tunnels
@@ -454,7 +459,7 @@ func (l *egressListener) Accept() (net.Conn, error) {
 		if l.e.conns.Add(1) > egressMaxConns {
 			l.e.conns.Add(-1)
 			l.e.stats.refused("egress_tunnels")
-			go l.e.refuseConn(c)
+			safego.Go(l.e.ctx, "autoreply.egress-refuse", func() { l.e.refuseConn(c) })
 			continue
 		}
 		return &egressConn{Conn: c, e: l.e}, nil

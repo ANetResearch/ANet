@@ -44,6 +44,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/internal/transcript"
 	"github.com/ANetResearch/ANet/internal/x402a2a"
 	"github.com/ANetResearch/ANet/provider"
@@ -1418,14 +1419,14 @@ func (d *Daemon) runCall(interactionID, capID string, args map[string]any, payme
 	cctx, cancel := context.WithTimeout(d.ctx, bound)
 	rc.cancel = cancel
 	d.longCallsWG.Add(1)
-	go func() {
+	safego.Go(d.ctx, "daemon.long-call", func() {
 		defer d.longCallsWG.Done()
 		defer finish()
 		defer func() { <-d.longCalls }()
 		defer cancel()
 		d.announceLongCall(interactionID)
 		d.tryCapabilityPaid(cctx, interactionID, capID, args, payment)
-	}()
+	})
 	return true
 }
 

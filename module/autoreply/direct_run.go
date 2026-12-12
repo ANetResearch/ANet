@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/internal/turntools"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -132,13 +133,13 @@ func (m *autoReplyModule) startDirect(ctx context.Context, cfg AutoReplyConfig, 
 		}
 	}
 	m.wg.Add(1)
-	go func() {
+	safego.Go(ctx, "autoreply.direct-reply", func() {
 		defer m.wg.Done()
 		defer m.direct.done(th.Peer, th.Ix)
 		if err := m.replyTurn(ctx, cfg, replier, gate, th, turns, ticket); err != nil && !errors.Is(err, module.ErrTurnGone) {
 			log.Printf("anet: auto-reply %s: %v", th.Ix, err)
 		}
-	}()
+	})
 	return nil
 }
 

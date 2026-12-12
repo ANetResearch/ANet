@@ -62,6 +62,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/fsperm"
 	"github.com/ANetResearch/ANet/internal/localpeer"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/internal/turntools"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -179,7 +180,7 @@ func newModelProxy(cfg AutoReplyModelProxyConfig) (*modelProxy, error) {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
-	go func() { _ = p.srv.Serve(&proxyListener{Listener: ln, p: p}) }()
+	safego.Go(ctx, "autoreply.model-proxy", func() { _ = p.srv.Serve(&proxyListener{Listener: ln, p: p}) })
 	return p, nil
 }
 

@@ -110,6 +110,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/backendconn"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -378,7 +379,7 @@ func (m *Module) startBackends(ctx context.Context, h module.Host) error {
 		}
 		log.Printf("anet: a2a: forwarding accepted text tasks from %s to the A2A backend %s (match %s)", who, b.URL, b.Match)
 	}
-	go f.run(ctx, tasks)
+	safego.Go(ctx, "a2a.forward", func() { f.run(ctx, tasks) })
 	return nil
 }
 
@@ -436,7 +437,7 @@ func (f *forwarder) run(ctx context.Context, tasks <-chan module.Task) {
 			}
 			wg.Add(1)
 			s := &slot{sem: f.sem, held: true}
-			go func() {
+			safego.Go(ctx, "a2a.deliver", func() {
 				defer wg.Done()
 				defer s.release()
 				for {
@@ -452,7 +453,7 @@ func (f *forwarder) run(ctx context.Context, tasks <-chan module.Task) {
 					f.mu.Unlock()
 					t = next
 				}
-			}()
+			})
 		}
 	}
 }
@@ -727,7 +728,7 @@ func (f *forwarder) announceWhenSlow(ctx context.Context, t module.Task, note *h
 		return func() {}
 	}
 	stop, finished := make(chan struct{}), make(chan struct{})
-	go func() {
+	safego.Go(ctx, "a2a.announce", func() {
 		defer close(finished)
 		select {
 		case <-note.sentCh:
@@ -744,7 +745,7 @@ func (f *forwarder) announceWhenSlow(ctx context.Context, t module.Task, note *h
 		if _, err := f.in.ReplyTask(ctx, t.ID, a2ashape.Message{}, a2ashape.TaskStateWorking); err != nil && ctx.Err() == nil {
 			log.Printf("anet: a2a: task %s: tell the requester the backend is working on it: %v", t.ID, err)
 		}
-	}()
+	})
 	var once sync.Once
 	return func() {
 		once.Do(func() { close(stop) })
