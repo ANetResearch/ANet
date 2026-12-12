@@ -8,6 +8,7 @@ require (
 	github.com/ipfs/go-cid v0.6.2
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/multiformats/go-multihash v0.2.3
+	github.com/quic-go/quic-go v0.66.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 	modernc.org/sqlite v1.56.0
@@ -17,7 +18,6 @@ require (
 	github.com/bwesterb/go-ristretto v1.2.4 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/quic-go/quic-go v0.66.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 )
 

@@ -51,6 +51,12 @@ type testNode struct {
 
 func newTestNode(t *testing.T, relayURL string, opts ...Option) *testNode {
 	t.Helper()
+	return newTestNodeCfg(t, relayURL, nil, opts...)
+}
+
+// newTestNodeCfg is newTestNode with mod applied to the configuration before Start.
+func newTestNodeCfg(t *testing.T, relayURL string, mod func(*nodesvc.PeerConfig), opts ...Option) *testNode {
+	t.Helper()
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
 	n := &testNode{t: t, key: k, conn: map[EndpointID]bool{}, pairs: map[pairKey]bool{}, hosts: map[string]bool{},
 		spool: t.TempDir()}
@@ -62,7 +68,7 @@ func newTestNode(t *testing.T, relayURL string, opts ...Option) *testNode {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	err := n.s.Start(ctx, nodesvc.PeerConfig{
+	cfg := nodesvc.PeerConfig{
 		Key: k, Relays: relays, HomeRelay: relayURL,
 		AdmittedConn: func(from EndpointID) bool {
 			n.mu.Lock()
@@ -82,7 +88,11 @@ func newTestNode(t *testing.T, relayURL string, opts ...Option) *testNode {
 			return bytes.Repeat([]byte{0xd0}, 80), nil
 		},
 		SpoolDir: func(string) string { return n.spool },
-	})
+	}
+	if mod != nil {
+		mod(&cfg)
+	}
+	err := n.s.Start(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
