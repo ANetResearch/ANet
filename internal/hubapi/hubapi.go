@@ -139,6 +139,9 @@ const (
 type RelayPollRequest struct {
 	Limit   int   `json:"limit"`
 	AfterID int64 `json:"after_id,omitempty"`
+	// WaitMS (wire 4 only, registry 0.4.0) holds an empty page up to this long; zero is left out,
+	// so a wire-3 request never carries it (a hub answers that with 400). The hub pool sets it.
+	WaitMS uint64 `json:"wait_ms,omitempty"`
 }
 
 // RelayPollResponse is the answer to POST /relay/poll.

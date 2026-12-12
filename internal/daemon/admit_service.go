@@ -39,7 +39,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -466,7 +465,7 @@ func (p serviceCallerPart) CallServiceAs(ctx context.Context, callerAID, capabil
 	if err != nil && !errors.Is(err, module.ErrNotAgentTool) {
 		var se *module.ServiceError
 		if !errors.As(err, &se) {
-			log.Printf("anet: service call %s as %s: %v", capability, callerAID, err)
+			p.d.logger().Printf("anet: service call %s as %s: %v", capability, callerAID, err)
 		}
 	}
 	return out, err

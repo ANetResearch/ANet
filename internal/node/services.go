@@ -1,0 +1,217 @@
+package node
+
+// services.go: the per-identity view of the node (nodesvc.IdentityHost), the peer stack's start,
+// and the status documents of the control API (3.5.4) and of anet status --json (3.5.5).
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base32"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
+	"github.com/ANetResearch/ANet/internal/version"
+)
+
+// identityHost is nodesvc.IdentityHost for one hosted identity.
+type identityHost struct {
+	n *Node
+	h *hosted
+}
+
+var _ nodesvc.IdentityHost = (*identityHost)(nil)
+
+func (ih *identityHost) Name() string          { return ih.h.name }
+func (ih *identityHost) Hubs() nodesvc.HubPool { return ih.n.hubs }
+func (ih *identityHost) AttachPeer(p nodesvc.PeerIdentity) {
+	ih.n.adm.attach(ih.h.name, p, ih.h.ownerCtx(ih.n))
+	ih.n.peerAdmission()
+}
+func (ih *identityHost) DetachPeer() {
+	ih.n.adm.detach(ih.h.name)
+	ih.n.peerAdmission()
+}
+func (ih *identityHost) PeerAdmissionChanged() {
+	ih.n.adm.changed(ih.h.name)
+	ih.n.peerAdmission()
+}
+
+func (ih *identityHost) Peer() nodesvc.PeerStack {
+	if ih.n.peerStateNow() != "running" {
+		return nil
+	}
+	return ih.n.peer
+}
+
+func (ih *identityHost) Summary(context.Context) nodesvc.NodeSummary {
+	return nodesvc.NodeSummary{Node: ih.n.brief(), Peer: ih.n.peerSummary()}
+}
+
+func (n *Node) setPeerState(s string) { n.peerState.Store(s) }
+
+// peerStateNow is the peer endpoint's state; "" before startPeer.
+func (n *Node) peerStateNow() string {
+	s, _ := n.peerState.Load().(string)
+	return s
+}
+
+// ownerCtx is a context carrying the identity's safego owner (security review F-6).
+func (h *hosted) ownerCtx(n *Node) context.Context {
+	h.mu.Lock()
+	octx := h.octx
+	h.mu.Unlock()
+	if octx == nil {
+		octx = safego.WithOwner(context.Background(), &identityOwner{n: n, h: h})
+	}
+	return octx
+}
+
+// peerAdmission tells a running peer stack that the admitted sets changed.
+func (n *Node) peerAdmission() {
+	if n.peer != nil && n.peerStateNow() == "running" {
+		n.peer.Admission()
+	}
+}
+
+// startPeer starts the peer endpoint when it is enabled and built in (3.5.3 peer.*, D10).
+func (n *Node) startPeer() {
+	switch {
+	case !n.cfg.Peer.Enabled:
+		n.setPeerState("off")
+		return
+	case n.peer == nil:
+		n.setPeerState("unavailable")
+		return
+	case n.peerKey == nil:
+		n.setPeerState("failed")
+		return
+	}
+	relays := n.hubs.Relays()
+	err := n.peer.Start(n.ctx, nodesvc.PeerConfig{
+		Key: n.peerKey, Relays: relays, HomeRelay: homeRelay(relays), Port: n.cfg.Peer.Port,
+		IPv6: n.cfg.Peer.IPv6, LAN: n.cfg.Peer.LAN, PortMap: n.cfg.Peer.PortMap,
+		RelayMaxEnvelope: n.cfg.Peer.RelayMaxEnvelope,
+		AdmittedConn:     n.adm.conn, AdmittedPair: n.adm.pair, Inbound: n.adm.inbound,
+		Events:    func(nodesvc.PeerEvent) {},
+		IdleClose: 60 * time.Second, KeepAlive: 5 * time.Second, RetireRelay: 30 * time.Second,
+	})
+	if err != nil {
+		n.logf("node: peer endpoint: %v", oneLine(err))
+		n.setPeerState("failed")
+		return
+	}
+	n.setPeerState("running")
+}
+
+// IdentityStatus is one identity in POST /node/status.
+type IdentityStatus struct {
+	Name        string          `json:"name"`
+	AID         string          `json:"aid,omitempty"`
+	State       string          `json:"state"`
+	ControlAddr string          `json:"control_addr,omitempty"`
+	DataDir     string          `json:"data_dir,omitempty"`
+	Since       time.Time       `json:"since,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Panics      []safego.Record `json:"panics,omitempty"`
+}
+
+// Status is POST /node/status.
+type Status struct {
+	Version    string    `json:"version"`
+	PID        int       `json:"pid"`
+	Started    time.Time `json:"started"`
+	Home       string    `json:"home"`
+	Standalone bool      `json:"standalone"`
+	Supervisor string    `json:"supervisor"`
+	// ServiceEnv names the variables the service manager was given through ANET_SERVICE_ENV
+	// (names only, never values; re-check R-2).
+	ServiceEnv []string              `json:"service_env,omitempty"`
+	Identities []IdentityStatus      `json:"identities"`
+	Hubs       []nodesvc.HubStatus   `json:"hubs"`
+	Peer       nodesvc.PeerSummary   `json:"peer"`
+	Pool       nodesvc.HubPoolStatus `json:"-"`
+}
+
+func (n *Node) identityStatus(h *hosted) IdentityStatus {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := IdentityStatus{Name: h.name, AID: h.aid, State: h.state, DataDir: h.layout.Root, Since: h.since, Reason: h.reason}
+	if st.State == "" {
+		st.State = StateStopped
+	}
+	if st.State == StateRunning || st.State == StateStarting || st.State == StateStopping {
+		st.ControlAddr = daemon.LocalControlAddr(h.layout)
+	}
+	for _, p := range h.panics {
+		p.Stack = "" // the stack is in node.log; the status says where and what
+		st.Panics = append(st.Panics, p)
+	}
+	return st
+}
+
+// Status is the node's state now.
+func (n *Node) Status() Status {
+	n.mu.Lock()
+	names := sortedNames(n.ids)
+	hs := make([]*hosted, 0, len(names))
+	for _, name := range names {
+		hs = append(hs, n.ids[name])
+	}
+	n.mu.Unlock()
+	st := Status{Version: version.V, PID: os.Getpid(), Started: n.started, Home: n.l.Root, Standalone: n.l.Standalone,
+		Supervisor: n.opts.Supervisor, ServiceEnv: n.serviceEnv, Identities: []IdentityStatus{}}
+	for _, h := range hs {
+		st.Identities = append(st.Identities, n.identityStatus(h))
+	}
+	st.Pool = n.hubs.Status()
+	st.Hubs = st.Pool.Hubs
+	if st.Hubs == nil {
+		st.Hubs = []nodesvc.HubStatus{}
+	}
+	st.Peer = n.peerSummary()
+	return st
+}
+
+func (n *Node) brief() nodesvc.NodeBrief {
+	b := nodesvc.NodeBrief{PID: os.Getpid(), Version: version.V, Started: n.started, Standalone: n.l.Standalone,
+		Identities: []nodesvc.HostedIdentityRef{}}
+	n.mu.Lock()
+	names := sortedNames(n.ids)
+	for _, name := range names {
+		h := n.ids[name]
+		h.mu.Lock()
+		s := h.state
+		h.mu.Unlock()
+		b.Identities = append(b.Identities, nodesvc.HostedIdentityRef{Name: name, State: s})
+	}
+	n.mu.Unlock()
+	return b
+}
+
+// endpointText is the endpoint ID as anet prints it: base32, lower case, no padding.
+func endpointText(id nodesvc.EndpointID) string {
+	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(id[:]))
+}
+
+func (n *Node) peerSummary() nodesvc.PeerSummary {
+	ps := nodesvc.PeerSummary{Enabled: n.cfg.Peer.Enabled, State: n.peerStateNow()}
+	if ps.State == "" {
+		ps.State = "unavailable"
+	}
+	if n.peerKey != nil && n.cfg.Peer.Enabled {
+		var id nodesvc.EndpointID
+		copy(id[:], n.peerKey.Public().(ed25519.PublicKey))
+		ps.Endpoint = endpointText(id)
+	}
+	if n.peer != nil && n.peerStateNow() == "running" {
+		if loc, ok := n.peer.Local(); ok {
+			ps.Relay = loc.Relay
+		}
+		ps.Conns = n.peer.Stats().Conns
+	}
+	return ps
+}

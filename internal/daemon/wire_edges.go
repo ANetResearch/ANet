@@ -17,7 +17,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"log"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/delegation"
@@ -214,9 +213,9 @@ func (d *Daemon) carryOutRequestedCancel(ctx context.Context, ixID string) bool 
 	if !requested {
 		return false
 	}
-	log.Printf("anet: %s: the payment did not go through; carrying out the cancel sent while it was pending", ixID)
+	d.logger().Printf("anet: %s: the payment did not go through; carrying out the cancel sent while it was pending", ixID)
 	if _, err := d.CancelTask(ctx, ixID); err != nil && !errors.Is(err, ErrNotCancelable) {
-		log.Printf("anet: %s: carry out the pending cancel: %v", ixID, err)
+		d.logger().Printf("anet: %s: carry out the pending cancel: %v", ixID, err)
 	}
 	return true
 }

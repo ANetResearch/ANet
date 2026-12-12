@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -82,7 +81,7 @@ func (d *Daemon) startModules(ctx context.Context, cfg Config) error {
 		}
 	}
 	if names := d.avail.Compiled(); len(names) > 0 {
-		log.Printf("anet: modules compiled in: %s (started: %d; without: %s)",
+		d.logger().Printf("anet: modules compiled in: %s (started: %d; without: %s)",
 			strings.Join(names, ","), len(d.modules), strings.Join(d.avail.Without(), ","))
 	}
 	return nil
@@ -165,7 +164,7 @@ func (d *Daemon) stopModules(ctx context.Context) {
 	defer cancel()
 	for i := len(d.modules) - 1; i >= 0; i-- {
 		if err := d.modules[i].Stop(ctx); err != nil {
-			log.Printf("anet: module %s: stop: %v", d.modules[i].Name(), err)
+			d.logger().Printf("anet: module %s: stop: %v", d.modules[i].Name(), err)
 		}
 	}
 }
@@ -216,7 +215,7 @@ func (h moduleHost) grants(g module.Grant) bool { return grantedTo(h.name, g) }
 
 // deny records a call of a method that has no result to refuse with.
 func (h moduleHost) deny(what string) {
-	log.Printf("anet: module %s: %s is not granted", h.name, what)
+	h.d.logger().Printf("anet: module %s: %s is not granted", h.name, what)
 	if h.st == nil {
 		return
 	}
@@ -277,7 +276,7 @@ func (h moduleHost) ResolveKEL(aid string) ([]identity.SignedEvent, bool) {
 	}
 	if row, err := h.d.ix.PeerIdentity(aid); err == nil && row.PinnedReason == "" {
 		if err := h.d.notePeer(aid, nil, nil, interactions.PinIssuer, false); err != nil {
-			log.Printf("anet: pin %s: %v", aid, err)
+			h.d.logger().Printf("anet: pin %s: %v", aid, err)
 		}
 	}
 	return kel, true
@@ -376,7 +375,7 @@ func (d *Daemon) statusMembers(out map[string]any) {
 			continue // the module has no member to show now (auto-reply not configured)
 		}
 		if !info.MayStatus(key) {
-			log.Printf("anet: module %s: /status member %q is not in its name-table row; dropped", m.Name(), key)
+			d.logger().Printf("anet: module %s: /status member %q is not in its name-table row; dropped", m.Name(), key)
 			continue
 		}
 		out[key] = v

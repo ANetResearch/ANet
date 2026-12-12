@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"mime"
 	"strings"
 	"time"
@@ -272,7 +271,7 @@ func (d *Daemon) delegateCapabilityCtx(ctx context.Context, id, providerAID, cap
 		"request_cid":    requestCID,
 		"capability":     capID,
 	}); lerr != nil {
-		log.Printf("anet: capability delegation evidence ledger: %v", lerr)
+		d.logger().Printf("anet: capability delegation evidence ledger: %v", lerr)
 	}
 	if err := d.firstDelivery(ctx, id, qid); err != nil {
 		return "", err
@@ -407,7 +406,7 @@ func (d *Daemon) tryCapabilityPaid(ctx context.Context, interactionID, capID str
 	}
 	ix, err := d.ix.Get(interactionID)
 	if err != nil {
-		log.Printf("anet: capability %s: load interaction: %v", capID, err)
+		d.logger().Printf("anet: capability %s: load interaction: %v", capID, err)
 		return false
 	}
 	if ix.IsTerminal() {
@@ -493,7 +492,7 @@ func (d *Daemon) tryCapabilityPaid(ctx context.Context, interactionID, capID str
 		CallerAID: ix.PeerAID, Via: provider.ViaRelay, Files: files})
 	res.latencyMS = time.Since(started).Milliseconds()
 	if d.cutOffByStop(err, eff) {
-		log.Printf("anet: %s: %s was cut off by the daemon stopping; no result recorded", interactionID, capID)
+		d.logger().Printf("anet: %s: %s was cut off by the daemon stopping; no result recorded", interactionID, capID)
 		return false
 	}
 	var opts resultOpts
@@ -506,7 +505,7 @@ func (d *Daemon) tryCapabilityPaid(ctx context.Context, interactionID, capID str
 		// the code, no message: its own node renders the sentence. What the
 		// far side said (ANetLink's C1 code, the socket it could not reach)
 		// stays in this log.
-		log.Printf("anet: %q: %q: %v", interactionID, capID, err)
+		d.logger().Printf("anet: %q: %q: %v", interactionID, capID, err)
 		res.Status, opts = providerRefusalOutcome(refused)
 	case isUnknown:
 		// Sent, and the answer lost — or the call's deadline passed while
@@ -676,7 +675,7 @@ func (d *Daemon) deliverCapabilityResult(_ context.Context, interactionID, capID
 	}
 	receiptBytes, err := d.signReceipt(ix, resultCID)
 	if err != nil {
-		log.Printf("anet: capability %s: sign receipt: %v", capID, err)
+		d.logger().Printf("anet: capability %s: sign receipt: %v", capID, err)
 		return false
 	}
 	// The key that signed the receipt travels in the sealed envelope (inner
@@ -715,11 +714,11 @@ func (d *Daemon) deliverCapabilityResult(_ context.Context, interactionID, capID
 		d.dropCallFiles(interactionID)
 	}
 	if errors.Is(err, interactions.ErrTerminal) {
-		log.Printf("anet: capability %s: %s ended before its result; no result or receipt recorded", capID, interactionID)
+		d.logger().Printf("anet: capability %s: %s ended before its result; no result or receipt recorded", capID, interactionID)
 		return true
 	}
 	if err != nil {
-		log.Printf("anet: capability %s: store result: %v", capID, err)
+		d.logger().Printf("anet: capability %s: store result: %v", capID, err)
 		return false
 	}
 	// The chain records the provenance, not just the outcome — the same
@@ -745,14 +744,14 @@ func (d *Daemon) deliverCapabilityResult(_ context.Context, interactionID, capID
 		}
 	}
 	if _, lerr := d.ledger.Append(EvCapabilityEffect, ev); lerr != nil {
-		log.Printf("anet: capability %s: evidence ledger: %v", capID, lerr)
+		d.logger().Printf("anet: capability %s: evidence ledger: %v", capID, lerr)
 	}
 	if !discard {
 		d.publishMessage(interactionID, seq, interactions.MsgText)
 	}
 	d.publishResult(interactionID)
 	if err := d.deliverQueued(ctx, id); err != nil {
-		log.Printf("anet: capability %s: result for %s queued for delivery: %v", capID, interactionID, err)
+		d.logger().Printf("anet: capability %s: result for %s queued for delivery: %v", capID, interactionID, err)
 	}
 	return true
 }
@@ -827,7 +826,7 @@ func (d *Daemon) recoverInterrupted() {
 	list, err := d.ix.ListAll(interactions.ListFilter{Role: interactions.RoleInbound,
 		States: []interactions.State{interactions.StateSubmitted, interactions.StateWorking}})
 	if err != nil {
-		log.Printf("anet: startup recovery: %v", err)
+		d.logger().Printf("anet: startup recovery: %v", err)
 		return
 	}
 	ps := d.readPeers()
@@ -853,16 +852,16 @@ func (d *Daemon) recoverInterrupted() {
 		case leftoverRerun:
 			if ix.PayState != interactions.PayCompleted {
 				if ps.denied(ix.PeerAID) {
-					log.Printf("anet: %s: %s was cut off by a restart; its peer is denied, so it is not run again", ix.ID, capID)
+					d.logger().Printf("anet: %s: %s was cut off by a restart; its peer is denied, so it is not run again", ix.ID, capID)
 					continue
 				}
 				if ix.Trust == interactions.TrustPeer && !ps.allowed(ix.PeerAID) {
-					log.Printf("anet: %s: %s was cut off by a restart; its peer is no longer allowed, so it is not run again", ix.ID, capID)
+					d.logger().Printf("anet: %s: %s was cut off by a restart; its peer is no longer allowed, so it is not run again", ix.ID, capID)
 					continue
 				}
 			}
 			ix, capID, args := ix, capID, args
-			log.Printf("anet: %s: %s was cut off by a restart; running it again", ix.ID, capID)
+			d.logger().Printf("anet: %s: %s was cut off by a restart; running it again", ix.ID, capID)
 			d.goBackground(func() { d.runCapabilityCall(ix.ID, capID, args, nil) })
 		case leftoverInterrupted:
 			d.reportInterrupted(ix, capID)
@@ -881,7 +880,7 @@ func (d *Daemon) reportInterrupted(ix *interactions.Interaction, capID string) {
 		Status:     string(effect.Unverified),
 		Message:    "the provider stopped while this call was running; whether its effect happened is not known",
 	}, nil, resultOpts{state: interactions.StateFailed, reason: "interrupted"})
-	log.Printf("anet: %s: %s was interrupted by a restart; reported as failed, effect unverified", ix.ID, capID)
+	d.logger().Printf("anet: %s: %s was interrupted by a restart; reported as failed, effect unverified", ix.ID, capID)
 }
 
 // decodeTaskDoc decodes stored TaskDoc bytes (the request of an

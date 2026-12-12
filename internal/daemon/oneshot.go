@@ -22,7 +22,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 
@@ -201,7 +200,7 @@ func (d *Daemon) sealOneShot(ctx context.Context, kind oneShotKind, to, ix strin
 	var none AccessChoice
 	spec, ok := oneShotSpecOf(kind)
 	if !ok || checkOneShotBody(kind, body) != nil {
-		log.Printf("anet: a one-shot envelope to %s that is not one of the three (kind %d) was not sent", to, kind)
+		d.logger().Printf("anet: a one-shot envelope to %s that is not one of the three (kind %d) was not sent", to, kind)
 		return nil, none, oneShotWhyBody
 	}
 	now := d.nowMS()
@@ -209,7 +208,7 @@ func (d *Daemon) sealOneShot(ctx context.Context, kind oneShotKind, to, ix strin
 	if spec.twoLayers {
 		var err error
 		if ixk, err = d.ixKeysForSeal(ix); err != nil {
-			log.Printf("anet: %s: a preview frame to %s: %v", ix, to, err)
+			d.logger().Printf("anet: %s: a preview frame to %s: %v", ix, to, err)
 			return nil, none, oneShotWhySeal
 		}
 		if ixk.peer == nil || ixk.own == nil {
@@ -239,7 +238,7 @@ func (d *Daemon) sealOneShot(ctx context.Context, kind oneShotKind, to, ix strin
 		// leaves (SSR-D10); no capability, no request: its answer could not
 		// come back.
 		if grant, err = d.cardGetGrant(to, ix, now); err != nil {
-			log.Printf("anet: %s: a price card request to %s: %v", ix, to, err)
+			d.logger().Printf("anet: %s: a price card request to %s: %v", ix, to, err)
 			return nil, none, oneShotWhyGrant
 		}
 	}
@@ -253,7 +252,7 @@ func (d *Daemon) sealOneShot(ctx context.Context, kind oneShotKind, to, ix strin
 		case errors.Is(err, errNoRecipientKeys):
 			return nil, none, oneShotWhyKeys
 		}
-		log.Printf("anet: %s: seal a one-shot envelope to %s: %v", ix, to, err)
+		d.logger().Printf("anet: %s: seal a one-shot envelope to %s: %v", ix, to, err)
 		return nil, none, oneShotWhySeal
 	}
 	clear(sv.ackKey[:]) // no token comes back for a one-shot envelope (ENG-O10)
@@ -268,7 +267,7 @@ func (d *Daemon) sealOneShot(ctx context.Context, kind oneShotKind, to, ix strin
 		wire, err = seal.SetAccess(env, access)
 	}
 	if err != nil {
-		log.Printf("anet: %s: the credential of a one-shot envelope to %s: %v", ix, to, err)
+		d.logger().Printf("anet: %s: the credential of a one-shot envelope to %s: %v", ix, to, err)
 		return nil, none, oneShotWhyAccess
 	}
 	return wire, choice, ""

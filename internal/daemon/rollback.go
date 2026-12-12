@@ -36,7 +36,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -112,14 +111,14 @@ func (d *Daemon) answerKeysRollback(ctx context.Context, hubURL string, storedSe
 		m := &rollbackMark{At: now, StoredSeq: storedSeq, Logged: true, Silent: true}
 		ans, err := d.followStoredSeq(hubURL, storedSeq, m)
 		if ans == rollbackResend {
-			log.Printf("anet: %s holds key set seq %d of this identity, which this new data directory follows", hubURL, storedSeq)
+			d.logger().Printf("anet: %s holds key set seq %d of this identity, which this new data directory follows", hubURL, storedSeq)
 		}
 		return ans, err
 	}
 	check, why := d.checkStoredKeySet(ctx, hubURL, storedSeq)
 	switch check {
 	case setUnavailable:
-		log.Printf("anet: %s answered keys_rollback (seq %d) and its directory could not be read to check it: %v (anet tries again on its own)",
+		d.logger().Printf("anet: %s answered keys_rollback (seq %d) and its directory could not be read to check it: %v (anet tries again on its own)",
 			hubURL, storedSeq, why)
 		return rollbackRetryLater, why
 	case setSignedElsewhere:
@@ -156,7 +155,7 @@ func (d *Daemon) followStoredSeq(hubURL string, storedSeq uint64, mark *rollback
 	in.hold = d.keysHeld()
 	adopted, err := d.enc.adoptStoredSeq(storedSeq, in, mark)
 	if err != nil {
-		log.Printf("anet: sign a key set above the one %s holds: %v", hubURL, err)
+		d.logger().Printf("anet: sign a key set above the one %s holds: %v", hubURL, err)
 		return rollbackNotFollowed, err
 	}
 	if !adopted {
@@ -282,7 +281,7 @@ func (d *Daemon) rollBack(storedSeq uint64, prev *rollbackMark, now uint64) erro
 	if prev != nil {
 		m.PrevAt = prev.At
 	}
-	log.Printf("anet: the hub holds key set seq %d, which this identity signed and this node did not (it signed up to %d): "+
+	d.logger().Printf("anet: the hub holds key set seq %d, which this identity signed and this node did not (it signed up to %d): "+
 		"this node's data went back, from a restored backup or a copy of the data directory running elsewhere; "+
 		"ending %d task(s) in flight and making new encryption keys", storedSeq, last, tasks)
 	if err := d.enc.setRollback(m); err != nil { // step 1
@@ -401,7 +400,7 @@ func (d *Daemon) finishLeftRollback() {
 		return
 	}
 	if err := d.finishRollback(*m); err != nil {
-		log.Printf("anet: finish handling the local state rollback found earlier: %v (anet tries again at its next publication)", err)
+		d.logger().Printf("anet: finish handling the local state rollback found earlier: %v (anet tries again at its next publication)", err)
 	}
 }
 

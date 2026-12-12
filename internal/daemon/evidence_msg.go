@@ -16,8 +16,6 @@ package daemon
 // and every chain append is a signature and an fsync.
 
 import (
-	"log"
-
 	"github.com/ANetResearch/ANetCore/anetcid"
 
 	"github.com/ANetResearch/ANet/internal/evtypes"
@@ -113,11 +111,11 @@ func (d *Daemon) recordMessage(typ string, ix *interactions.Interaction, msgID, 
 	}
 	ev, err := messageEvidence(ix.ID, msgID, kind, payload, attachments)
 	if err != nil {
-		log.Printf("anet: %s: message evidence: %v", ix.ID, err)
+		d.logger().Printf("anet: %s: message evidence: %v", ix.ID, err)
 		return
 	}
 	if _, err := d.ledger.Append(typ, ev); err != nil {
-		log.Printf("anet: %s: message evidence: %v", ix.ID, err)
+		d.logger().Printf("anet: %s: message evidence: %v", ix.ID, err)
 	}
 }
 
@@ -171,6 +169,6 @@ func (d *Daemon) appendMessageWindow(typ string, w msgWindow, start, end int64) 
 		"aggregated": true, "window_start": start, "window_end": end,
 		"count": w.count, "bytes": w.bytes, "by_trust": w.byTrust, "first_aids": w.aids,
 	}); err != nil {
-		log.Printf("anet: message summary evidence: %v", err)
+		d.logger().Printf("anet: message summary evidence: %v", err)
 	}
 }

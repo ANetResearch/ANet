@@ -9,7 +9,6 @@ package daemon
 
 import (
 	"errors"
-	"log"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/delegation"
@@ -33,7 +32,7 @@ func (d *Daemon) scanUnconfirmed(now int64, after time.Duration) []string {
 		page, err := d.ix.HandedDelegations(cutoff, cur, noResponseBatch)
 		if err != nil {
 			if d.ctx.Err() == nil {
-				log.Printf("anet: unconfirmed delegations: %v", err)
+				d.logger().Printf("anet: unconfirmed delegations: %v", err)
 			}
 			return nil
 		}
@@ -101,7 +100,7 @@ func (d *Daemon) giveUpUnconfirmed(id int64, cutoff int64) bool {
 		return err
 	})
 	if err != nil {
-		log.Printf("anet: give up the unconfirmed delegation %d: %v", id, err)
+		d.logger().Printf("anet: give up the unconfirmed delegation %d: %v", id, err)
 		return false
 	}
 	if row == nil {
@@ -114,7 +113,7 @@ func (d *Daemon) giveUpUnconfirmed(id int64, cutoff int64) bool {
 		return false
 	}
 	d.noteDelivery(row.IX)
-	log.Printf("anet: %s: %s did not confirm the delegation within no_response_after; failed (delivery_unconfirmed), "+
+	d.logger().Printf("anet: %s: %s did not confirm the delegation within no_response_after; failed (delivery_unconfirmed), "+
 		"a cancel follows (row %d)", row.IX, row.ToAID, cancelID)
 	return true
 }

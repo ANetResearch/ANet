@@ -33,20 +33,20 @@ func convert[T any](v any) (T, error) {
 }
 
 // sdkTask converts a projected task.
-func sdkTask(t module.Task) (*a2a.Task, error) {
+func sdkTask(lg *log.Logger, t module.Task) (*a2a.Task, error) {
 	out, err := convert[a2a.Task](t)
 	if err != nil {
-		log.Printf("anet: a2a: task %s does not convert: %v", t.ID, err)
+		stdOr(lg).Printf("anet: a2a: task %s does not convert: %v", t.ID, err)
 		return nil, a2a.NewError(a2a.ErrInternalError, "the task could not be encoded")
 	}
 	return &out, nil
 }
 
 // sdkEvent converts one projected stream item.
-func sdkEvent(e module.TaskEvent) (a2a.Event, error) {
+func sdkEvent(lg *log.Logger, e module.TaskEvent) (a2a.Event, error) {
 	sr, err := convert[a2a.StreamResponse](e)
 	if err != nil || sr.Event == nil {
-		log.Printf("anet: a2a: stream event does not convert: %v", err)
+		stdOr(lg).Printf("anet: a2a: stream event does not convert: %v", err)
 		return nil, a2a.NewError(a2a.ErrInternalError, "a task event could not be encoded")
 	}
 	return sr.Event, nil
@@ -73,7 +73,7 @@ func shapeMessage(m *a2a.Message) (a2ashape.Message, error) {
 // error, a hub reply, a path — stays in the daemon's log, and TaskNotFound
 // reads the same whether the task does not exist or belongs to another
 // agent [C17].
-func toSDKError(err error) error {
+func toSDKError(lg *log.Logger, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -119,10 +119,10 @@ func toSDKError(err error) error {
 	case a2ashape.ErrPushNotificationNotSupported.Name:
 		return a2a.NewError(a2a.ErrPushNotificationNotSupported, "push notifications are not supported")
 	case a2ashape.ErrUnavailable.Name:
-		log.Printf("anet: a2a: network unavailable: %v", err)
+		stdOr(lg).Printf("anet: a2a: network unavailable: %v", err)
 		return a2a.NewError(a2a.ErrServerError, "the network cannot be reached from this node right now; try again later")
 	}
-	log.Printf("anet: a2a: %v", err)
+	stdOr(lg).Printf("anet: a2a: %v", err)
 	return a2a.NewError(a2a.ErrInternalError, "internal error")
 }
 
@@ -151,4 +151,12 @@ func sdkErrorOf(rpc, status int) error {
 		return a2a.ErrServerError
 	}
 	return a2a.ErrInternalError
+}
+
+// stdOr is lg, or the standard logger when there is none (the identity's logger, see Module.logger).
+func stdOr(lg *log.Logger) *log.Logger {
+	if lg != nil {
+		return lg
+	}
+	return log.Default()
 }

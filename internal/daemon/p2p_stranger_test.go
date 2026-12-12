@@ -35,7 +35,9 @@ func TestP2PAddrRefusesStrangerGrant(t *testing.T) {
 	}
 }
 
-// A peer on the allow list that sent the same grant is dialled at its address.
+// A peer on the allow list that sent the same grant: 0.3.x dialled it at the address of Grant key
+// 5. Key 5 is retired in wire 4 (ANetCore v0.17.0): issueNow writes no address and a received one is
+// dropped, so no address is learned from a grant (internal/peerlink, D3, replaces this path).
 func TestP2PAddrAllowedPeerKept(t *testing.T) {
 	_, sender, recv := registeredPair(t)
 	setPolicy(t, recv, PolicyOpen)
@@ -49,7 +51,7 @@ func TestP2PAddrAllowedPeerKept(t *testing.T) {
 	if !recv.readPeers().allowed(sender.AID()) {
 		t.Skip("pair is not allow-listed in this fixture")
 	}
-	if got, ok := p2pHost(recv).P2PAddr(sender.AID()); !ok || got != addr {
-		t.Fatalf("allowed peer: %q %v", got, ok)
+	if got, ok := p2pHost(recv).P2PAddr(sender.AID()); ok || got != "" {
+		t.Fatalf("allowed peer: %q %v; a wire-4 grant carries no direct address (%s was asked for)", got, ok, addr)
 	}
 }

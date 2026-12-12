@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"strings"
 	"unicode"
@@ -128,7 +127,7 @@ func (m *Module) callAs(ctx context.Context, c *Capability, caller, via string, 
 	req, sent := provider.TrackSent(req)
 	resp, err := be.cli.Do(req)
 	if err != nil {
-		log.Printf("service: %s (as %s): %v", c.ID, caller, err)
+		m.logger().Printf("service: %s (as %s): %v", c.ID, caller, err)
 		if sent() {
 			// It may have reached the service: timeout or connection_lost,
 			// never "did not happen".
@@ -141,11 +140,11 @@ func (m *Module) callAs(ctx context.Context, c *Capability, caller, via string, 
 	defer resp.Body.Close()
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxReplyBytes))
 	if rerr != nil {
-		log.Printf("service: %s (as %s): HTTP %d, then %v", c.ID, caller, resp.StatusCode, rerr)
+		m.logger().Printf("service: %s (as %s): HTTP %d, then %v", c.ID, caller, resp.StatusCode, rerr)
 		return nil, &module.ServiceError{Code: provider.AnswerLost(rerr).Reason}
 	}
 	if ref := refusalOf(resp, raw, c.ID); ref != nil {
-		log.Printf("service: %s (as %s): HTTP %d: %s", c.ID, caller, resp.StatusCode, snippet(raw))
+		m.logger().Printf("service: %s (as %s): HTTP %d: %s", c.ID, caller, resp.StatusCode, snippet(raw))
 		se := &module.ServiceError{Code: ref.Reason}
 		if ref.Verbatim {
 			se.Message = serviceMessage(raw)
@@ -153,12 +152,12 @@ func (m *Module) callAs(ctx context.Context, c *Capability, caller, via string, 
 		return nil, se
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		log.Printf("service: %s (as %s): HTTP %d: %s", c.ID, caller, resp.StatusCode, snippet(raw))
+		m.logger().Printf("service: %s (as %s): HTTP %d: %s", c.ID, caller, resp.StatusCode, snippet(raw))
 		return nil, &module.ServiceError{Code: "backend_failed"}
 	}
 	var reply map[string]json.RawMessage
 	if json.Unmarshal(raw, &reply) != nil || reply == nil {
-		log.Printf("service: %s (as %s): reply is not a JSON object: %s", c.ID, caller, snippet(raw))
+		m.logger().Printf("service: %s (as %s): reply is not a JSON object: %s", c.ID, caller, snippet(raw))
 		return nil, &module.ServiceError{Code: "backend_failed"}
 	}
 	return json.RawMessage(bytes.TrimSpace(raw)), nil

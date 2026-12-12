@@ -42,7 +42,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -361,7 +360,7 @@ func (d *Daemon) setupMbox(ringEpoch uint64) error {
 		d.mboxSt.pendingFail = 1
 		d.mboxSt.pendingAt = time.Now().Add(mboxRetryAfter(1))
 		d.mboxSt.mu.Unlock()
-		log.Printf("%v (%v)", errMboxPending, err)
+		d.logger().Printf("%v (%v)", errMboxPending, err)
 	}
 	return nil
 }
@@ -388,7 +387,7 @@ func (d *Daemon) makeFirstMbox(ctx context.Context, ringEpoch uint64) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("anet: made the mailbox signing key, number %d", m.Epoch)
+	d.logger().Printf("anet: made the mailbox signing key, number %d", m.Epoch)
 	return nil
 }
 
@@ -482,7 +481,7 @@ func (d *Daemon) healMboxEpoch(ctx context.Context, hub string) bool {
 	stored, found, err := d.hubStoredMbox(ctx, hub)
 	if err != nil || !found {
 		if err != nil {
-			log.Printf("anet: read the mailbox signing key %s stores for this node: %v", hub, err)
+			d.logger().Printf("anet: read the mailbox signing key %s stores for this node: %v", hub, err)
 		}
 		return false
 	}
@@ -504,10 +503,10 @@ func (d *Daemon) healMboxEpoch(ctx context.Context, hub string) bool {
 		m, err = d.rotateMboxAboveTx(tx, stored.Epoch)
 		return err
 	}); err != nil {
-		log.Printf("anet: replace the mailbox signing key %s does not take: %v", hub, err)
+		d.logger().Printf("anet: replace the mailbox signing key %s does not take: %v", hub, err)
 		return false
 	}
-	log.Printf("anet: %s holds mailbox signing key number %d, which this node's (number %d) does not follow; "+
+	d.logger().Printf("anet: %s holds mailbox signing key number %d, which this node's (number %d) does not follow; "+
 		"anet made number %d and publishes its keys again", hub, stored.Epoch, cur.Epoch, m.Epoch)
 	return true
 }
@@ -652,7 +651,7 @@ func (d *Daemon) mboxTick(ctx context.Context, now time.Time) {
 			st.pendingFail++
 			st.pendingAt = now.Add(mboxRetryAfter(st.pendingFail))
 			st.mu.Unlock()
-			log.Printf("%v (%v)", errMboxPending, err)
+			d.logger().Printf("%v (%v)", errMboxPending, err)
 			return
 		}
 		st.pending = false
@@ -674,7 +673,7 @@ func (d *Daemon) mboxTick(ctx context.Context, now time.Time) {
 	cctx, cancel := context.WithTimeout(ctx, hubCallTimeout)
 	defer cancel()
 	if err := d.republishKeys(cctx, hub); err != nil {
-		log.Printf("anet: this node's mailbox signing key is not registered at %s yet: %v (anet tries again on its own)", hub, err)
+		d.logger().Printf("anet: this node's mailbox signing key is not registered at %s yet: %v (anet tries again on its own)", hub, err)
 	}
 }
 
@@ -705,10 +704,10 @@ func (d *Daemon) pruneCaps() {
 	}
 	p, err := d.ix.PruneCaps(d.nowMS())
 	if err != nil {
-		log.Printf("anet: prune delivery credentials: %v", err)
+		d.logger().Printf("anet: prune delivery credentials: %v", err)
 		return
 	}
 	if p.HeldEvicted > 0 {
-		log.Printf("anet: held delivery credentials reached %d; dropped %d that expire first", interactions.MaxHeldCaps, p.HeldEvicted)
+		d.logger().Printf("anet: held delivery credentials reached %d; dropped %d that expire first", interactions.MaxHeldCaps, p.HeldEvicted)
 	}
 }

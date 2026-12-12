@@ -11,11 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"testing"
-
-	"github.com/ANetResearch/ANetCore/wire"
 
 	"github.com/ANetResearch/ANet/module"
 )
@@ -212,25 +208,15 @@ func TestFRAME3IsWhatTheEncoderWrites(t *testing.T) {
 	}
 }
 
-// Every line decodes and encodes back to itself; it has v 3; its members
-// are those of its row of the registry's frame table (never outcome, reason
-// or anything else); every row has a line; the dack is 107 characters and
-// decodes to the seeded 80 bytes; the envelope to the seeded envelope.
+// Every line decodes and encodes back to itself; it has v 3 and its op; the dack is 107 characters
+// and decodes to the seeded 80 bytes; the envelope to the seeded envelope. (The registry's frame
+// table, which also fixed each row's members, is retired in registry 0.4.0, ANetCore v0.17.0,
+// together with this module, which internal/peerlink replaces.)
 func TestFRAME3(t *testing.T) {
 	g := loadFrame3(t)
 	if g.Version != WireVersion {
 		t.Fatalf("golden version %d, WireVersion %d", g.Version, WireVersion)
 	}
-	reg := wire.MustLoad().P2P
-	if reg.Version != WireVersion {
-		t.Fatalf("the registry says frame version %d, this module speaks %d", reg.Version, WireVersion)
-	}
-	type rowKey struct{ op, dir string }
-	rows := map[rowKey]*wire.Frame{}
-	for _, f := range reg.Frames {
-		rows[rowKey{f.Op, f.Dir}] = f
-	}
-	covered := map[rowKey]bool{}
 	wantEnv, _ := hex.DecodeString(g.Values.EnvelopeHex)
 	wantDAck, _ := hex.DecodeString(g.Values.DAckHex)
 	if !bytes.Equal(wantEnv, frame3Envelope()) || !bytes.Equal(wantDAck, frame3DAck()) {
@@ -238,12 +224,6 @@ func TestFRAME3(t *testing.T) {
 	}
 	for _, gl := range g.Frames {
 		name := gl.Op + " (" + gl.Dir + ") " + gl.Case
-		row := rows[rowKey{gl.Op, gl.Dir}]
-		if row == nil {
-			t.Errorf("%s: no such row in the registry's p2p frame table", name)
-			continue
-		}
-		covered[rowKey{gl.Op, gl.Dir}] = true
 		var f frame
 		if err := json.Unmarshal([]byte(gl.Line), &f); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -262,22 +242,6 @@ func TestFRAME3(t *testing.T) {
 		if f.Op != wantOp {
 			t.Errorf("%s: op %q", name, f.Op)
 		}
-		var members map[string]json.RawMessage
-		_ = json.Unmarshal([]byte(gl.Line), &members)
-		allowed := map[string]bool{"op": true}
-		for _, m := range append(append([]string(nil), row.Fields...), row.May...) {
-			allowed[m] = true
-		}
-		for m := range members {
-			if !allowed[m] {
-				t.Errorf("%s: member %q is not in its registry row %v + %v", name, m, row.Fields, row.May)
-			}
-		}
-		for _, m := range row.Fields {
-			if _, ok := members[m]; !ok {
-				t.Errorf("%s: lacks member %q of its registry row", name, m)
-			}
-		}
 		if f.DAck != "" {
 			d, err := decodeB64(f.DAck)
 			if len(f.DAck) != 107 || err != nil || !bytes.Equal(d, wantDAck) {
@@ -287,28 +251,6 @@ func TestFRAME3(t *testing.T) {
 		if f.Envelope != "" {
 			if e, err := decodeB64(f.Envelope); err != nil || !bytes.Equal(e, wantEnv) {
 				t.Errorf("%s: envelope does not decode to the seeded one (%v)", name, err)
-			}
-		}
-	}
-	var missing []string
-	for k := range rows {
-		if !covered[k] {
-			missing = append(missing, k.op+" ("+k.dir+")")
-		}
-	}
-	sort.Strings(missing)
-	if len(missing) > 0 {
-		t.Errorf("registry rows without a golden line: %s", strings.Join(missing, "; "))
-	}
-	for _, r := range reg.Removed {
-		for _, gl := range g.Frames {
-			for _, word := range strings.Fields(r) {
-				if word == "frame" {
-					continue
-				}
-				if strings.Contains(gl.Line, `"`+word+`"`) {
-					t.Errorf("%s: carries %q, which v3 removed (%s)", gl.Op, word, r)
-				}
 			}
 		}
 	}

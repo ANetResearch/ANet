@@ -34,14 +34,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ANetResearch/ANet/module"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ANetResearch/ANet/module"
 
 	"github.com/ANetResearch/ANetCore/delegation"
 	"github.com/ANetResearch/ANetCore/tsir"
@@ -936,7 +936,7 @@ func (d *Daemon) flushInboundSummary(force bool) {
 			"window_start": start, "window_end": now, "count": refused,
 			"by_reason": refusedBy, "first_aids": refusedAIDs,
 		}); err != nil {
-			log.Printf("anet: refusal summary evidence: %v", err)
+			d.logger().Printf("anet: refusal summary evidence: %v", err)
 		}
 	}
 	if received > 0 {
@@ -944,7 +944,7 @@ func (d *Daemon) flushInboundSummary(force bool) {
 			"aggregated": true, "window_start": start, "window_end": now, "count": received,
 			"by_trust": receivedBy, "first_aids": receivedAIDs,
 		}); err != nil {
-			log.Printf("anet: received summary evidence: %v", err)
+			d.logger().Printf("anet: received summary evidence: %v", err)
 		}
 	}
 	d.appendMessageSummary(msgs, start, now)
@@ -1106,7 +1106,7 @@ func (d *Daemon) recordPolicyChange(field string, from, to any, extra map[string
 		ev[k] = v
 	}
 	if _, err := d.ledger.Append(EvPolicyChanged, ev); err != nil {
-		log.Printf("anet: policy change evidence: %v", err)
+		d.logger().Printf("anet: policy change evidence: %v", err)
 	}
 }
 
@@ -1287,7 +1287,7 @@ func (d *Daemon) RemovePeer(aid string) (PeerListResult, error) {
 func (d *Daemon) cancelForPolicy(ctx context.Context, aid string) (canceled, skippedPaid []string) {
 	list, err := d.ix.ListAll(interactions.ListFilter{PeerAID: aid, Active: true})
 	if err != nil {
-		log.Printf("anet: list interactions with %s: %v", aid, err)
+		d.logger().Printf("anet: list interactions with %s: %v", aid, err)
 		return nil, nil
 	}
 	for _, ix := range list {
@@ -1300,7 +1300,7 @@ func (d *Daemon) cancelForPolicy(ctx context.Context, aid string) (canceled, ski
 			continue
 		}
 		if _, err := d.CancelTask(ctx, ix.ID); err != nil {
-			log.Printf("anet: cancel %s after denying %s: %v", ix.ID, aid, err)
+			d.logger().Printf("anet: cancel %s after denying %s: %v", ix.ID, aid, err)
 			continue
 		}
 		canceled = append(canceled, ix.ID)

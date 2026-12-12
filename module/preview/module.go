@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -71,10 +72,10 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 	m.Previews.send = func(f Frame) { HandOver(ctx, seam, f) }
 	m.Previews.SetSeam(seam.Mode, seam.Published)
 	m.wg.Add(1)
-	go func() {
+	safego.Go(ctx, "preview.run", func() {
 		defer m.wg.Done()
 		m.Previews.Run(ctx, m.spawn(ctx))
-	}()
+	})
 	return nil
 }
 
@@ -86,10 +87,10 @@ func (m *Module) spawn(ctx context.Context) func(func()) {
 			return
 		}
 		m.wg.Add(1)
-		go func() {
+		safego.Go(ctx, "preview.frame", func() {
 			defer m.wg.Done()
 			f()
-		}()
+		})
 	}
 }
 

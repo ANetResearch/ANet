@@ -52,6 +52,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/node"
 	"github.com/ANetResearch/ANet/internal/release"
 	"github.com/ANetResearch/ANet/internal/version"
 )
@@ -102,8 +103,10 @@ type uninstaller struct {
 	// stopAll stops every daemon of anetHome, and running names the
 	// identities whose daemon still runs.
 	stopAll func() error
-	running func() []string
-	wired   func() []wiredAgent
+	// removeService takes the home's node off its service manager (nil: nothing to do).
+	removeService func()
+	running       func() []string
+	wired         func() []wiredAgent
 	// haveTTY reports whether a terminal can be opened; confirm asks on
 	// it (confirmOnTTY), with the tty_required action.
 	haveTTY func() bool
@@ -178,6 +181,14 @@ func runUninstall(rest []string) error {
 		anetHome:   daemon.AnetHome(),
 		identities: func() []daemon.IdentityInfo { ids, _ := daemon.ListIdentities(); return ids },
 		stopAll:    func() error { return runStop("", []string{"--all"}) },
+		removeService: func() {
+			nl := node.Layout{Root: daemon.AnetHome()}
+			if sm := node.SelectServiceManager(nl); sm != nil {
+				if err := sm.Remove(node.ServiceSpec{Name: node.ServiceName(nl.Root, accountHome()), Home: nl.Root}); err != nil {
+					fmt.Fprintf(errW(), "note: %v\n", err)
+				}
+			}
+		},
 		running: func() []string {
 			ids, _ := daemon.ListIdentities()
 			var out []string
@@ -284,6 +295,9 @@ func (u *uninstaller) run() error {
 		for still = u.running(); len(still) > 0 && time.Now().Before(deadline); still = u.running() {
 			time.Sleep(200 * time.Millisecond)
 		}
+	}
+	if len(still) == 0 && u.removeService != nil {
+		u.removeService()
 	}
 
 	var removed, failed, manual []string

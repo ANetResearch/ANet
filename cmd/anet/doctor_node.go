@@ -1,0 +1,92 @@
+package main
+
+// doctor_node.go: what anet doctor says about the node process (connectivity v2, 3.5): its
+// node.json, whether it runs, and the service manager that restarts it after a failure.
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/node"
+)
+
+// nodeChecks adds node.config, node.running and node.service.
+func nodeChecks(add func(id, status, detail, hint string), layout daemon.Layout) {
+	nl, _ := node.ForDataDir(layout.Root)
+	_, present, err := node.LoadConfig(nl)
+	var cr *node.ConfigRefusal
+	switch {
+	case errors.As(err, &cr):
+		add("node.config", stFail, strings.Join(cr.Sentences, " "), "the node does not start with this node.json")
+	case err != nil:
+		add("node.config", stFail, err.Error(), "")
+	case !present:
+		add("node.config", stInfo, "no "+nl.ConfigPath()+" yet; the node writes it at its first start", "")
+	default:
+		add("node.config", stOK, nl.ConfigPath(), "")
+	}
+	var st *node.Status
+	switch c, err := node.Dial(nl, 15*time.Second); {
+	case errors.Is(err, node.ErrNotRunning):
+		add("node.running", stInfo, "the node of "+nl.Root+" is not running", "anet up")
+	case err != nil:
+		add("node.running", stWarn, "the node holds its lock but cannot be reached: "+err.Error(), "anet logs")
+	default:
+		s, err := c.Status()
+		if err != nil {
+			add("node.running", stWarn, "the node holds its lock but does not answer: "+err.Error(), "anet logs")
+			break
+		}
+		st = &s
+		running := 0
+		for _, id := range s.Identities {
+			if id.State == node.StateRunning {
+				running++
+			}
+		}
+		add("node.running", stOK, fmt.Sprintf("pid %d, control %s, %d of %d identities running", s.PID, c.Addr(), running, len(s.Identities)), "")
+		for _, id := range s.Identities {
+			if id.State == node.StateFailed {
+				add("node.identity."+id.Name, stWarn, id.Name+" failed: "+id.Reason, "anet up "+id.Name)
+			}
+		}
+	}
+	if nl.Standalone {
+		add("node.service", stInfo, "a node of a data directory outside the anet home runs without a service manager", "")
+		return
+	}
+	sm := node.SelectServiceManager(nl)
+	if sm == nil {
+		add("node.service", stWarn, "no service manager runs the node ("+node.SupervisorEnv+"); it is not restarted after a fatal error", "")
+		return
+	}
+	if ok, why := sm.Usable(); !ok {
+		add("node.service", stWarn, sm.Kind()+" cannot run the node: "+why+"; it is not restarted after a fatal error", "")
+		return
+	}
+	svc := sm.Check(node.ServiceName(nl.Root, accountHome()))
+	extra := serviceEnvNote(st)
+	switch {
+	case st != nil && st.Supervisor == "":
+		add("node.service", stWarn, "the node runs without "+sm.Kind()+" (started directly); it is not restarted after a fatal error",
+			"anet stop --all && anet up")
+	case svc.Restarts > 0:
+		add("node.service", stWarn, fmt.Sprintf("%s %s: restarted %d times after a failure%s", sm.Kind(), svc.Name, svc.Restarts, extra), "anet logs")
+	case svc.Active:
+		add("node.service", stOK, sm.Kind()+" "+svc.Name+" ("+svc.Detail+")"+extra, "")
+	default:
+		add("node.service", stInfo, sm.Kind()+" "+svc.Name+" is not active; anet up starts it", "")
+	}
+}
+
+// serviceEnvNote names the variables the running node's service manager was given through
+// ANET_SERVICE_ENV (names only, never values), for the node.service line; "" when none.
+func serviceEnvNote(st *node.Status) string {
+	if st == nil || len(st.ServiceEnv) == 0 {
+		return ""
+	}
+	return "; " + node.ServiceEnvList + " passes " + strings.Join(st.ServiceEnv, ", ")
+}

@@ -48,7 +48,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -137,7 +136,7 @@ func (d *Daemon) failUnanswered(now int64) []string {
 		page, err := d.ix.Waiting(interactions.RoleOutbound, interactions.StateSubmitted, cutoff, cursor, noResponseBatch)
 		if err != nil {
 			if d.ctx.Err() == nil {
-				log.Printf("anet: tasks without an answer: %v", err)
+				d.logger().Printf("anet: tasks without an answer: %v", err)
 			}
 			return nil
 		}
@@ -161,7 +160,7 @@ func (d *Daemon) failUnanswered(now int64) []string {
 		id := w.ID
 		ok, peer, err := d.failNoResponse(id, cutoff, after)
 		if err != nil {
-			log.Printf("anet: %s: fail for no response: %v", id, err)
+			d.logger().Printf("anet: %s: fail for no response: %v", id, err)
 			continue
 		}
 		if !ok {
@@ -172,10 +171,10 @@ func (d *Daemon) failUnanswered(now int64) []string {
 			if _, lerr := d.ledger.Append(EvNoResponse, map[string]any{
 				"interaction_id": id, "peer_aid": peer, "no_response_after_ms": after.Milliseconds(),
 			}); lerr != nil {
-				log.Printf("anet: no-response evidence: %v", lerr)
+				d.logger().Printf("anet: no-response evidence: %v", lerr)
 			}
 		}
-		log.Printf("anet: %s: no answer from %s in %s; the task is failed (no_response, effect unverified)", id, peer, after)
+		d.logger().Printf("anet: %s: no answer from %s in %s; the task is failed (no_response, effect unverified)", id, peer, after)
 		d.publishResult(id)
 	}
 	return failed

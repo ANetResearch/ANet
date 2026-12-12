@@ -140,10 +140,10 @@ func TestWireMismatchStopsEveryHubRequest(t *testing.T) {
 	}
 }
 
-// TestGrantOmitsAnUnfitP2PAddress (SS grantFor, core §2.3): the direct
-// address a grant carries is this node's advertised one when it is a
-// host:port a grant can hold; otherwise the grant goes without it, and the
-// message goes all the same.
+// TestGrantOmitsAnUnfitP2PAddress (SS grantFor, core §2.3): Grant key 5, the
+// direct address, is retired in wire 4 (ANetCore v0.17.0, connectivity v2
+// 4.2.1): a grant never carries this node's advertised address, fit or not,
+// and the message goes all the same. (0.3.x wrote the fit one.)
 func TestGrantOmitsAnUnfitP2PAddress(t *testing.T) {
 	if !haveP2P {
 		t.Skip("the module is not in this build (-tags)")
@@ -151,7 +151,7 @@ func TestGrantOmitsAnUnfitP2PAddress(t *testing.T) {
 	for _, c := range []struct {
 		name, advertise, want string
 	}{
-		{"fit", "192.0.2.7:4710", "192.0.2.7:4710"},
+		{"fit", "192.0.2.7:4710", ""},
 		{"too long", strings.Repeat("h", 300) + ":4710", ""},
 		{"no port", "192.0.2.7:0", ""},
 	} {

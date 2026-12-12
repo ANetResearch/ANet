@@ -48,6 +48,7 @@ Getting help
    :maxdepth: 1
 
    topics/identity
+   topics/node
    topics/hubs
    topics/messaging
    topics/capabilities

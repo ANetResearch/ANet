@@ -221,8 +221,9 @@ func TestHeldFromGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr, pay, ix := "192.0.2.1:7000", true, "ix-77"
-	peer := &seal.Grant{Cap: *c, HolderSeed: holderSeed, Home: capsHomeID, P2P: &addr, Pay: &pay}
+	pay, ix := true, "ix-77"
+	// Grant key 5 (a direct address) is retired in wire 4: the held row has none.
+	peer := &seal.Grant{Cap: *c, HolderSeed: holderSeed, Home: capsHomeID, Pay: &pay}
 	h, err := interactions.HeldFromGrant(peer, body, capsT0)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestHeldFromGrant(t *testing.T) {
 	wantCap, _ := c.Marshal()
 	if h.Issuer != issuerA || h.Scope != interactions.CapScopePeer || h.IX != "" || !bytes.Equal(h.CapID, body.CapID) ||
 		!bytes.Equal(h.Cap, wantCap) || !bytes.Equal(h.HolderSeed, holderSeed) || h.Class != seal.CapClassContact ||
-		h.Epoch != 3 || h.CapExp != body.CapExp || h.Home != capsHomeID || h.P2P != addr || !h.Pay || h.ReceivedAt != capsT0 {
+		h.Epoch != 3 || h.CapExp != body.CapExp || h.Home != capsHomeID || h.P2P != "" || !h.Pay || h.ReceivedAt != capsT0 {
 		t.Fatalf("peer grant row = %+v", h)
 	}
 	oneShot := &seal.Grant{Cap: *c, HolderSeed: holderSeed, Home: capsHomeID, IX: &ix}

@@ -205,6 +205,8 @@ func checkRingPair(kp *seal.KeyPair) error {
 type encKeyRing struct {
 	path string
 	aid  string
+	// lg is the identity's logger (the daemon's); the standard logger when nil.
+	lg *log.Logger
 
 	// maintMu serializes the writers (maintain, markRemoved, adopt,
 	// regenerate, deleteAll), so two never compute from the same state and
@@ -280,8 +282,13 @@ const counterOverwriteFailed = "keyring-overwrite-failed"
 // left is overwritten and removed first (FS-K13): it may hold private keys.
 // It does not create keys; maintain does.
 func openKeyRing(path, aid string, now func() uint64) (*encKeyRing, error) {
-	r := &encKeyRing{path: path, aid: aid, now: now}
-	if err := zeroAndRemove(path + ".tmp"); err != nil {
+	return openKeyRingLog(path, aid, now, nil)
+}
+
+// openKeyRingLog is openKeyRing whose lines go to lg (the identity's logger).
+func openKeyRingLog(path, aid string, now func() uint64, lg *log.Logger) (*encKeyRing, error) {
+	r := &encKeyRing{path: path, aid: aid, now: now, lg: lg}
+	if err := zeroAndRemove(r.logger(), path+".tmp"); err != nil {
 		return nil, fmt.Errorf("anet: clear the key ring's leftover temporary file: %w", err)
 	}
 	b, err := os.ReadFile(path)
@@ -935,7 +942,7 @@ func (r *encKeyRing) writeRingFile(data []byte) error {
 		return err
 	}
 	tmp := r.path + ".tmp"
-	if err := zeroAndRemove(tmp); err != nil {
+	if err := zeroAndRemove(r.logger(), tmp); err != nil {
 		return err
 	}
 	// Opened so that the rename below can replace the file while this
@@ -956,7 +963,7 @@ func (r *encKeyRing) writeRingFile(data []byte) error {
 	}
 	fail := func(err error) error {
 		fh.Close()
-		_ = zeroAndRemove(tmp)
+		_ = zeroAndRemove(r.logger(), tmp)
 		return err
 	}
 	if _, err := fh.Write(data); err != nil {
@@ -966,15 +973,15 @@ func (r *encKeyRing) writeRingFile(data []byte) error {
 		return fail(err)
 	}
 	if err := fh.Close(); err != nil {
-		_ = zeroAndRemove(tmp)
+		_ = zeroAndRemove(r.logger(), tmp)
 		return err
 	}
 	if err := protectTemp(tmp); err != nil {
-		_ = zeroAndRemove(tmp)
+		_ = zeroAndRemove(r.logger(), tmp)
 		return err
 	}
 	if err := fsperm.ReplaceFile(tmp, r.path); err != nil {
-		_ = zeroAndRemove(tmp)
+		_ = zeroAndRemove(r.logger(), tmp)
 		return err
 	}
 	if err := syncDir(dir); err != nil {
@@ -986,7 +993,7 @@ func (r *encKeyRing) writeRingFile(data []byte) error {
 			if r.noteErr != nil {
 				r.noteErr(counterOverwriteFailed, err)
 			} else {
-				log.Printf("anet: %s: %v", counterOverwriteFailed, err)
+				r.logger().Printf("anet: %s: %v", counterOverwriteFailed, err)
 			}
 		}
 	}
@@ -1014,7 +1021,7 @@ func zeroFile(f *os.File) error {
 // zeroAndRemove overwrites the file at path with zeros and removes it
 // (FS-K13): a temporary file a write left may hold private keys. A missing
 // file is no error.
-func zeroAndRemove(path string) error {
+func zeroAndRemove(lg *log.Logger, path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -1028,7 +1035,7 @@ func zeroAndRemove(path string) error {
 		return err
 	}
 	if zerr != nil && !errors.Is(zerr, io.EOF) {
-		log.Printf("anet: %s: overwrite %s before removing it: %v", counterOverwriteFailed, path, zerr)
+		lg.Printf("anet: %s: overwrite %s before removing it: %v", counterOverwriteFailed, path, zerr)
 	}
 	return nil
 }
@@ -1079,7 +1086,7 @@ func writeFileSync(path string, data []byte, perm os.FileMode) error {
 // without a new set; the mailbox loop signs and publishes one once the key
 // exists.
 func (d *Daemon) setupKeyRing() error {
-	r, err := openKeyRing(d.layout.EncKeysPath(), d.AID(), d.nowMS)
+	r, err := openKeyRingLog(d.layout.EncKeysPath(), d.AID(), d.nowMS, d.logger())
 	if err != nil {
 		return err
 	}
@@ -1176,7 +1183,7 @@ func (d *Daemon) maintainKeyRing() {
 	if err := d.resignKeyRing(); err != nil {
 		// The ring kept its previous state (see maintain), so nothing that
 		// is not on disk is attached to messages or published.
-		log.Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
+		d.logger().Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
 		return
 	}
 	d.publishIfNeeded()
@@ -1204,7 +1211,7 @@ func (d *Daemon) publishIfNeeded() {
 	ctx, cancel := context.WithTimeout(d.ctx, hubCallTimeout)
 	defer cancel()
 	if err := d.publishKeys(ctx, hub); err != nil {
-		log.Printf("anet: publish encryption keys to %s: %v", hub, err)
+		d.logger().Printf("anet: publish encryption keys to %s: %v", hub, err)
 	}
 }
 
@@ -1220,7 +1227,7 @@ func (d *Daemon) publishIfNeeded() {
 func (d *Daemon) keyMaintenance() {
 	if err := d.keyPeriod(); err != nil {
 		if !errors.Is(err, errMboxPending) {
-			log.Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
+			d.logger().Printf("anet: key ring maintenance: %v (new keys not used or published)", err)
 		}
 		return
 	}
@@ -1249,7 +1256,7 @@ func (d *Daemon) sweepHardBound(level clockLevel) {
 	}
 	now := int64(d.nowMS())
 	if _, err := d.ix.SweepCloseAfter(now, level); err != nil {
-		log.Printf("anet: interaction keys past close_after: %v", err)
+		d.logger().Printf("anet: interaction keys past close_after: %v", err)
 	}
 	d.pruneRetentionAt(now, level)
 	d.pruneEndedWorkDirs()
@@ -1340,4 +1347,12 @@ func (d *Daemon) forgetCycle() {
 	d.clk.mu.Lock()
 	d.clk.prev = nil
 	d.clk.mu.Unlock()
+}
+
+// logger is the identity's logger: the daemon's, or the standard logger for a ring opened alone.
+func (r *encKeyRing) logger() *log.Logger {
+	if r != nil && r.lg != nil {
+		return r.lg
+	}
+	return log.Default()
 }

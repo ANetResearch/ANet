@@ -29,7 +29,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/ANetResearch/ANetCore/anetcid"
 	"github.com/ANetResearch/ANetCore/delegation"
@@ -268,7 +267,7 @@ func (d *Daemon) ApprovePending(ixID string) (*interactions.Interaction, error) 
 		d.publishMessage(ixID, m.seq, m.kind)
 	}
 	if err := d.notePeer(item.FromAID, kel, keys, "", false); err != nil {
-		log.Printf("anet: record %s's identity after approval: %v", item.FromAID, err)
+		d.logger().Printf("anet: record %s's identity after approval: %v", item.FromAID, err)
 	}
 	d.recordReceived(ixID, item.FromAID, interactions.TrustApproved, requestCID, capID, false)
 	d.recordPolicyChange("inbound.pending", ixID, "approved", map[string]any{"requester_aid": item.FromAID})
@@ -296,7 +295,7 @@ func (d *Daemon) ApprovePending(ixID string) (*interactions.Interaction, error) 
 					cctx, cancel := context.WithTimeout(d.ctx, hubCallTimeout)
 					defer cancel()
 					if err := d.CompleteTask(cctx, ixID); err != nil {
-						log.Printf("anet: %s: complete on the held end request: %v", ixID, err)
+						d.logger().Printf("anet: %s: complete on the held end request: %v", ixID, err)
 					}
 				})
 				break
@@ -425,7 +424,7 @@ func (d *Daemon) expirePendingAt(now int64) {
 	cutoff := now - ttl
 	items, err := d.ix.ExpiredPending(cutoff)
 	if err != nil {
-		log.Printf("anet: read expired held delegations: %v", err)
+		d.logger().Printf("anet: read expired held delegations: %v", err)
 		return
 	}
 	for _, item := range items {

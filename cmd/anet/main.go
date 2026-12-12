@@ -8,21 +8,17 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -35,6 +31,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/daemon"
 	"github.com/ANetResearch/ANet/internal/localpeer"
 	"github.com/ANetResearch/ANet/internal/loopguard"
+	"github.com/ANetResearch/ANet/internal/node"
 	"github.com/ANetResearch/ANet/internal/version"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -46,7 +43,7 @@ func main() {
 	}
 	// --id <name> is a GLOBAL selector (may appear anywhere) picking which named identity to act on; it is
 	// pulled out before verb dispatch. See internal/daemon identities.go for the full selection precedence.
-	idFlag, args := extractGlobalID(os.Args[1:])
+	idFlag, args := extractGlobalID(extractNodeHome(os.Args[1:]))
 	// A command or flag 0.3.0 removed is refused before anything is read or
 	// sent (ux §4.3, cli_removed, exit 2).
 	if len(args) > 0 {
@@ -95,7 +92,11 @@ func main() {
 			fail(runDaemonDetached(layout))
 			return
 		}
-		runDaemon(layout)
+		if code := runNodeDaemon(layout, rest); code != 0 {
+			os.Exit(code)
+		}
+	case "node": // the node process that hosts the identities (connectivity v2, 3.5.5)
+		fail(runNodeCommand(layout, rest))
 	case "up": // start a node detached: `anet up [name] [--all]` (alias for `anet daemon --detach`)
 		fail(runUp(idFlag, rest))
 	case "stop", "down": // graceful shutdown: `anet stop [name] [--all]`
@@ -280,59 +281,6 @@ func exitStatus(err error, w io.Writer) int {
 	return 1
 }
 
-func runDaemon(layout daemon.Layout) {
-	// A data directory an earlier anet wrote (FS-S1), or a config.json with a removed or invalid key
-	// (ux UX-D3), does not start: every refusal, one sentence a line, before anything is written.
-	if err := refuseConfig(layout); err != nil {
-		os.Exit(1)
-	}
-	// Ensure this identity has a config with a non-colliding control port before New (which would otherwise
-	// default a fresh dir to the shared 39811 and clash with another identity).
-	if _, _, err := daemon.EnsureLayoutInit(layout); err != nil {
-		fmt.Fprintln(os.Stderr, "daemon: init:", err)
-		os.Exit(1)
-	}
-	// Route the standard logger to a file instead of the console (dependency chatter, relay-loop notices).
-	_ = layout.EnsureRoot()
-	if lf, err := os.OpenFile(layout.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-		log.SetOutput(lf)
-		defer lf.Close()
-	}
-	d, err := daemon.New(layout)
-	if errors.Is(err, daemon.ErrDataLockHeld) {
-		_ = refuseBusyDaemon(layout)
-		os.Exit(1)
-	}
-	if err != nil {
-		var cr *daemon.ConfigRefusal
-		if errors.As(err, &cr) {
-			for _, s := range cr.Sentences(a2ashape.Lang()) {
-				fmt.Fprintln(os.Stderr, s)
-			}
-			os.Exit(1)
-		}
-		fmt.Fprintln(os.Stderr, "daemon: start:", err)
-		os.Exit(1)
-	}
-	defer d.Close()
-	cfg, _ := daemon.LoadConfig(layout)
-	hub := cfg.HubURL
-	if hub == "" {
-		hub = "(not registered — run `anet hub-register <url>`)"
-	}
-	fmt.Printf("anet %s — aid=%s\n", daemon.Version, d.AID())
-	fmt.Printf("  control %s · hub %s\n", cfg.ControlAddr, hub)
-	fmt.Println("  running in the foreground — press Ctrl+C to stop.")
-	fmt.Println("  tip: for a resident node that survives this shell, use `anet daemon --detach` (alias `anet up`)")
-	fmt.Println("       instead of `&`; then use `anet hub-register` / `anet console` / `anet status` from anywhere.")
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := d.ServeControl(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "daemon: control:", err)
-		os.Exit(1)
-	}
-}
-
 // refuseConfig prints why the daemon will not start with this data directory — one an earlier anet wrote
 // (FS-S1: identity_v02 alone, since nothing else in it helps), or its config.json (ux UX-D3: a removed
 // key, an invalid value) — one sentence a line, from the reason table, and returns errQuiet; nil when it
@@ -447,105 +395,9 @@ func runDaemonDetached(layout daemon.Layout) error {
 	return runUpSummary(layout)
 }
 
-// upReadyWait is how long `anet up` waits for a daemon it started to answer.
-const upReadyWait = 8 * time.Second
-
-// startDaemonDetached is runDaemonDetached without the summary: it starts the daemon of layout unless it
-// already answers, and returns nil once it answers. It writes nothing on stdout (`anet mcp` starts the
-// node with it, and its stdout is the MCP session); what it has to say goes to stderr or into the error.
-// wait bounds the wait for the daemon to answer. dir is the working directory of the daemon, "" for the
-// working directory of this process.
-func startDaemonDetached(layout daemon.Layout, wait time.Duration, dir string) error {
-	up, perr := probeLocalDaemon(layout)
-	if up {
-		return nil
-	}
-	if errors.Is(perr, localpeer.ErrNotOurs) {
-		// Somebody else holds this identity's control port while its daemon is down. The token was not
-		// sent; the daemon moves to a free port and records it in config.json, which every later
-		// command reads.
-		fmt.Fprintf(os.Stderr, "note: %v\n      starting the daemon on another port\n", perr)
-	}
-	// A daemon that holds the data directory and does not answer is not started a second time.
-	if err := refuseBusyDaemon(layout); err != nil {
-		return err
-	}
-	// The child would refuse the same config.json; say why here, not after the readiness poll.
-	if err := refuseConfig(layout); err != nil {
-		return err
-	}
-	// Initialize the identity (auto-allocate a free control port for a fresh dir) BEFORE spawning, so the
-	// child daemon binds a non-colliding port and the readiness poll targets the right address.
-	if _, _, err := daemon.EnsureLayoutInit(layout); err != nil {
-		return fmt.Errorf("init identity: %w", err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate anet binary: %w", err)
-	}
-	if err := layout.EnsureRoot(); err != nil {
-		return err
-	}
-	logf, err := os.OpenFile(layout.LogPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return fmt.Errorf("open daemon log: %w", err)
-	}
-	defer logf.Close()
-	c := exec.Command(exe, "daemon")
-	// Pin the child to THIS data dir explicitly, regardless of how the parent resolved it, so a detached
-	// daemon started from the default dir and one started with ANET_DATA_DIR both land where expected.
-	c.Env = append(os.Environ(), "ANET_DATA_DIR="+layout.Root)
-	c.Dir = dir
-	c.Stdin = nil
-	c.Stdout = logf
-	c.Stderr = logf
-	c.SysProcAttr = detachSysProcAttr() // new session so it outlives the launching shell (see spawn_*.go)
-	c, err = startDetached(c)
-	if err != nil {
-		return fmt.Errorf("start daemon: %w", err)
-	}
-	// Keep the handle and reap in the background instead of releasing it.
-	//
-	// The child is already in its own session, so it outlives this process
-	// either way; what the handle buys is the exit status. Without it,
-	// every failure that happens AFTER the fork — a module configured but
-	// not compiled in, a module name the registry does not know, a service
-	// capability with no url, a control port already taken — was reported
-	// as the same "did not become ready within 8s", after eight seconds of
-	// polling a process that had already exited in about twenty
-	// milliseconds with the exact reason on its way to the log.
-	//
-	// The asymmetry is what made it worth fixing: a config.json that does
-	// not parse is caught before the fork and named immediately, so the
-	// product plainly can say what is wrong. Seven of the eighteen cells in
-	// the release matrix reported this, on both distributions and across
-	// six variants.
-	died := make(chan error, 1)
-	go func() { died <- c.Wait() }()
-
-	deadline := time.Now().Add(wait)
-	for time.Now().Before(deadline) {
-		if localDaemonUp(layout) {
-			reportA2APortConflict(layout)
-			return nil
-		}
-		select {
-		case werr := <-died:
-			// Another start of the same identity at the same moment (two hosts that start `anet mcp`
-			// together) holds the data directory: this child gave way, and the other daemon is
-			// about to answer. Wait for it rather than report the child's exit.
-			if daemon.DataLockHeld(layout) {
-				died = nil
-				continue
-			}
-			// It wrote its reason to the log on the way out; say it here
-			// rather than sending the operator to go and look.
-			return daemonStartFailed(layout, werr)
-		case <-time.After(150 * time.Millisecond):
-		}
-	}
-	return fmt.Errorf("daemon did not become ready within %s — check the log: anet logs", wait)
-}
+// upReadyWait is how long `anet up` waits for a node it started to answer (its start includes the
+// migration of a 0.3.x installation, 3.5.6, which waits up to 20 s for each running daemon).
+const upReadyWait = 45 * time.Second
 
 // reportA2APortConflict says, on the terminal that started the node, that the local A2A interface did
 // not start because another process held its port (module/a2a leaves a2a_port_conflict.txt). The node
@@ -632,17 +484,7 @@ func runUp(idFlag string, rest []string) error {
 	defaultHubCLI().warnInviteEnv()
 	pos, flags := splitFlags(rest)
 	if flags["all"] == "true" {
-		ids, _ := daemon.ListIdentities()
-		if len(ids) == 0 {
-			return fmt.Errorf("no identities yet — create one with `anet id new <name>`")
-		}
-		for _, in := range ids {
-			fmt.Printf("── %s ──\n", in.Name)
-			if err := runDaemonDetached(daemon.Layout{Root: in.DataDir}); err != nil {
-				fmt.Fprintf(os.Stderr, "  %s: %v\n", in.Name, err)
-			}
-		}
-		return nil
+		return upAll(daemon.ResolveLayout(idFlag))
 	}
 	if len(pos) > 0 && pos[0] != "" {
 		if !daemon.ValidIdentityName(pos[0]) {
@@ -657,8 +499,12 @@ func runUp(idFlag string, rest []string) error {
 func runStop(idFlag string, rest []string) error {
 	pos, flags := splitFlags(rest)
 	if flags["all"] == "true" {
-		// Scope to THIS home's identities (symmetric with `up --all`), so we never stop unrelated daemons
-		// (e.g. raw-ANET_DATA_DIR test daemons or a different ANET_HOME).
+		nl, _ := node.ForDataDir(daemon.ResolveLayout(idFlag).Root)
+		if ok, err := stopNode(nl); ok {
+			return err
+		}
+		// No node: the daemons of an earlier anet, scoped to THIS home's identities (symmetric with
+		// `up --all`), so that unrelated daemons (raw ANET_DATA_DIR, another ANET_HOME) stay up.
 		ids, _ := daemon.ListIdentities()
 		stopped := 0
 		for _, in := range ids {
@@ -666,7 +512,7 @@ func runStop(idFlag string, rest []string) error {
 				continue
 			}
 			stopped++
-			if err := stopDaemon(daemon.Layout{Root: in.DataDir}, true); err != nil {
+			if err := stopLegacyDaemon(daemon.Layout{Root: in.DataDir}, true); err != nil {
 				fmt.Fprintf(os.Stderr, "  %s: %v\n", in.Name, err)
 			}
 		}
@@ -684,9 +530,19 @@ func runStop(idFlag string, rest []string) error {
 	return stopDaemon(daemon.ResolveLayout(idFlag), daemon.SelectionIsExplicit(idFlag))
 }
 
-// stopDaemon asks a daemon to shut down gracefully via the control plane — no PID hunting / kill needed.
-// The daemon replies 200 then drains; explicit selection resolves strictly so we never stop the wrong one.
+// stopDaemon stops the identity of layout: inside its node when a node runs for it (the call returns
+// once the identity has closed), else a daemon of an earlier anet (stopLegacyDaemon).
 func stopDaemon(layout daemon.Layout, explicit bool) error {
+	if ok, err := stopViaNode(layout); ok {
+		return err
+	}
+	return stopLegacyDaemon(layout, explicit)
+}
+
+// stopLegacyDaemon asks a daemon to shut down gracefully via the control plane — no PID hunting / kill
+// needed. The daemon replies 200 then drains; explicit selection resolves strictly so we never stop the
+// wrong one. It is how a 0.3.x daemon, or an identity whose node is not found, is stopped.
+func stopLegacyDaemon(layout daemon.Layout, explicit bool) error {
 	resolve := daemon.ResolveControl
 	if explicit {
 		resolve = daemon.ResolveControlStrict
@@ -1056,7 +912,8 @@ func readAPIKeyStdin(in *os.File, out io.Writer) (string, error) {
 // Found by the release matrix on the standard variant.
 var knownFlags = map[string][]string{
 	// local
-	"daemon":   {"detach"},
+	"daemon":   {"detach", "all", "supervised", "restart-on-failure"},
+	"node":     {"json", "refresh"},
 	"up":       {"detach", "all"},
 	"stop":     {"all"},
 	"down":     {"all"},

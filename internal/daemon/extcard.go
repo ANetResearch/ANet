@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -455,7 +454,7 @@ func (d *Daemon) listOnlySkillIDs(public []string) []string {
 	}
 	sort.Strings(out)
 	if room := a2acard.MaxSkills - len(public); len(out) > room {
-		log.Printf("anet: %d capabilities for the allow and trust lists; the extended card lists the first %d", len(out), max(room, 0))
+		d.logger().Printf("anet: %d capabilities for the allow and trust lists; the extended card lists the first %d", len(out), max(room, 0))
 		out = out[:max(room, 0)]
 	}
 	return out

@@ -10,6 +10,7 @@ package autoreply
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"syscall"
 
 	"github.com/ANetResearch/ANet/internal/execwork"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // sandboxProbeName starts the names of the probe's temp dir and abstract socket. They are local names
@@ -89,11 +91,11 @@ func sandboxFds(spec, prog, stdin []byte) ([]*os.File, func(), error) {
 	var writers sync.WaitGroup
 	feed := func(w *os.File, b []byte) {
 		writers.Add(1)
-		go func() {
+		safego.Go(context.Background(), "sandbox.feed", func() {
 			defer writers.Done()
 			_, _ = w.Write(b)
 			_ = w.Close()
-		}()
+		})
 	}
 	feed(specW, spec)
 	if inW != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/ANetResearch/ANetCore/identity"
 	"github.com/ANetResearch/ANetCore/payment"
 
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 	"github.com/ANetResearch/ANet/provider"
 )
@@ -105,7 +106,7 @@ func (m *Module) Stop(context.Context) error { return nil }
 // Serve starts the check of the hub's books. The module serves nothing to
 // the network: there is no public door of its own.
 func (m *Module) Serve(ctx context.Context) error {
-	go m.auditLoop(ctx)
+	safego.Go(ctx, "x402.audit", func() { m.auditLoop(ctx) })
 	return nil
 }
 

@@ -31,7 +31,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -41,6 +40,8 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
+	"github.com/ANetResearch/ANet/internal/idlog"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // The CONNECT port and times (CN-2, CN-4, CN-5). An endpoint keeps the resolve and hello times as its
@@ -257,14 +258,14 @@ func (e *egressEndpoint) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	if drop != "" {
 		e.stats.connectRefused(drop)
-		log.Printf("anet: sandbox egress: CONNECT %s dropped: %s", host, drop)
+		idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s dropped: %s", host, drop)
 		return
 	}
 	_ = agent.SetReadDeadline(time.Time{})
 	e.stats.connectAllowed(host)
 	up, err := e.dialTunnel(ctx, addrs)
 	if err != nil {
-		log.Printf("anet: sandbox egress: CONNECT %s: %v", host, err)
+		idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s: %v", host, err)
 		return
 	}
 	defer up.Close()
@@ -314,7 +315,7 @@ func (e *egressEndpoint) resolveConnect(ctx context.Context, host string) (addrs
 		e.unresolved[host] = true
 		e.unresolvedMu.Unlock()
 		if first {
-			log.Printf("anet: sandbox egress: CONNECT %s: the host does not resolve: %v", host, err)
+			idlog.From(e.ctx).Printf("anet: sandbox egress: CONNECT %s: the host does not resolve: %v", host, err)
 		}
 		return nil, http.StatusBadGateway, "egress_host_unresolved"
 	}
@@ -354,7 +355,7 @@ func (e *egressEndpoint) dialTunnel(ctx context.Context, addrs []netip.AddrPort)
 // reached or the run's end closes both sides.
 func (e *egressEndpoint) splice(agent net.Conn, fromAgent io.Reader, up net.Conn) {
 	sent := make(chan struct{})
-	go func() {
+	safego.Go(e.ctx, "autoreply.egress-splice", func() {
 		defer close(sent)
 		e.pump(up, fromAgent, true)
 		if cw, ok := up.(interface{ CloseWrite() error }); ok {
@@ -362,7 +363,7 @@ func (e *egressEndpoint) splice(agent net.Conn, fromAgent io.Reader, up net.Conn
 		} else {
 			_ = up.Close()
 		}
-	}()
+	})
 	e.pump(agent, up, false)
 	_ = agent.Close()
 	_ = up.Close()

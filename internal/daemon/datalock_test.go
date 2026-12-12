@@ -2,7 +2,11 @@ package daemon
 
 import (
 	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 )
@@ -59,3 +63,71 @@ func TestDamagedIdentityFileIsSaidInOneSentence(t *testing.T) {
 }
 
 const identityTagThisVersion = "anet.identity/2"
+
+// The probe looks with a shared lock (security review F-3): probes at the same time never see each
+// other as a holder, a holder of the exclusive lock is seen, and a holder that starts while probes
+// run gets its lock within AcquireLockFileWithin's grace.
+func TestLockFileProbeIsShared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "node.lock")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	var wrong atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if LockFileHeld(path) {
+					wrong.Add(1)
+				}
+			}
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+	if n := wrong.Load(); n != 0 {
+		t.Fatalf("a free lock was reported held %d times by concurrent probes", n)
+	}
+	// A starting holder while probes run: it gets the lock; then every probe sees it.
+	stop = make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = LockFileHeld(path)
+				}
+			}
+		}()
+	}
+	for i := 0; i < 50; i++ {
+		k, err := AcquireLockFileWithin(path, time.Second)
+		if err != nil {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("acquire %d while probing: %v", i, err)
+		}
+		if !LockFileHeld(path) {
+			t.Error("a held lock is not seen")
+		}
+		k.Release()
+	}
+	close(stop)
+	wg.Wait()
+	if LockFileHeld(filepath.Join(t.TempDir(), "missing")) {
+		t.Error("a missing file is held")
+	}
+}

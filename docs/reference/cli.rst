@@ -207,13 +207,25 @@ and nothing is asked. ``--yes`` is accepted only together with
 ``anet up``, ``anet daemon``, ``anet stop``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``anet up`` starts the daemon in the background and prints one line with the
-version, the identity and the data directory, followed by the status summary.
-When the node has not joined a hub, the hub line names the command to run next.
-``anet up --all`` starts every identity on the machine. ``anet daemon`` runs the
-daemon in the foreground and is intended for service managers; ``anet daemon
---detach`` is equivalent to ``anet up``. ``anet stop`` (alias ``anet down``)
-stops the daemon gracefully and keeps the data directory.
+``anet up`` starts the node process of the anet home if it is not running
+(under the platform's service manager, see :ref:`topics-node`), asks it to start
+the identity, and prints one line with the version, the identity and the data
+directory, followed by the status summary. When the node has not joined a hub,
+the hub line names the command to run next. ``anet up --all`` starts every
+enabled identity of the home. ``anet daemon`` runs the node in the foreground
+with the selected identity (``--all``: every enabled one) and is intended for
+service managers; it exits with status 78 when it refuses its configuration or
+data directory. ``anet daemon --detach`` is equivalent to ``anet up``. ``anet
+stop`` (alias ``anet down``) stops the identity gracefully, keeps the data
+directory, and returns when the identity has closed; the node ends with its
+last identity. ``anet stop --all`` stops the node.
+
+``anet node``
+~~~~~~~~~~~~~
+
+``anet node status``, ``anet node hubs [--refresh]`` and ``anet node peer`` show
+the node process: its hosted identities and their states, the hub connections
+and the peer endpoint. ``--json`` prints the answer of the node control API.
 
 ``anet status``
 ~~~~~~~~~~~~~~~

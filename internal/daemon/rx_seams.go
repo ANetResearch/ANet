@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sync"
 
 	"github.com/ANetResearch/ANetCore/effect"
@@ -127,7 +126,7 @@ func (d *Daemon) resultRefused(m *rxMsg, reason string) error {
 		return err
 	}
 	if ended {
-		log.Printf("anet: %s: failed: the provider's result was refused (%s)", m.ix, reason)
+		d.logger().Printf("anet: %s: failed: the provider's result was refused (%s)", m.ix, reason)
 		d.publishResult(m.ix)
 	}
 	return nil

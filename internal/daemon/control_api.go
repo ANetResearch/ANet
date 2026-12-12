@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -29,6 +28,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/loopguard"
 	"github.com/ANetResearch/ANet/internal/pathsafe"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -464,7 +464,7 @@ func (d *Daemon) listenControl() (net.Listener, error) {
 	// The holder may be another identity's daemon, or another local user's process. Either way no
 	// client of ours sent it the control token: they verify the listener first (internal/localpeer,
 	// A2A-DESIGN §7 item 10 [redteam:F18]).
-	log.Printf("anet: control port %s was taken by another process%s; moved to %s and updated config.json",
+	d.logger().Printf("anet: control port %s was taken by another process%s; moved to %s and updated config.json",
 		addr, portHolder(addr), next)
 	return moved, nil
 }
@@ -534,7 +534,7 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 			return errors.Join(err, fmt.Errorf("anet: replace the control token after %s was taken: %w", from, rerr))
 		}
 		token = tok
-		log.Printf("anet: the control token was replaced, because clients may have sent the old one to the process holding %s", from)
+		d.logger().Printf("anet: the control token was replaced, because clients may have sent the old one to the process holding %s", from)
 	}
 	if err != nil {
 		return err
@@ -555,9 +555,12 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 	if err := d.serveModuleFaces(ctx); err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: d.ControlHandler(token), ReadHeaderTimeout: 5 * time.Second}
+	// A request's context carries the daemon's goroutine owner (internal/safego), so that what a
+	// handler starts belongs to this identity; it is not cancelled with the daemon.
+	srv := &http.Server{Handler: d.ControlHandler(token), ReadHeaderTimeout: 5 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(d.ctx) }}
 	drained := make(chan struct{})
-	go func() {
+	safego.Go(d.ctx, "daemon.control-shutdown", func() {
 		select {
 		case <-ctx.Done(): // OS signal (Ctrl+C / SIGTERM)
 		case <-d.stop: // graceful `anet stop`
@@ -566,7 +569,7 @@ func (d *Daemon) ServeControl(ctx context.Context) error {
 		defer cancel()
 		_ = srv.Shutdown(sc)
 		close(drained)
-	}()
+	})
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -689,6 +692,8 @@ func (d *Daemon) hStatus(w http.ResponseWriter, r *http.Request) {
 	out["clock"] = map[string]any{"ts_retries": d.TSRetries()}
 	// What may still be paid today, for doctor's payments line.
 	out["payments"] = d.SpendStatus()
+	// The node hosting this identity: node, hubs and peer (connectivity v2, 3.5.5).
+	d.nodeStatusMembers(r.Context(), out)
 	// The status summary, last: it reads the members above (ux UX-C6).
 	out["summary"] = d.statusSummary(out, a2ashape.Lang())
 	writeJSON(w, http.StatusOK, out)
@@ -799,7 +804,7 @@ func (d *Daemon) hShutdown(w http.ResponseWriter, _ *http.Request) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
-	go d.RequestStop()
+	safego.Go(d.ctx, "daemon.request-stop", func() { d.RequestStop() })
 }
 
 // consoleURL is the address of this daemon's console page. The page opens only with a single-use

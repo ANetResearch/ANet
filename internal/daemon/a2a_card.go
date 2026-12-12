@@ -31,7 +31,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -143,7 +142,7 @@ func (d *Daemon) publicSkillIDs() []string {
 	}
 	sort.Strings(out)
 	if len(out) > a2acard.MaxSkills {
-		log.Printf("anet: %d public capabilities; the network card lists the first %d", len(out), a2acard.MaxSkills)
+		d.logger().Printf("anet: %d public capabilities; the network card lists the first %d", len(out), a2acard.MaxSkills)
 		out = out[:a2acard.MaxSkills]
 	}
 	return out
@@ -317,7 +316,7 @@ func (d *Daemon) cardContributions(cc module.CardContext) (exts, ifaces []map[st
 		for _, e := range m.CardExtensions(cc) {
 			ext, err := netcard.Extension(e)
 			if err != nil {
-				log.Printf("anet: module %s: card extension dropped: %v", moduleName(m), err)
+				d.logger().Printf("anet: module %s: card extension dropped: %v", moduleName(m), err)
 				continue
 			}
 			exts = append(exts, ext)
@@ -325,7 +324,7 @@ func (d *Daemon) cardContributions(cc module.CardContext) (exts, ifaces []map[st
 		for _, it := range m.CardInterfaces(cc) {
 			iface, err := netcard.Interface(it, d.AID())
 			if err != nil {
-				log.Printf("anet: module %s: card interface dropped: %v", moduleName(m), err)
+				d.logger().Printf("anet: module %s: card interface dropped: %v", moduleName(m), err)
 				continue
 			}
 			ifaces = append(ifaces, iface)
@@ -378,7 +377,7 @@ func (d *Daemon) persistIssuedCardLocked() {
 	if err := writeFileAtomic(d.networkCardPath(), b, 0o600); err != nil {
 		// Not fatal: without the file the next start mints a new seq for
 		// the same content, which the hub admits as an advance.
-		log.Printf("anet: could not keep the issued network card: %v", err)
+		d.logger().Printf("anet: could not keep the issued network card: %v", err)
 	}
 }
 
@@ -396,7 +395,7 @@ func (d *Daemon) cardForRegistration(hubURL, name string, fresh bool) (json.RawM
 		// would go on listing skills this node no longer serves.
 		return d.cardWithdrawalLocked(hubURL), 0
 	case err != nil:
-		log.Printf("anet: registering without an A2A network card: %v", err)
+		d.logger().Printf("anet: registering without an A2A network card: %v", err)
 		d.netCard.lastPub = CardPublication{Hub: hubURL, Error: err.Error(), At: time.Now().UTC().Format(time.RFC3339)}
 		return nil, 0
 	}
@@ -424,14 +423,14 @@ func (d *Daemon) noteCardAnswer(hubURL string, sentSeq uint64, out hubapi.Regist
 	case hubapi.CardStatusOK, hubapi.CardStatusUnchanged, hubapi.CardStatusUnverified:
 		return false
 	case hubapi.CardStatusConflict:
-		log.Printf("anet: %s holds another network card for this node at or above seq %d (%s); re-issuing under a new seq",
+		d.logger().Printf("anet: %s holds another network card for this node at or above seq %d (%s); re-issuing under a new seq",
 			hubURL, sentSeq, out.CardError)
 		return true
 	case hubapi.CardStatusAbsent, "":
-		log.Printf("anet: %s did not take this node's network card (card_status %q); it does not admit A2A cards",
+		d.logger().Printf("anet: %s did not take this node's network card (card_status %q); it does not admit A2A cards",
 			hubURL, out.CardStatus)
 	default:
-		log.Printf("anet: %s refused this node's network card seq %d (card_status %q: %s)",
+		d.logger().Printf("anet: %s refused this node's network card seq %d (card_status %q: %s)",
 			hubURL, sentSeq, out.CardStatus, out.CardError)
 	}
 	return false
@@ -489,12 +488,12 @@ func (d *Daemon) afterCardAnswer(ctx context.Context, hubURL string, body hubapi
 	// The first attempt registered this AID: no proof of work again.
 	body.PoW = nil
 	if err := d.screenPublication("this node's registration", body); err != nil {
-		log.Printf("anet: re-issued network card: %v", err)
+		d.logger().Printf("anet: re-issued network card: %v", err)
 		return
 	}
 	var again hubapi.RegisterResponse
 	if err := d.hubSigned(ctx, hubURL, http.MethodPost, "/register", relayauth.ActionRegister, body, &again); err != nil {
-		log.Printf("anet: registering the re-issued network card with %s: %v", hubURL, err)
+		d.logger().Printf("anet: registering the re-issued network card with %s: %v", hubURL, err)
 		return
 	}
 	// This answer says how the hub confirms the key as well (KEL D-50).
@@ -502,7 +501,7 @@ func (d *Daemon) afterCardAnswer(ctx context.Context, hubURL string, body hubapi
 		d.noteHubNoticeFrom(hubURL, again.KeyStateNotice, again.KeyStateNoticeError)
 	}
 	if d.noteCardAnswer(hubURL, seq, again) {
-		log.Printf("anet: %s still reports a conflict for the network card at seq %d; leaving it", hubURL, seq)
+		d.logger().Printf("anet: %s still reports a conflict for the network card at seq %d; leaving it", hubURL, seq)
 	}
 }
 

@@ -25,6 +25,7 @@ package autoreply
 // The model is pinned (UP-3): every request is rewritten to it, and the agent is started with it.
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
@@ -142,6 +143,9 @@ type egressUpstream struct {
 	Model string
 	// Routes are the allowed methods and paths.
 	Routes []egressRoute
+	// owner is the run's context: the run's egress goroutines belong to the identity that owns it
+	// (safego). Only its values are used; nil is context.Background.
+	owner context.Context
 	// MaxOutput bounds every output limit of a forwarded request (BP-3); 0 is egressMaxOutputTokens, the
 	// sandbox's bound. The model proxy sets its own (ModelProxyUpstream.MaxOutputTokens).
 	MaxOutput int64

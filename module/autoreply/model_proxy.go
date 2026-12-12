@@ -61,7 +61,9 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/fsperm"
+	"github.com/ANetResearch/ANet/internal/idlog"
 	"github.com/ANetResearch/ANet/internal/localpeer"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/internal/turntools"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -155,7 +157,12 @@ type proxyRun struct {
 // newModelProxy starts the listener of cfg with its upstreams' keys read from their files. An error is a
 // refusal naming the key of the configuration that is wrong.
 func newModelProxy(cfg AutoReplyModelProxyConfig) (*modelProxy, error) {
-	ups, err := proxyUpstreams(cfg)
+	return newModelProxyLog(cfg, nil)
+}
+
+// newModelProxyLog is newModelProxy whose refusals are logged to lg (the identity's logger).
+func newModelProxyLog(cfg AutoReplyModelProxyConfig, lg *log.Logger) (*modelProxy, error) {
+	ups, err := proxyUpstreams(cfg, lg)
 	if err != nil {
 		return nil, err
 	}
@@ -179,12 +186,12 @@ func newModelProxy(cfg AutoReplyModelProxyConfig) (*modelProxy, error) {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
-	go func() { _ = p.srv.Serve(&proxyListener{Listener: ln, p: p}) }()
+	safego.Go(ctx, "autoreply.model-proxy", func() { _ = p.srv.Serve(&proxyListener{Listener: ln, p: p}) })
 	return p, nil
 }
 
 // proxyUpstreams reads the upstreams of cfg: each one the egress route's custom service, with its key.
-func proxyUpstreams(cfg AutoReplyModelProxyConfig) (map[string]*proxyUpstream, error) {
+func proxyUpstreams(cfg AutoReplyModelProxyConfig, lg *log.Logger) (map[string]*proxyUpstream, error) {
 	ups := map[string]*proxyUpstream{}
 	for i, u := range cfg.Upstreams {
 		at := "auto_reply.model_proxy.upstreams[" + strconv.Itoa(i) + "]"
@@ -195,7 +202,7 @@ func proxyUpstreams(cfg AutoReplyModelProxyConfig) (map[string]*proxyUpstream, e
 		key := ""
 		if f := strings.TrimSpace(u.APIKeyFile); f != "" {
 			if key, err = readKeyFile(f); err != nil {
-				log.Printf("anet: auto-reply: model proxy upstream %s: the key file cannot be read: %v", u.Name, err)
+				stdOr(lg).Printf("anet: auto-reply: model proxy upstream %s: the key file cannot be read: %v", u.Name, err)
 				return nil, arConfigInvalid(at+".api_key_file", arRule("读不到，或其中没有密钥", "it cannot be read, or holds no key"))
 			}
 		}
@@ -692,7 +699,7 @@ func (p *modelProxy) badGateway(w http.ResponseWriter, up *egressUpstream, err e
 		if up != nil {
 			name = up.Name
 		}
-		log.Printf("anet: auto-reply: model proxy: %s: %v", name, err)
+		idlog.From(p.ctx).Printf("anet: auto-reply: model proxy: %s: %v", name, err)
 	}
 	p.refuse(w, up, refuseEgress(http.StatusBadGateway, "egress_upstream_unreachable", nil))
 }

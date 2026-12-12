@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"log"
 	"path/filepath"
 
 	"github.com/ANetResearch/ANet/internal/anethome"
@@ -34,7 +33,7 @@ func (h moduleHost) StateDir() string {
 	dir := filepath.Join(parent, name)
 	for _, p := range []string{parent, dir} {
 		if err := ensurePrivateDir(p); err != nil {
-			log.Printf("anet: module %s: state directory: %v", name, err)
+			h.d.logger().Printf("anet: module %s: state directory: %v", name, err)
 			return ""
 		}
 	}

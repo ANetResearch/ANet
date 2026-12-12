@@ -44,6 +44,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -224,9 +225,9 @@ func (s *server) precheckStream(w http.ResponseWriter, r *http.Request, aid stri
 		}
 		lang := a2ashape.Lang()
 		if jsonrpc {
-			writeRefusalRPC(w, c.id, ref, lang)
+			writeRefusalRPC(s.lg, w, c.id, ref, lang)
 		} else {
-			writeRefusalREST(w, ref, lang)
+			writeRefusalREST(s.lg, w, ref, lang)
 		}
 		return r, true
 	case c.send != nil:
@@ -244,17 +245,17 @@ func (s *server) precheckStream(w http.ResponseWriter, r *http.Request, aid stri
 		// (writeRefusalRPCStatus).
 		lang := a2ashape.Lang()
 		if jsonrpc {
-			writeRefusalRPCStatus(w, c.id, ref, lang)
+			writeRefusalRPCStatus(s.lg, w, c.id, ref, lang)
 		} else {
-			writeRefusalREST(w, ref, lang)
+			writeRefusalREST(s.lg, w, ref, lang)
 		}
 		return r, true
 	}
-	err = toSDKError(err)
+	err = toSDKError(s.lg, err)
 	if jsonrpc {
-		writeRPCErrorFor(w, c.id, err)
+		writeRPCErrorFor(s.lg, w, c.id, err)
 	} else {
-		writeError(w, restStatus(err), err, err.Error())
+		writeError(s.lg, w, restStatus(err), err, err.Error())
 	}
 	return r, true
 }
@@ -326,7 +327,7 @@ func restStatus(err error) int {
 
 // writeRPCErrorFor answers a JSON-RPC request with err, in the binding's
 // error form, with the request's id and restStatus as the HTTP status.
-func writeRPCErrorFor(w http.ResponseWriter, id any, err error) {
+func writeRPCErrorFor(lg *log.Logger, w http.ResponseWriter, id any, err error) {
 	code, status, _ := errorEntry(err)
-	writeRPCResponse(w, status, id, code, err.Error(), a2a.ErrorReason(err))
+	writeRPCResponse(lg, w, status, id, code, err.Error(), a2a.ErrorReason(err))
 }

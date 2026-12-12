@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -85,7 +84,7 @@ func (s paymentSeam) HubIdentity() (string, []identity.SignedEvent, bool) {
 	}
 	aid, kel, err := d.hubIdentity(d.ctx, hub)
 	if err != nil {
-		log.Printf("anet: the hub's key history: %v", err)
+		s.d.logger().Printf("anet: the hub's key history: %v", err)
 		return "", nil, false
 	}
 	return aid, kel, true

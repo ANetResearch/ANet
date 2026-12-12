@@ -68,6 +68,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -1096,7 +1097,7 @@ func (d *Daemon) watchTask(ctx context.Context, sc taskScope, id string, opts mo
 		close(out)
 		return first, out, nil
 	}
-	go d.pumpTaskEvents(ctx, snap, lastMsg, first.Artifacts, events, cancel, out, opts)
+	safego.Go(d.ctx, "daemon.task-events", func() { d.pumpTaskEvents(ctx, snap, lastMsg, first.Artifacts, events, cancel, out, opts) })
 	return first, out, nil
 }
 

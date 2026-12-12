@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 
 	"github.com/ANetResearch/ANetCore/delegation"
 	"github.com/ANetResearch/ANetCore/seal"
@@ -239,7 +238,7 @@ func (d *Daemon) queueNotice(to, ix, kind string, body []byte) bool {
 	ctx, cancel := context.WithTimeout(d.ctx, hubCallTimeoutShort)
 	defer cancel()
 	if _, err := d.queueSendAs(ctx, wireSend{to: to, typ: seal.TypeStatus, ix: ix, kind: kind, body: body}, nil); err != nil {
-		log.Printf("anet: %s: queue the %s notice to %s: %v", ix, kind, to, err)
+		d.logger().Printf("anet: %s: queue the %s notice to %s: %v", ix, kind, to, err)
 		return false
 	}
 	d.count(noticeSent)

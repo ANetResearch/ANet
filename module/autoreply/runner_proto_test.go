@@ -92,7 +92,7 @@ func TestRunnerLineLimits(t *testing.T) {
 // The files of a runner's reply land in the outbox under safe names, within the outbox's caps.
 func TestWriteRunnerFiles(t *testing.T) {
 	ob := t.TempDir()
-	if err := writeRunnerFiles(ob, []runnerFile{{Name: "../../evil.txt", Data: []byte("a")}, {Name: "ok.png", Data: []byte("b")}}); err != nil {
+	if err := writeRunnerFiles(nil, ob, []runnerFile{{Name: "../../evil.txt", Data: []byte("a")}, {Name: "ok.png", Data: []byte("b")}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"evil.txt", "ok.png"} {
@@ -107,10 +107,10 @@ func TestWriteRunnerFiles(t *testing.T) {
 	for i := range many {
 		many[i] = runnerFile{Name: "f" + strings.Repeat("y", i+1), Data: []byte("x")}
 	}
-	if err := writeRunnerFiles(t.TempDir(), many); err == nil {
+	if err := writeRunnerFiles(nil, t.TempDir(), many); err == nil {
 		t.Error("more files than the outbox takes were written")
 	}
-	if err := writeRunnerFiles(t.TempDir(), []runnerFile{{Name: "a", Data: []byte("x")}, {Name: "a", Data: []byte("y")}}); err == nil {
+	if err := writeRunnerFiles(nil, t.TempDir(), []runnerFile{{Name: "a", Data: []byte("x")}, {Name: "a", Data: []byte("y")}}); err == nil {
 		t.Error("two files of the same name were written")
 	}
 }

@@ -16,7 +16,6 @@ package daemon
 // to this node or to the official agents.
 
 import (
-	"log"
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/official"
@@ -30,11 +29,11 @@ import (
 func (d *Daemon) loadOfficials() {
 	m, err := official.Embedded()
 	if err != nil {
-		log.Printf("anet: the official-agent manifest built into this binary does not verify (%v); no agent will be marked official", err)
+		d.logger().Printf("anet: the official-agent manifest built into this binary does not verify (%v); no agent will be marked official", err)
 		return
 	}
 	if err := m.CheckFresh(d.now()); err != nil {
-		log.Printf("anet: %v; no agent is marked official until then", err)
+		d.logger().Printf("anet: %v; no agent is marked official until then", err)
 	}
 	d.officials.Store(m)
 }

@@ -64,6 +64,8 @@ const maxBody = 96 << 20
 const agentsPath = "/a2a/v1/agents"
 
 type serverConfig struct {
+	// lg is the identity's logger; the standard logger when nil.
+	lg    *log.Logger
 	token string
 	// tokenFile, when set, is where the token is kept (a2a_token.txt): the interface accepts the token
 	// the file holds now, so a token the daemon replaced (rotateLocalTokens, LEC AV-10) is refused from
@@ -87,6 +89,7 @@ func listenerURLHost(host, port string) string {
 }
 
 type server struct {
+	lg     *log.Logger // the identity's logger; the standard logger when nil
 	cfg    serverConfig
 	tokens *tokenSource
 	seam   module.TaskSeam
@@ -98,17 +101,17 @@ type server struct {
 }
 
 func newServer(seam module.TaskSeam, cfg serverConfig) *server {
-	s := &server{cfg: cfg, seam: seam}
+	s := &server{cfg: cfg, seam: seam, lg: cfg.lg}
 	if cfg.tokenFile != "" {
 		s.tokens = &tokenSource{path: cfg.tokenFile}
 	}
 	s.cards = newCardCache(seam, cardBuilder{host: cfg.host, port: cfg.port, canPay: seam.CanPay, preview: seam.PreviewAvailable()}, cfg.signer)
-	h := &handler{seam: seam, extended: s.extendedAgentCard}
+	h := &handler{lg: cfg.lg, seam: seam, extended: s.extendedAgentCard}
 	s.h = h
 	opts := []a2asrv.TransportOption{
 		a2asrv.WithTransportKeepAlive(15 * time.Second),
 		a2asrv.WithTransportPanicHandler(func(r any) error {
-			log.Printf("anet: a2a: handler panic: %v", r)
+			s.logger().Printf("anet: a2a: handler panic: %v", r)
 			return a2a.NewError(a2a.ErrInternalError, "internal error")
 		}),
 	}
@@ -138,9 +141,9 @@ func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 			if p == http.ErrAbortHandler {
 				panic(p)
 			}
-			log.Printf("anet: a2a: %s %s: panic: %v", r.Method, r.URL.Path, p)
+			s.logger().Printf("anet: a2a: %s %s: panic: %v", r.Method, r.URL.Path, p)
 			if !w.wrote {
-				writeError(w, http.StatusInternalServerError, a2a.ErrInternalError, "internal error")
+				writeError(s.lg, w, http.StatusInternalServerError, a2a.ErrInternalError, "internal error")
 			}
 		}
 	}()
@@ -153,19 +156,19 @@ func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	// port. A name bound to a loopback address by DNS is not enough, which
 	// is what defeats DNS rebinding.
 	if !loopguard.AllowedHost(r.Host, s.cfg.port) {
-		writeError(w, http.StatusMisdirectedRequest, a2a.ErrInvalidRequest,
+		writeError(s.lg, w, http.StatusMisdirectedRequest, a2a.ErrInvalidRequest,
 			"misdirected request: the local A2A interface answers only to 127.0.0.1, localhost or [::1] on port "+s.cfg.port)
 		return
 	}
 	if r.Header.Get("Origin") != "" {
 		// A browser sends Origin on every cross-origin request and on
 		// every POST; no legitimate client of this interface is a page.
-		writeError(w, http.StatusForbidden, a2a.ErrUnauthorized, "requests from web pages are not accepted")
+		writeError(s.lg, w, http.StatusForbidden, a2a.ErrUnauthorized, "requests from web pages are not accepted")
 		return
 	}
 	if !s.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="anet-local-a2a"`)
-		writeError(w, http.StatusUnauthorized, a2a.ErrUnauthenticated,
+		writeError(s.lg, w, http.StatusUnauthorized, a2a.ErrUnauthenticated,
 			"a bearer token is required: the local A2A token (a2a_token.txt of this node)")
 		return
 	}
@@ -226,7 +229,7 @@ var aidRe = regexp.MustCompile(`^[a-z0-9]{1,128}$`)
 func (s *server) agentAID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	aid := r.PathValue("aid")
 	if !aidRe.MatchString(aid) || aid == s.cfg.self {
-		writeError(w, http.StatusNotFound, a2a.ErrInvalidRequest, "no such agent")
+		writeError(s.lg, w, http.StatusNotFound, a2a.ErrInvalidRequest, "no such agent")
 		return "", false
 	}
 	return aid, true
@@ -269,15 +272,15 @@ func (s *server) binding(next http.Handler, jsonrpc bool) http.Handler {
 				const msg = "the request body must be application/json or application/a2a+json"
 				kind := a2a.ErrUnsupportedContentType
 				if jsonrpc {
-					writeRPCError(w, restStatus(kind), kind, msg)
+					writeRPCError(s.lg, w, restStatus(kind), kind, msg)
 				} else {
-					writeError(w, restStatus(kind), kind, msg)
+					writeError(s.lg, w, restStatus(kind), kind, msg)
 				}
 				return
 			}
 		}
 		if r.ContentLength > maxBody {
-			writeError(w, http.StatusRequestEntityTooLarge, a2a.ErrInvalidRequest,
+			writeError(s.lg, w, http.StatusRequestEntityTooLarge, a2a.ErrInvalidRequest,
 				fmt.Sprintf("the request body is larger than %d bytes", maxBody))
 			return
 		}
@@ -565,15 +568,15 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)
 		if err != nil || n < 0 {
-			writeError(w, http.StatusBadRequest, a2a.ErrInvalidParams, "limit must be a non-negative integer")
+			writeError(s.lg, w, http.StatusBadRequest, a2a.ErrInvalidParams, "limit must be a non-negative integer")
 			return
 		}
 		aq.Limit = n
 	}
 	agents, err := s.seam.Agents(r.Context(), aq)
 	if err != nil {
-		sdk := toSDKError(err)
-		writeError(w, httpStatusOf(sdk), sdk, sdk.Error())
+		sdk := toSDKError(s.lg, err)
+		writeError(s.lg, w, httpStatusOf(sdk), sdk, sdk.Error())
 		return
 	}
 	out := agentList{Agents: make([]agentEntry, 0, len(agents))}
@@ -599,7 +602,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := json.Marshal(out)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, a2a.ErrInternalError, "the agent list could not be encoded")
+		writeError(s.lg, w, http.StatusInternalServerError, a2a.ErrInternalError, "the agent list could not be encoded")
 		return
 	}
 	writeCacheable(w, r, append(body, '\n'))
@@ -650,8 +653,8 @@ func (s *server) serveCard(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := s.cards.card(r.Context(), aid)
 	if err != nil {
-		log.Printf("anet: a2a: proxy card for %s: %v", aid, err)
-		writeError(w, http.StatusInternalServerError, a2a.ErrInternalError, "the proxy card could not be made")
+		s.logger().Printf("anet: a2a: proxy card for %s: %v", aid, err)
+		writeError(s.lg, w, http.StatusInternalServerError, a2a.ErrInternalError, "the proxy card could not be made")
 		return
 	}
 	writeCacheable(w, r, body)
@@ -725,11 +728,11 @@ func (w *responseWriter) Flush() {
 // Unwrap lets http.ResponseController reach the connection's own writer.
 func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
+func writeJSON(lg *log.Logger, w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", mediaJSON)
 	w.WriteHeader(code)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		log.Printf("anet: a2a: write response: %v", err)
+		stdOr(lg).Printf("anet: a2a: write response: %v", err)
 	}
 }
 
@@ -737,7 +740,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 // google.rpc.Status form of the HTTP+JSON binding (A2A §11.6), which the
 // REST client reads as the named A2A error and anything else reads as
 // JSON with a message.
-func writeError(w http.ResponseWriter, code int, kind error, msg string) {
+func writeError(lg *log.Logger, w http.ResponseWriter, code int, kind error, msg string) {
 	type errorInfo struct {
 		Type   string `json:"@type"`
 		Reason string `json:"reason"`
@@ -754,7 +757,7 @@ func writeError(w http.ResponseWriter, code int, kind error, msg string) {
 		// The binding's own status name for this error (a2a-go's table).
 		st = g
 	}
-	writeJSON(w, code, map[string]status{"error": {
+	writeJSON(lg, w, code, map[string]status{"error": {
 		Code: code, Status: st, Message: msg,
 		Details: []errorInfo{{Type: "type.googleapis.com/google.rpc.ErrorInfo", Reason: a2a.ErrorReason(kind), Domain: a2a.ProtocolDomain}},
 	}})
@@ -766,14 +769,14 @@ func writeError(w http.ResponseWriter, code int, kind error, msg string) {
 // there. The id is null: the body was not read, so the request's id is not
 // known. The HTTP status still says what happened, for a client that
 // looks no further.
-func writeRPCError(w http.ResponseWriter, code int, kind error, msg string) {
+func writeRPCError(lg *log.Logger, w http.ResponseWriter, code int, kind error, msg string) {
 	rc, _, _ := errorEntry(kind)
-	writeRPCResponse(w, code, nil, rc, msg, a2a.ErrorReason(kind))
+	writeRPCResponse(lg, w, code, nil, rc, msg, a2a.ErrorReason(kind))
 }
 
 // writeRPCResponse writes a JSON-RPC error response: the A2A code, the
 // message and, in data, the google.rpc.ErrorInfo a2a-go puts there.
-func writeRPCResponse(w http.ResponseWriter, status int, id any, code int, msg, reason string) {
+func writeRPCResponse(lg *log.Logger, w http.ResponseWriter, status int, id any, code int, msg, reason string) {
 	type errorInfo struct {
 		Type   string `json:"@type"`
 		Reason string `json:"reason"`
@@ -784,7 +787,7 @@ func writeRPCResponse(w http.ResponseWriter, status int, id any, code int, msg, 
 		Message string      `json:"message"`
 		Data    []errorInfo `json:"data"`
 	}
-	writeJSON(w, status, struct {
+	writeJSON(lg, w, status, struct {
 		JSONRPC string   `json:"jsonrpc"`
 		ID      any      `json:"id"`
 		Error   rpcError `json:"error"`
@@ -819,4 +822,11 @@ func httpStatusOf(err error) int {
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError
+}
+
+func (s *server) logger() *log.Logger {
+	if s.lg != nil {
+		return s.lg
+	}
+	return log.Default()
 }

@@ -194,7 +194,7 @@ func (d *Daemon) providerStatus(ctx context.Context, ixID, peer string, state in
 	d.publishMessage(ixID, seq, interactions.MsgStatus)
 	d.publishState(ixID)
 	if err := d.deliverQueued(ctx, id); err != nil {
-		log.Printf("anet: %s: payment status queued for delivery (%v)", ixID, err)
+		d.logger().Printf("anet: %s: payment status queued for delivery (%v)", ixID, err)
 	}
 	return nil
 }
@@ -253,7 +253,7 @@ func (d *Daemon) recordQuote(ctx context.Context, ix *interactions.Interaction, 
 		"asset": pr.Accepts[0].Asset, "pay_to": pr.Accepts[0].PayTo, "networks": networks,
 		"expires_at": expires,
 	}); lerr != nil {
-		log.Printf("anet: quote evidence: %v", lerr)
+		d.logger().Printf("anet: quote evidence: %v", lerr)
 	}
 	return nil
 }
@@ -269,7 +269,7 @@ func (d *Daemon) quoteCapability(ctx context.Context, ix *interactions.Interacti
 	switch {
 	case err == nil, errors.Is(err, errAlreadyQuoted), errors.Is(err, ErrTaskTerminal):
 	default:
-		log.Printf("anet: %s: quote %s: %v", ix.ID, capID, err)
+		d.logger().Printf("anet: %s: quote %s: %v", ix.ID, capID, err)
 	}
 	return true
 }
@@ -350,9 +350,9 @@ func (d *Daemon) paymentFailed(ctx context.Context, ixID string, from []string, 
 	switch {
 	case err == nil, errors.Is(err, ErrTaskTerminal):
 	case errors.Is(err, errPayStateMoved):
-		log.Printf("anet: %s: payment refusal (%s) not sent: the task's payment moved on", ixID, reason)
+		d.logger().Printf("anet: %s: payment refusal (%s) not sent: the task's payment moved on", ixID, reason)
 	default:
-		log.Printf("anet: %s: payment-failed status: %v", ixID, err)
+		d.logger().Printf("anet: %s: payment-failed status: %v", ixID, err)
 	}
 }
 
@@ -365,7 +365,7 @@ func (d *Daemon) takePayment(ctx context.Context, ix *interactions.Interaction, 
 		// A prepaid delegation: the quote is made now and the payment is
 		// checked against it like any other.
 		if err := d.recordQuote(ctx, ix, capID, price, false); err != nil && !errors.Is(err, errAlreadyQuoted) {
-			log.Printf("anet: %s: quote for a prepaid call: %v", ix.ID, err)
+			d.logger().Printf("anet: %s: quote for a prepaid call: %v", ix.ID, err)
 			return false
 		}
 		cur, err := d.ix.Get(ix.ID)
@@ -386,7 +386,7 @@ func (d *Daemon) takePayment(ctx context.Context, ix *interactions.Interaction, 
 			// §8.3 [C25]: one payment in flight per task. The payment
 			// already submitted decides; this one is not presented.
 			d.count("payment-while-submitted")
-			log.Printf("anet: %s: a second payment arrived while one is being settled; not presented", ix.ID)
+			d.logger().Printf("anet: %s: a second payment arrived while one is being settled; not presented", ix.ID)
 		}
 		return false
 	case interactions.PayRequired, interactions.PayFailed:
@@ -395,7 +395,7 @@ func (d *Daemon) takePayment(ctx context.Context, ix *interactions.Interaction, 
 	}
 	chk := p.CheckPayment(raw, d.paymentTerms(ix))
 	if chk.Reason != "" {
-		log.Printf("anet: %s: payment refused before settlement: %s (%s)", ix.ID, chk.Reason, chk.Detail)
+		d.logger().Printf("anet: %s: payment refused before settlement: %s (%s)", ix.ID, chk.Reason, chk.Detail)
 		d.paymentFailed(ctx, ix.ID, payOpen, chk.Reason, chk.Code, chk.Detail,
 			failureReceipt(chk.Reason, chk.Requirements.Network))
 		return false
@@ -418,11 +418,11 @@ func (d *Daemon) takePayment(ctx context.Context, ix *interactions.Interaction, 
 		return err
 	})
 	if errors.Is(err, ErrTaskTerminal) {
-		log.Printf("anet: %s: a payment arrived for a task that ended; not presented", ix.ID)
+		d.logger().Printf("anet: %s: a payment arrived for a task that ended; not presented", ix.ID)
 		return false
 	}
 	if err != nil {
-		log.Printf("anet: %s: record the payment: %v", ix.ID, err)
+		d.logger().Printf("anet: %s: record the payment: %v", ix.ID, err)
 		return false
 	}
 	if !applied {
@@ -473,7 +473,7 @@ func (d *Daemon) settleTaskPayment(ctx context.Context, ixID string, first bool)
 		if err != nil {
 			why = err.Error()
 		}
-		log.Printf("anet: %s: settlement outcome not known yet (%s); presenting the same payment again", ixID, why)
+		d.logger().Printf("anet: %s: settlement outcome not known yet (%s); presenting the same payment again", ixID, why)
 		if first {
 			d.ensureSettling(ixID)
 		}
@@ -526,7 +526,7 @@ func (d *Daemon) settleTaskPayment(ctx context.Context, ixID string, first bool)
 		// The hub settled and this node could not write it down. The
 		// payment stays submitted, and presenting it again is answered
 		// with the same receipt.
-		log.Printf("anet: %s: record the settlement: %v", ixID, err)
+		d.logger().Printf("anet: %s: record the settlement: %v", ixID, err)
 		if first {
 			d.ensureSettling(ixID)
 		}
@@ -537,7 +537,7 @@ func (d *Daemon) settleTaskPayment(ctx context.Context, ixID string, first bool)
 		// payer is shown the receipt with whatever answer it gets.
 		if _, perr := d.ix.SetPayment(ixID, interactions.PayUpdate{From: paySubmitted,
 			State: interactions.PayState(interactions.PayCompleted), AddReceipt: rb}); perr != nil {
-			log.Printf("anet: %s: record the settlement: %v", ixID, perr)
+			d.logger().Printf("anet: %s: record the settlement: %v", ixID, perr)
 		}
 	}
 	capID := ix.Goal
@@ -554,7 +554,7 @@ func (d *Daemon) settleTaskPayment(ctx context.Context, ixID string, first bool)
 		"interaction_id": ixID, "capability": capID, "transaction": st.Transaction,
 		"amount": st.Amount, "network": st.Network, "auth_id": authID, "replayed": st.Replayed,
 	}); lerr != nil {
-		log.Printf("anet: payment evidence: %v", lerr)
+		d.logger().Printf("anet: payment evidence: %v", lerr)
 	}
 	return err == nil
 }
@@ -716,7 +716,7 @@ func (d *Daemon) onRequesterPayment(ctx context.Context, ixID string, prior *int
 				return err
 			})
 		if err != nil {
-			log.Printf("anet: %s: payment-rejected not applied: %v", ixID, err)
+			d.logger().Printf("anet: %s: payment-rejected not applied: %v", ixID, err)
 		}
 	case x402a2a.StatusSubmitted:
 		// The payload as the requester sent it.
@@ -738,7 +738,7 @@ func (d *Daemon) onRequesterPayment(ctx context.Context, ixID string, prior *int
 				map[string]any{x402a2a.KeyStatus: x402a2a.StatusFailed, x402a2a.KeyError: code,
 					x402a2a.KeyReceipts: receiptList(ix, failureReceipt(x402a2a.ReasonNoPendingQuote, "")),
 					x402a2a.KeyReason:   x402a2a.ReasonNoPendingQuote}, true, nil); err != nil && !errors.Is(err, ErrTaskTerminal) {
-				log.Printf("anet: %s: payment without a quote: %v", ixID, err)
+				d.logger().Printf("anet: %s: payment without a quote: %v", ixID, err)
 			}
 			return
 		}
@@ -768,10 +768,10 @@ func (d *Daemon) startPayments(ctx context.Context) {
 	d.loadSpend()
 	list, err := d.ix.ListPayState(interactions.RoleInbound, []string{interactions.PaySubmitted}, true)
 	if err != nil {
-		log.Printf("anet: resume settlements: %v", err)
+		d.logger().Printf("anet: resume settlements: %v", err)
 	}
 	for _, ix := range list {
-		log.Printf("anet: %s: a payment was being settled when the daemon stopped; presenting it again", ix.ID)
+		d.logger().Printf("anet: %s: a payment was being settled when the daemon stopped; presenting it again", ix.ID)
 		d.ensureSettling(ix.ID)
 	}
 	if open, err := d.ix.ListPayState(interactions.RoleInbound, payOpen, true); err == nil {
@@ -780,7 +780,7 @@ func (d *Daemon) startPayments(ctx context.Context) {
 			if meta == nil {
 				continue
 			}
-			log.Printf("anet: %s: a payment had arrived and was not taken when the daemon stopped; taking it now", ix.ID)
+			d.logger().Printf("anet: %s: a payment had arrived and was not taken when the daemon stopped; taking it now", ix.ID)
 			ix := ix
 			// After the same pause as a resumed settlement, off the start
 			// path: taking it goes to the hub.
@@ -912,7 +912,7 @@ func (d *Daemon) planProviderPayment(ixID string, meta []byte) *providerPayment 
 	if raw, ok := quoteOf(meta); ok {
 		pp.quote = raw
 	} else if raw != nil {
-		log.Printf("anet: %s: the provider asked to be paid and named no way to pay (none, or one that reads two ways)", ixID)
+		d.logger().Printf("anet: %s: the provider asked to be paid and named no way to pay (none, or one that reads two ways)", ixID)
 	}
 	pp.expires = time.Now().Add(quoteLifetime).UnixMilli()
 	if v, ok := m[x402a2a.KeyQuoteExpiresAt].(float64); ok && int64(v) > time.Now().UnixMilli() && int64(v) < pp.expires {
@@ -1136,24 +1136,24 @@ func (d *Daemon) noteNoPayer(ixID string) {
 func (d *Daemon) autoPayNow(ctx context.Context, ixID string, resend bool) {
 	_, err := d.PayTask(ctx, PayRequest{TaskID: ixID, Decision: PayDecisionSubmit, Purpose: module.PurposeTaskAuto,
 		resendOnly: resend})
-	logAutoPay(ixID, err)
+	logAutoPay(d.logger(), ixID, err)
 }
 
 // logAutoPay notes in the daemon log why the automatic tier did not pay.
-func logAutoPay(ixID string, err error) {
+func logAutoPay(lg *log.Logger, ixID string, err error) {
 	if err == nil {
 		return
 	}
 	var hold *PayHold
 	if errors.As(err, &hold) {
-		log.Printf("anet: %s: the quote waits for a decision (%s); pay it with `anet pay %s`", ixID, hold.Note.Code, ixID)
+		lg.Printf("anet: %s: the quote waits for a decision (%s); pay it with `anet pay %s`", ixID, hold.Note.Code, ixID)
 		return
 	}
 	if errors.Is(err, errAutoPaidOnce) || errors.Is(err, errNoResend) {
-		log.Printf("anet: %s: %v; pay it with `anet pay %s`", ixID, err, ixID)
+		lg.Printf("anet: %s: %v; pay it with `anet pay %s`", ixID, err, ixID)
 		return
 	}
-	log.Printf("anet: %s: not paid automatically: %v", ixID, err)
+	lg.Printf("anet: %s: not paid automatically: %v", ixID, err)
 }
 
 // autoPayAsksForAPrice reports whether the automatic decision on ixID's
@@ -1203,7 +1203,7 @@ func (d *Daemon) signedPriceArrived(aid string) {
 	list, err := d.ix.ListPayState(interactions.RoleOutbound,
 		[]string{interactions.PayRequired, interactions.PayFailed}, true)
 	if err != nil {
-		log.Printf("anet: the tasks waiting for %s's price: %v", aid, err)
+		d.logger().Printf("anet: the tasks waiting for %s's price: %v", aid, err)
 		return
 	}
 	for _, ix := range list {
@@ -1252,7 +1252,7 @@ func (d *Daemon) decideOnALateCard(ixID string) {
 	}
 	_, err = d.PayTask(d.ctx, PayRequest{TaskID: ixID, Decision: PayDecisionSubmit, Purpose: purpose,
 		price: &price, lateCard: true})
-	logAutoPay(ixID, err)
+	logAutoPay(d.logger(), ixID, err)
 }
 
 // PaymentReason is the anet.reason of an outbound task that waits on a
@@ -1655,7 +1655,7 @@ func (d *Daemon) PayTask(ctx context.Context, req PayRequest) (PayOutcome, error
 		signed, err := p.Authorize(*opt, ix.ID, bind, req.Purpose)
 		if err != nil {
 			if r, ok := isSpendRefusal(err); ok {
-				logSpendRefusal(ix.ID, r)
+				logSpendRefusal(d.logger(), ix.ID, r)
 				if !manual && note.Code != "" && operatorDecides(r.Code) {
 					// The limits or the list moved since the decision:
 					// decided again on what they are now.
@@ -1798,7 +1798,7 @@ func (d *Daemon) requesterPaymentMessage(ctx context.Context, ix *interactions.I
 	d.publishState(ix.ID)
 	d.recordMessageSent(ix, msgID, interactions.MsgPayment, payload, 0)
 	if err := d.deliverQueued(ctx, id); err != nil {
-		log.Printf("anet: %s: payment message queued for delivery (%v)", ix.ID, err)
+		d.logger().Printf("anet: %s: payment message queued for delivery (%v)", ix.ID, err)
 	}
 	return nil
 }
@@ -1994,7 +1994,7 @@ func (d *Daemon) notePaymentReceipts(ixID string, m map[string]any, afterTermina
 	}
 	defer rp.release()
 	if err := d.ix.Update(func(tx *interactions.Tx) error { return rp.applyTx(tx, ixID) }); err != nil {
-		log.Printf("anet: %s: store the receipts: %v", ixID, err)
+		d.logger().Printf("anet: %s: store the receipts: %v", ixID, err)
 		return
 	}
 	d.recordReceipts(rp)
@@ -2099,7 +2099,7 @@ func (d *Daemon) planReceipts(ixID string, m map[string]any, afterTerminal bool)
 		}
 		enc, _ := sr.Extensions[payment.ExtReceipt].(string)
 		if uncheckable && enc != "" {
-			log.Printf("anet: %s: settlement %q not checked yet: this node cannot learn its hub's identity now; "+
+			d.logger().Printf("anet: %s: settlement %q not checked yet: this node cannot learn its hub's identity now; "+
 				"it is checked when the provider sends it again", ixID, plainText(sr.Transaction, 128))
 			continue
 		}
@@ -2195,10 +2195,10 @@ func (d *Daemon) recordReceipts(rp *receiptPlan) {
 	defer rp.release()
 	for _, entry := range rp.entries {
 		if entry["verified"] != true {
-			log.Printf("anet: %s: settlement receipt did not check out: %v", entry["interaction_id"], entry["refused"])
+			d.logger().Printf("anet: %s: settlement receipt did not check out: %v", entry["interaction_id"], entry["refused"])
 		}
 		if _, lerr := d.ledger.Append(EvPaymentSettled, entry); lerr != nil {
-			log.Printf("anet: settlement evidence: %v", lerr)
+			d.logger().Printf("anet: settlement evidence: %v", lerr)
 		}
 	}
 }
@@ -2208,7 +2208,7 @@ func (d *Daemon) storePeerReceipts(ixID string, list []any, verified map[string]
 	if err := d.ix.Update(func(tx *interactions.Tx) error {
 		return storePeerReceiptsTx(tx, ixID, list, verified, d.AID())
 	}); err != nil {
-		log.Printf("anet: %s: store the receipts: %v", ixID, err)
+		d.logger().Printf("anet: %s: store the receipts: %v", ixID, err)
 	}
 }
 

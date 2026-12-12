@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/p2paddr"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 )
 
@@ -140,7 +141,7 @@ func (m *Module) Start(ctx context.Context, h module.Host) error {
 	// makes it safe to treat as an optimisation.
 	runCtx, cancel := context.WithCancel(ctx)
 	m.stop = cancel
-	go m.tr.run(runCtx)
+	safego.Go(ctx, "p2p.run", func() { m.tr.run(runCtx) })
 
 	th.RegisterTransport(m.tr)
 	return nil

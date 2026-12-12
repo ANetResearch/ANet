@@ -53,6 +53,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/pathsafe"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // bwrapLookPath locates bubblewrap. Tests replace it to simulate a host without bwrap.
@@ -290,7 +291,8 @@ func runBwrapProbe(path string, feats bwrapFeatures) bwrapProbe {
 	}
 	defer absLn.Close()
 	for _, ln := range []net.Listener{tcpLn, absLn} {
-		go func(ln net.Listener) {
+		ln := ln
+		safego.Go(context.Background(), "sandbox.probe-accept", func() {
 			for {
 				c, err := ln.Accept()
 				if err != nil {
@@ -299,7 +301,7 @@ func runBwrapProbe(path string, feats bwrapFeatures) bwrapProbe {
 				reached.Add(1)
 				_ = c.Close()
 			}
-		}(ln)
+		})
 	}
 
 	home := sandboxHome(dir)

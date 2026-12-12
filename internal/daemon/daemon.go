@@ -16,8 +16,11 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 	"github.com/ANetResearch/ANetCore/tsir"
 
+	"github.com/ANetResearch/ANet/internal/idlog"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 	"github.com/ANetResearch/ANet/internal/official"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/module"
 	"github.com/ANetResearch/ANet/provider"
 )
@@ -294,11 +297,43 @@ type Daemon struct {
 	// delivers from the moment its Start runs, so its deliveries wait for
 	// this (awaitReady, [redteam:F30]).
 	ready chan struct{}
+
+	// host is the node that runs this identity (internal/node), nil for a
+	// daemon outside a node (tests). The node's services (hub pool, peer
+	// stack) are shared by every identity it hosts (connectivity v2 D2-ext).
+	host nodesvc.IdentityHost
+	// log is this identity's logger (Options.Logger); see logger.
+	log *log.Logger
+}
+
+// Options are what the node gives the daemon of one hosted identity (connectivity v2, 3.5.1). The
+// zero value is a daemon outside a node, as the tests run it.
+type Options struct {
+	// Owner receives the panics of the daemon's goroutines (internal/safego): every goroutine the
+	// daemon and its modules start belongs to it, and the node stops only this identity when one
+	// of them panics (SR-14). Nil keeps Go's behaviour, a panic ends the process.
+	Owner safego.Owner
+	// Host is the node as this identity sees it; nil outside a node.
+	Host nodesvc.IdentityHost
+	// Logger is this identity's log (its daemon.log in a node, security review F-2); the daemon
+	// and its modules write to it (modules through internal/idlog). Nil is the standard logger.
+	Logger *log.Logger
+}
+
+// logger is the identity's logger: its own daemon.log in a node, the standard logger otherwise.
+func (d *Daemon) logger() *log.Logger {
+	if d != nil && d.log != nil {
+		return d.log
+	}
+	return log.Default()
 }
 
 // New builds the daemon: load config + identity, open the interactions store, and (if a Hub is
 // configured) start the relay poll loop. It does not block; call Close to stop.
-func New(layout Layout) (*Daemon, error) {
+func New(layout Layout) (*Daemon, error) { return NewWithOptions(layout, Options{}) }
+
+// NewWithOptions is New for a daemon the node hosts (internal/node).
+func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 	useReplayCache()
 	// A directory a running daemon holds is in use: say so before reading
 	// its store, which is changing (KEL-10). The check creates nothing.
@@ -314,8 +349,9 @@ func New(layout Layout) (*Daemon, error) {
 		return nil, err
 	}
 	// One daemon per data directory (KEL-10): the lock lives as long as the
-	// process, and the CLI's offline branches look at it.
-	lock, err := AcquireDataLock(layout)
+	// process, and the CLI's offline branches look at it. Retried for a
+	// second past a client's momentary probe.
+	lock, err := AcquireDataLockWithin(layout, time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -352,8 +388,14 @@ func New(layout Layout) (*Daemon, error) {
 	if err != nil {
 		return nil, fmt.Errorf("anet: open interactions store: %w", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	base := context.Background()
+	if opts.Owner != nil {
+		base = safego.WithOwner(base, opts.Owner)
+	}
+	base = idlog.WithLogger(base, opts.Logger)
+	ctx, cancel := context.WithCancel(base)
 	d := &Daemon{layout: layout, cfg: cfg, avail: avail, self: self, ix: ix, ctx: ctx, cancel: cancel, started: time.Now(), dataLock: lock,
+		host: opts.Host, log: opts.Logger,
 		stop: make(chan struct{}), turnWake: make(chan struct{}, 1), outboxKick: make(chan struct{}, 1),
 		longCalls: make(chan struct{}, maxConcurrentLongCalls), ready: make(chan struct{})}
 	lockOwned = true
@@ -364,7 +406,7 @@ func New(layout Layout) (*Daemon, error) {
 	d.loadKeyStateNotice()
 	if cfg.rewriteConfig {
 		if err := SaveConfig(layout, cfg); err != nil {
-			log.Printf("anet: save migrated config: %v", err)
+			d.logger().Printf("anet: save migrated config: %v", err)
 		}
 	}
 	// From here on a failed start goes through Close, which releases
@@ -395,7 +437,7 @@ func New(layout Layout) (*Daemon, error) {
 	// The peer lists may have changed while the daemon was stopped, or it
 	// stopped between a list write and its withdrawal (SS §4.3.8 item 1).
 	if _, err := d.reconcileCapsWithLists(); err != nil {
-		log.Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
+		d.logger().Printf("anet: withdraw delivery credentials by the peer lists: %v", err)
 	}
 	d.loadCardSeq()
 	d.providers = provider.NewRegistry()
@@ -496,10 +538,10 @@ func (d *Daemon) goBackground(f func()) bool {
 		return false
 	}
 	d.bgWG.Add(1)
-	go func() {
+	safego.Go(d.ctx, "daemon.background", func() {
 		defer d.bgWG.Done()
 		f()
-	}()
+	})
 	return true
 }
 
@@ -589,7 +631,7 @@ const longCallDrainTimeout = 10 * time.Second
 // waitFor waits on wg for at most d, reporting whether it drained.
 func waitFor(wg *sync.WaitGroup, d time.Duration) bool {
 	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
+	safego.Go(context.Background(), "daemon.wait", func() { wg.Wait(); close(done) })
 	select {
 	case <-done:
 		return true

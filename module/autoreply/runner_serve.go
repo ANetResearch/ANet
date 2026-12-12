@@ -41,6 +41,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/execwork"
 	"github.com/ANetResearch/ANet/internal/fsperm"
 	"github.com/ANetResearch/ANet/internal/peercred"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // RunnerOptions configures RunnerServe.
@@ -104,16 +105,16 @@ func RunnerServe(ctx context.Context, o RunnerOptions) error {
 	defer unlock()
 	defer ln.Close()
 	s.sweep(true)
-	go s.sweepLoop(ctx)
+	safego.Go(ctx, "runner.sweep", func() { s.sweepLoop(ctx) })
 	log.Printf("anet runner: serving %s for uid %d (agents: %s; workspace %s; at most %d jobs at once)",
 		o.Socket, s.allow, strings.Join(s.agentNames(), ", "), s.workspace, cap(s.slots))
 	if o.Ready != nil {
 		o.Ready(o.Socket)
 	}
-	go func() {
+	safego.Go(ctx, "runner.signal", func() {
 		<-ctx.Done()
 		_ = ln.Close()
-	}()
+	})
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	for {
@@ -129,10 +130,10 @@ func RunnerServe(ctx context.Context, o RunnerOptions) error {
 			return err
 		}
 		jobs.Add(1)
-		go func() {
+		safego.Go(ctx, "runner.conn", func() {
 			defer jobs.Done()
 			s.serveConn(ctx, c)
-		}()
+		})
 	}
 }
 
@@ -330,11 +331,11 @@ func (s *runnerServer) serveConn(ctx context.Context, c net.Conn) {
 	// The node writes nothing after its job: anything that arrives, or the end of the connection, cancels it.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
+	safego.Go(ctx, "runner.hangup", func() {
 		var b [1]byte
 		_, _ = br.Read(b[:])
 		cancel()
-	}()
+	})
 	select {
 	case s.slots <- struct{}{}:
 	default:

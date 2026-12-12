@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"sync"
 
 	"github.com/ANetResearch/ANetCore/seal"
@@ -36,10 +35,10 @@ func (d *Daemon) noteTransport(name string, err error) {
 	prev, seen := d.transportFailing[name]
 	switch {
 	case err != nil && (!seen || prev != msg):
-		log.Printf("anet: transport %s: %v (falling through; hub is carrying delivery)", name, err)
+		d.logger().Printf("anet: transport %s: %v (falling through; hub is carrying delivery)", name, err)
 		d.transportFailing[name] = msg
 	case err == nil && seen:
-		log.Printf("anet: transport %s: recovered", name)
+		d.logger().Printf("anet: transport %s: recovered", name)
 		delete(d.transportFailing, name)
 	}
 }
@@ -239,7 +238,7 @@ func (d *Daemon) noteQuietPeer(aid string) {
 	d.quietPeers[aid] = true
 	d.mu.Unlock()
 	if !already {
-		log.Printf("anet: the hub says %s has not collected its mail for a long time; it may not be running", aid)
+		d.logger().Printf("anet: the hub says %s has not collected its mail for a long time; it may not be running", aid)
 	}
 }
 

@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ANetResearch/ANet/module"
 	"testing"
 	"time"
 
+	"github.com/ANetResearch/ANet/module"
+
+	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/identity"
 	"github.com/ANetResearch/ANetCore/identity/identitytest"
 	"github.com/ANetResearch/ANetCore/seal"
@@ -311,12 +313,17 @@ func TestP2PAndPayPlacement(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		gotP2P := ""
-		if g.P2P != nil {
-			gotP2P = *g.P2P
+		// Grant key 5 (the 0.3.x direct address) is retired in wire 4 (ANetCore v0.17.0) and never
+		// written, whatever the decision says; c.p2p is what 0.3.x wrote.
+		var keys map[uint64]any
+		if err := coredet.Unmarshal(gb, &keys); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if gotP2P != c.p2p || (g.Pay != nil && *g.Pay) != c.pay || (g.IX != nil) != c.ix {
-			t.Fatalf("%s: p2p %q pay %v ix %v", c.name, gotP2P, g.Pay, g.IX)
+		if _, ok := keys[5]; ok {
+			t.Fatalf("%s: the grant carries the retired key 5 (wanted %q in 0.3.x)", c.name, c.p2p)
+		}
+		if (g.Pay != nil && *g.Pay) != c.pay || (g.IX != nil) != c.ix {
+			t.Fatalf("%s: pay %v ix %v", c.name, g.Pay, g.IX)
 		}
 		if g.Pay != nil && !*g.Pay {
 			t.Fatalf("%s: pay written as false", c.name)

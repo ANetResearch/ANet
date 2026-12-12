@@ -37,11 +37,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ANetResearch/ANet/module"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/ANetResearch/ANet/module"
 
 	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/seal"
@@ -1020,7 +1021,9 @@ func grantP2PAddr(a string) string {
 		return ""
 	}
 	a = net.JoinHostPort(host, strconv.Itoa(n))
-	if !seal.ValidP2PAddr(a) {
+	// The rule seal.ValidP2PAddr applied before ANetCore v0.17.0 retired Grant key 5: at most 262
+	// bytes, a host, a port from 1 to 65535.
+	if len(a) > 262 || host == "" || n < 1 || n > 65535 {
 		return ""
 	}
 	return a
@@ -1101,10 +1104,8 @@ func (d *Daemon) planGrant(to string, dec GrantDecision, now uint64) (*grantPlan
 		ix := dec.IX
 		g.IX = &ix
 	} else {
-		if dec.P2P != "" && dec.Class == seal.CapClassContact {
-			addr := dec.P2P
-			g.P2P = &addr
-		}
+		// Grant key 5 (dec.P2P, the 0.3.x direct address) is retired in wire 4 and not written:
+		// ANetCore v0.17.0 has no field for it (connectivity v2, 4.2.1; key 7 replaces it, D3).
 		if dec.Pay {
 			pay := true
 			g.Pay = &pay

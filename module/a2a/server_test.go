@@ -10,12 +10,14 @@ package a2a
 // side of the seam has its own tests.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1018,11 +1020,11 @@ func TestCardURLsNameTheListener(t *testing.T) {
 
 // Only the A2A error reaches the client, not the text of what wraps it.
 func TestWrappedErrorsDoNotLeak(t *testing.T) {
-	err := toSDKError(fmt.Errorf("store at /home/x/.anet: %w", a2a.NewError(a2a.ErrInvalidParams, "bad input")))
+	err := toSDKError(nil, fmt.Errorf("store at /home/x/.anet: %w", a2a.NewError(a2a.ErrInvalidParams, "bad input")))
 	if !errors.Is(err, a2a.ErrInvalidParams) || err.Error() != "bad input" {
 		t.Fatalf("%v", err)
 	}
-	err = toSDKError(fmt.Errorf("hub said %q: %w", "secret", a2ashape.Errorf(a2ashape.ErrTaskNotFound, "ix at peer")))
+	err = toSDKError(nil, fmt.Errorf("hub said %q: %w", "secret", a2ashape.Errorf(a2ashape.ErrTaskNotFound, "ix at peer")))
 	if !errors.Is(err, a2a.ErrTaskNotFound) || err.Error() != "task not found" {
 		t.Fatalf("%v", err)
 	}
@@ -1344,5 +1346,26 @@ func TestProxyCardSignerOnlyWhenPayable(t *testing.T) {
 	e.seam.mu.Unlock()
 	if ok, _ := declares(); ok {
 		t.Fatal("the declaration stayed after the node could no longer pay")
+	}
+}
+
+// failingWriter is a response whose body cannot be written (the client went away).
+type failingWriter struct{ h http.Header }
+
+func (f *failingWriter) Header() http.Header {
+	if f.h == nil {
+		f.h = http.Header{}
+	}
+	return f.h
+}
+func (f *failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+func (f *failingWriter) WriteHeader(int)           {}
+
+// A response that cannot be written is logged to the identity's logger, not to the process's.
+func TestWriteFailureGoesToTheIdentityLog(t *testing.T) {
+	var buf bytes.Buffer
+	writeJSON(log.New(&buf, "", 0), &failingWriter{}, http.StatusOK, map[string]string{"a": "b"})
+	if !strings.Contains(buf.String(), "anet: a2a: write response: broken pipe") {
+		t.Fatalf("logged %q", buf.String())
 	}
 }

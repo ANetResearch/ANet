@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -74,7 +73,7 @@ func (d *Daemon) persistCardSeq(seq uint64) {
 	if err := os.WriteFile(d.cardSeqPath(), []byte(strconv.FormatUint(seq, 10)), 0o600); err != nil {
 		// Not fatal: the clock still supplies a value, and the failure mode
 		// is the one this file exists to narrow, not a new one.
-		log.Printf("anet: could not persist the card sequence: %v", err)
+		d.logger().Printf("anet: could not persist the card sequence: %v", err)
 	}
 }
 

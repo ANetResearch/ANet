@@ -14,11 +14,11 @@ package autoreply
 import (
 	"context"
 	"errors"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ANetResearch/ANet/internal/safego"
 	"github.com/ANetResearch/ANet/internal/turntools"
 	"github.com/ANetResearch/ANet/module"
 )
@@ -66,12 +66,12 @@ func (m *autoReplyModule) beginDirectRun(cfg AutoReplyConfig, th module.Turn, ti
 		spec.MaxRequests = perRun
 		if ticket == nil || perRun <= 0 {
 			spec.Refusal = "model_budget_spent"
-			log.Printf("anet: auto-reply %s: the run has no place in the admitted budget; its model requests are refused", th.Ix)
+			m.logger().Printf("anet: auto-reply %s: the run has no place in the admitted budget; its model requests are refused", th.Ix)
 		}
 	}
 	run, err := p.begin(spec)
 	if err != nil {
-		log.Printf("anet: auto-reply %s: model proxy: %v", th.Ix, err)
+		m.logger().Printf("anet: auto-reply %s: model proxy: %v", th.Ix, err)
 		return nil
 	}
 	return run
@@ -132,13 +132,13 @@ func (m *autoReplyModule) startDirect(ctx context.Context, cfg AutoReplyConfig, 
 		}
 	}
 	m.wg.Add(1)
-	go func() {
+	safego.Go(ctx, "autoreply.direct-reply", func() {
 		defer m.wg.Done()
 		defer m.direct.done(th.Peer, th.Ix)
 		if err := m.replyTurn(ctx, cfg, replier, gate, th, turns, ticket); err != nil && !errors.Is(err, module.ErrTurnGone) {
-			log.Printf("anet: auto-reply %s: %v", th.Ix, err)
+			m.logger().Printf("anet: auto-reply %s: %v", th.Ix, err)
 		}
-	}()
+	})
 	return nil
 }
 
@@ -275,7 +275,7 @@ func (m *autoReplyModule) ensureModelProxy(cfg AutoReplyConfig) error {
 		if m.proxy != nil {
 			m.proxy.Close()
 			m.proxy = nil
-			log.Printf("anet: auto-reply: model proxy off")
+			m.logger().Printf("anet: auto-reply: model proxy off")
 		}
 		return nil
 	}
@@ -287,14 +287,14 @@ func (m *autoReplyModule) ensureModelProxy(cfg AutoReplyConfig) error {
 		m.proxy.Close()
 		m.proxy = nil
 	}
-	p, err := newModelProxy(*cfg.ModelProxy)
+	p, err := newModelProxyLog(*cfg.ModelProxy, m.logger())
 	if err != nil {
 		return err
 	}
 	p.setService(m.svc)
 	p.setAccounts(runnerAccounts(cfg.Runner))
 	m.proxy = p
-	log.Printf("anet: auto-reply: model proxy on %s (%d upstream(s))", p.addr, len(p.ups))
+	m.logger().Printf("anet: auto-reply: model proxy on %s (%d upstream(s))", p.addr, len(p.ups))
 	return nil
 }
 

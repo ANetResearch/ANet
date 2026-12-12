@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -90,7 +89,7 @@ func (d *Daemon) initJoin(cfg Config) {
 	}
 	rec, err := loadJoinRecord(d.layout)
 	if err != nil {
-		log.Printf("anet: %v; joining %s again", err, cfg.HubURL)
+		d.logger().Printf("anet: %v; joining %s again", err, cfg.HubURL)
 		rec = nil
 	}
 	if rec == nil || !sameHub(rec.Hub, cfg.HubURL) {
@@ -228,7 +227,7 @@ func (d *Daemon) joinAttempt(ctx context.Context, dueOnly bool) {
 		// What the hub was sent, which is only the public ones
 		// (registerWithKEL, an internal note item). The served list printed here read
 		// as if the private ones had been published (an internal note).
-		log.Printf("anet: refreshed capabilities at %s: %v", r.Hub, d.publicOnly(caps))
+		d.logger().Printf("anet: refreshed capabilities at %s: %v", r.Hub, d.publicOnly(caps))
 	}
 }
 
@@ -313,7 +312,7 @@ func (d *Daemon) attemptLocked(ctx context.Context, hubURL, name string, caps []
 			return regpow.Solve(ctx, hubAID, d.AID(), ch.Seed, ch.Bits)
 		},
 		now:  time.Now,
-		logf: log.Printf,
+		logf: d.logger().Printf,
 	}
 	out := runJoinAttempt(ctx, r, env)
 	if out.last != nil {
@@ -359,7 +358,7 @@ func (d *Daemon) keepJoinRecord(hubURL string, r joinRecord) {
 		cp.WitnessRot = nil
 	}
 	if err := saveJoinRecord(d.layout, &cp); err != nil {
-		log.Printf("anet: save hub_join.json: %v", err)
+		d.logger().Printf("anet: save hub_join.json: %v", err)
 	}
 	if prev == nil || prev.State != r.State || prev.Reason != r.Reason {
 		d.recordJoinChange(r)
@@ -382,7 +381,7 @@ func (d *Daemon) recordJoinChange(r joinRecord) {
 		ev["reason"] = r.Reason
 	}
 	if _, err := d.ledger.Append(evtypes.HubAdmission, ev); err != nil {
-		log.Printf("anet: evidence %s: %v", evtypes.HubAdmission, err)
+		d.logger().Printf("anet: evidence %s: %v", evtypes.HubAdmission, err)
 	}
 }
 
@@ -895,7 +894,7 @@ func (d *Daemon) joinHub(ctx context.Context, req joinRequest) (hubRegisterResp,
 	if action == joinActionJoin {
 		if err := d.keepLocalCommit(req); err != nil {
 			d.regMu.Unlock()
-			log.Printf("anet: save local_commit: %v", err)
+			d.logger().Printf("anet: save local_commit: %v", err)
 			return hubRegisterResp{}, &joinError{http.StatusInternalServerError, a2ashape.Refuse(reasonConfigInvalid,
 				a2ashape.Args{"key": "next_digest", "rule": ruleText("无法写入身份文件 identity.kel", "identity.kel could not be written")})}
 		}
@@ -927,7 +926,7 @@ func (d *Daemon) joinHub(ctx context.Context, req joinRequest) (hubRegisterResp,
 		if cfg.Summary != "" || cfg.Readme != "" {
 			pctx, pcancel := context.WithTimeout(ctx, hubCallTimeout)
 			if err := d.PublishProfile(pctx, req.Hub, cfg.Summary, cfg.Readme); err != nil {
-				log.Printf("anet: publish the profile at %s: %v", req.Hub, err)
+				d.logger().Printf("anet: publish the profile at %s: %v", req.Hub, err)
 			}
 			pcancel()
 		}
@@ -1151,7 +1150,7 @@ func (d *Daemon) forgetJoin(hub string) {
 	d.join.mu.Unlock()
 	d.wakeJoin()
 	if err := removeJoinRecord(d.layout); err != nil {
-		log.Printf("anet: remove hub_join.json: %v", err)
+		d.logger().Printf("anet: remove hub_join.json: %v", err)
 	}
 	d.forgetHubIfCurrent(hub)
 	d.recordJoinChange(joinRecord{Hub: hub, State: JoinNone})
