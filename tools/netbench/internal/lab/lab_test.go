@@ -91,7 +91,7 @@ func TestFirewallRules(t *testing.T) {
 	for _, r := range blackholeRules(dc) {
 		got += strings.Join(fwArgs(r, "-I"), " ") + "\n"
 	}
-	for _, want := range []string{"nb-nat1 iptables -I OUTPUT -d 11.0.0.32", "nb-nat1 ip6tables -I FORWARD -d 3fff:0:2:1::2", "nb-nat1 ip6tables -I INPUT -s 3fff:0:0:1::32"} {
+	for _, want := range []string{"nb-nat1 iptables -I OUTPUT -d 11.0.0.32", "nb-nat1 ip6tables -I FORWARD -d 3fff:0:2::/48", "nb-nat1 ip6tables -I INPUT -s 3fff:0:0:1::32"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("dual-cone black hole lacks %q:\n%s", want, got)
 		}
@@ -146,16 +146,26 @@ func TestLabDualStack(t *testing.T) {
 	if err := tp.Blackhole(true); err != nil {
 		t.Fatal(err)
 	}
-	if ping("nb-lan1", "3fff:0:2:1::1") || ping("nb-lan1", "11.0.0.32") {
-		t.Fatal("the black hole let a packet through")
+	// Side B answers nothing unsolicited over IPv4 (its router's
+	// firewall), so the IPv4 rules are checked by listing them; router 2's
+	// home address answers over IPv6.
+	marked := func(tool string) int {
+		out, _ := exec.Command("sudo", "-n", "ip", "netns", "exec", "nb-nat1", tool, "-S").Output()
+		return strings.Count(string(out), "netbench-blackhole")
 	}
-	if !ping("nb-lan1", "3fff:0:0:1::10") {
+	if ping("nb-lan1", "3fff:0:2:1::1") {
+		t.Fatal("the black hole let an IPv6 packet through")
+	}
+	if marked("iptables") != 4 || marked("ip6tables") != 8 {
+		t.Fatalf("black hole rules: %d IPv4, %d IPv6", marked("iptables"), marked("ip6tables"))
+	}
+	if !ping("nb-lan1", "3fff:0:0:1::10") || !ping("nb-lan1", "11.0.0.10") {
 		t.Fatal("the black hole cut the relay host")
 	}
 	if err := tp.Blackhole(false); err != nil {
 		t.Fatal(err)
 	}
-	if !ping("nb-lan1", "11.0.0.32") {
+	if !ping("nb-lan1", "3fff:0:2:1::1") || marked("iptables")+marked("ip6tables") != 0 {
 		t.Fatal("the black hole was not lifted")
 	}
 	start := time.Now()

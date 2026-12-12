@@ -213,7 +213,16 @@ func blackholeRules(s Spec) []rule {
 	type fam struct{ tool, addr string }
 	fams := []fam{{"iptables", ips[other]}}
 	if s.V6 != "" {
-		fams = append(fams, fam{"ip6tables", ip6s[s.B]}, fam{"ip6tables", ip6s[other]})
+		// Side B's own address or, behind a router, its whole home network,
+		// and the router's Internet address.
+		b := ip6s[s.B]
+		if l, ok := lan6[other]; ok {
+			b = l.net48
+		}
+		fams = append(fams, fam{"ip6tables", b})
+		if other != s.B {
+			fams = append(fams, fam{"ip6tables", ip6s[other]})
+		}
 	}
 	var rs []rule
 	for _, f := range fams {

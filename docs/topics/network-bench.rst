@@ -579,6 +579,17 @@ that learn their mapped address from STUN what the relays of the other
 stacks tell their clients. ``netem`` adds 20 ms to every uplink, and loss
 where a topology says so.
 
+The dual-stack topologies ``dual-cone``, ``dual-sym`` and ``dual-broken``
+add IPv6 to the same hosts: global addresses from ``3fff::/20`` (the
+documentation prefix of RFC 9637, which is never routed), a ``/64`` for each
+home network behind its router, and on each router a stateful IPv6 firewall
+that admits only replies from the Internet, as home routers do. In
+``dual-broken`` the routers drop all IPv6 that leaves the home networks, as
+on hosts whose IPv6 connectivity does not work. Two operations change the
+network while a scenario runs: an outage of one side, during which every
+packet on its uplink interface is dropped, and a black hole between the two
+peer sides that leaves the relay host reachable.
+
 Running it
 ==========
 
@@ -593,6 +604,14 @@ Running it
    ./bin/netbench run -lab cone-sym -stacks libp2p,iroh,easytier -scenarios relay
    ./bin/netbench lab down
    ./bin/netbench report results/*.json
+
+For the ``anet`` stack, ``ANETHUB_SRC=<ANetHub checkout> ./bin/netbench
+build anet`` builds the bench peer together with ``anet`` and ``anet-hub``
+(with the build tag ``netbench``, which from ANet 0.4.0 removes the waiting
+time before a node's first relay admission and is never used for
+releases), and ``campaign-anet.sh`` runs the section
+:ref:`netbench-anet`; ``site/tables.py <directory> anet`` prints its
+tables.
 
 ``campaign.sh`` runs the lab part of this report. The lab needs ``sudo``
 for ``ip``, ``iptables`` and ``tc`` inside the ``nb-*`` namespaces; it never
