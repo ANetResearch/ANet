@@ -16,21 +16,34 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ANetResearch/ANet/tools/netbench/internal/bench"
 	"github.com/ANetResearch/ANet/tools/netbench/internal/lab"
+	"github.com/ANetResearch/ANet/tools/netbench/internal/peer"
 )
 
 func main() {
 	if len(os.Args) < 2 {
 		usage()
 	}
+	// An interrupted run stops the peers it started (by the PIDs it
+	// recorded) before it exits.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		s := <-sigs
+		fmt.Fprintf(os.Stderr, "netbench: %v: stopping the peers of this run\n", s)
+		peer.StopAll()
+		os.Exit(130)
+	}()
 	var err error
 	switch os.Args[1] {
 	case "build":

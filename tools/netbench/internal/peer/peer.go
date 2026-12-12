@@ -89,7 +89,34 @@ func Start(o Options) (*Proc, error) {
 	}
 	go p.read(out)
 	go func() { p.exitErr = cmd.Wait(); close(p.exited) }()
+	liveMu.Lock()
+	live[p] = struct{}{}
+	liveMu.Unlock()
 	return p, nil
+}
+
+// The peers this driver started and has not stopped yet.
+var (
+	liveMu sync.Mutex
+	live   = map[*Proc]struct{}{}
+)
+
+// StopAll stops every peer this driver started and has not stopped, all at
+// once. The driver calls it when it is interrupted, so that no peer outlives
+// the run.
+func StopAll() {
+	liveMu.Lock()
+	ps := make([]*Proc, 0, len(live))
+	for p := range live {
+		ps = append(ps, p)
+	}
+	liveMu.Unlock()
+	var wg sync.WaitGroup
+	for _, p := range ps {
+		wg.Add(1)
+		go func() { defer wg.Done(); p.Stop() }()
+	}
+	wg.Wait()
 }
 
 func (p *Proc) read(out io.Reader) {
@@ -180,6 +207,11 @@ func (p *Proc) Call(ctx context.Context, op string, args map[string]any, timeout
 // Stop asks the peer to stop, closes its input and waits; a peer that does
 // not exit within the grace period is signalled by its recorded PID.
 func (p *Proc) Stop() {
+	defer func() {
+		liveMu.Lock()
+		delete(live, p)
+		liveMu.Unlock()
+	}()
 	_, _ = p.Call(context.Background(), "stop", nil, 3*time.Second)
 	_ = p.stdin.Close()
 	select {

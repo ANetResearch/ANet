@@ -29,6 +29,7 @@ import (
 	tls "github.com/libp2p/go-libp2p/p2p/security/tls"
 	quic "github.com/libp2p/go-libp2p/p2p/transport/quic"
 	"github.com/libp2p/go-libp2p/p2p/transport/quicreuse"
+	"github.com/libp2p/go-libp2p/x/rate"
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 )
@@ -66,6 +67,11 @@ type stackOpts struct {
 	// RelayBuffer is the relay's per-circuit, per-direction copy buffer in
 	// bytes (role relay). Default: libp2p's 2048.
 	RelayBuffer int `json:"relay_buffer"`
+	// ConnRateLimit keeps go-libp2p's default limit on new connections per
+	// IP address (0.2 per second per IPv4 address after a burst; loopback
+	// exempt). Off by default: the bench dials one peer many times in quick
+	// succession, which the limit refuses with "rate limit exceeded".
+	ConnRateLimit bool `json:"conn_rate_limit"`
 }
 
 type node struct {
@@ -209,7 +215,11 @@ func startNode(req *request, log *slog.Logger, emit func(map[string]any)) (*node
 		n.relayInfo = &ai
 	}
 
-	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(rcmgr.InfiniteLimits))
+	var rmOpts []rcmgr.Option
+	if !opts.ConnRateLimit {
+		rmOpts = append(rmOpts, rcmgr.WithConnRateLimiters(&rate.Limiter{}))
+	}
+	rm, err := rcmgr.NewResourceManager(rcmgr.NewFixedLimiter(rcmgr.InfiniteLimits), rmOpts...)
 	if err != nil {
 		cancel()
 		return nil, nil, err

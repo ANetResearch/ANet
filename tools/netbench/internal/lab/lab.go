@@ -13,7 +13,9 @@
 // The NAT routers translate with the kernel's MASQUERADE: plain, it keeps a
 // mapping per internal address and port and admits only replies from the
 // endpoint that was contacted (a port-restricted cone); with --random-fully
-// every new destination gets a new external port (a symmetric NAT). netem
+// every new destination gets a new external port (a symmetric NAT). Like a
+// home router, each NAT router's firewall drops unsolicited inbound packets
+// (see Up for why this matters to hole punching). netem
 // adds delay and loss on the routers' or public peers' uplinks.
 //
 // Every command runs through `sudo -n`. Only namespaces named nb-* are
@@ -208,7 +210,15 @@ func Up(name string, log io.Writer) error {
 			rule = append(rule, "--random-fully")
 		}
 		if rn.kind != "" {
-			steps = append(steps, rule)
+			// The router's own firewall drops unsolicited packets from
+			// the Internet, as a home router does. The drop comes before
+			// the kernel confirms the connection-tracking entry, so a
+			// peer's early hole-punching packet leaves no entry behind;
+			// without this rule such an entry takes the external port
+			// the router's own client is about to use, and the client's
+			// reply leaves from another port.
+			steps = append(steps, rule,
+				ns(rn.router, "iptables", "-A", "INPUT", "-i", "eth0", "-m", "conntrack", "--ctstate", "NEW,INVALID", "-j", "DROP"))
 		}
 	}
 	// Delay and loss on the uplinks the topology uses.

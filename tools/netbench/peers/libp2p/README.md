@@ -118,6 +118,7 @@ payload of a 100 MiB transfer on loopback: 2.4 to 2.7 % on QUIC, 0.16 % on TCP.
 | `public_cidrs` | none | IP ranges this process treats as public (see below). |
 | `autonat_v2` | `false` | Runs the AutoNAT v2 client and server. |
 | `relay_buffer` | 2048 | Relay copy buffer in bytes (role `relay`). |
+| `conn_rate_limit` | `false` | Keep go-libp2p's default limit on new connections per IP address (0.2 per second per IPv4 address after a burst; loopback exempt). Off by default, because the `connect` scenario dials one peer many times in quick succession and the limit refuses those dials with "rate limit exceeded". A relay serving many agents behind one NAT meets the same limit. |
 
 ## Hole punching and public addresses
 

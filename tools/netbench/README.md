@@ -83,11 +83,24 @@ never changes the host's own interfaces, routes or firewall.
 
 The NAT routers use the kernel's MASQUERADE (a port-restricted cone) or
 MASQUERADE `--random-fully` (a symmetric NAT: a new external port for every
-destination).
+destination). Like home routers, they drop unsolicited packets from the
+Internet in their firewall. Without that rule, a peer's first hole-punching
+packet leaves a connection-tracking entry on the other router that moves
+the other peer's own packets to a different external port, and
+simultaneous hole punching fails (`docs/topics/network-bench.rst`,
+*Findings*). A STUN responder runs on the relay host at 11.0.0.10:3478
+while the lab is up.
+
+`campaign.sh` runs the lab measurements of the published report
+(`CAMPAIGN_PARTS="nat flat loss"` by default); `site/tables.py` prints the
+report's tables from a directory of result files, and `site/publish.sh`
+publishes the report to GitHub Pages.
 
 ## Process handling
 
-The driver signals only processes it started, by the PID it recorded. A peer
+The driver signals only processes it started, by the PID it recorded. When
+it is interrupted (SIGINT or SIGTERM), it stops every peer it started
+before it exits. A peer
 in a namespace is started through `sudo ip netns exec … sudo -u $USER`; it is
 stopped by closing its standard input, which the protocol requires to end
 it, and only then, if it is still running, by signalling the recorded PID.
