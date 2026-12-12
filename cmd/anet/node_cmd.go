@@ -35,6 +35,10 @@ const nodeEndWait = 45 * time.Second
 // extractNodeHome takes the hidden global flag --node-home <dir> in the first position (a node
 // started by a Windows scheduled task, which cannot set environment variables) and sets ANET_HOME
 // from it. Elsewhere on the command line the words are left to the command.
+// peerOptions adds the node's peer stack to its options; module_p2p.go sets it in a build with
+// peer-to-peer, and a build with the tag no_p2p keeps this one, which adds nothing.
+var peerOptions = func(node.Layout, *node.Options) {}
+
 func extractNodeHome(args []string) []string {
 	if len(args) >= 2 && args[0] == node.NodeHomeFlag {
 		_ = os.Setenv("ANET_HOME", args[1])

@@ -18,9 +18,11 @@ import (
 	_ "github.com/ANetResearch/ANet/module/p2p"
 )
 
-// peerOptions sets the node's peer stack, with its path cache in the node directory, and the start
-// of the relay admission token client once the endpoint runs.
-func peerOptions(nl node.Layout, o *node.Options) {
+func init() { peerOptions = p2pPeerOptions }
+
+// p2pPeerOptions sets the node's peer stack, with its path cache in the node directory, and the
+// start of the relay admission token client once the endpoint runs.
+func p2pPeerOptions(nl node.Layout, o *node.Options) {
 	o.Peer = peerlink.New(peerlink.WithPathCache(filepath.Join(nl.Dir(), "paths.cbor")))
 	o.PeerStarted = startTokenClient
 }

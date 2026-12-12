@@ -431,6 +431,9 @@ func NewWithOptions(layout Layout, opts Options) (*Daemon, error) {
 		_ = d.Close()
 		return nil, err
 	}
+	// Credential v2's store (peercred.go) is opened now rather than at the first grant, so the
+	// first sealing does not pay for it.
+	d.peerDB()
 	led, err := openEvidenceLedger(layout.EvidenceLedgerPath(), self)
 	if err != nil {
 		_ = d.Close()
