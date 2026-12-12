@@ -1,0 +1,848 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Network benchmark &mdash; ANet-Network-Bench</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=38ae6a65" />
+
+  
+    <link rel="shortcut icon" href="../_static/favicon.ico"/>
+      <script src="../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../_static/documentation_options.js?v=7f41d439"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../_static/copybutton.js?v=fc97db16"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search"  style="background: #1A1C1F" >
+
+          
+          
+          <a href="#">
+            
+              <img src="../_static/anet-logo.svg" class="logo" alt="Logo"/>
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <!-- Local TOC -->
+              <div class="local-toc"><ul>
+<li><a class="reference internal" href="#">Network benchmark</a><ul>
+<li><a class="reference internal" href="#summary">Summary</a></li>
+<li><a class="reference internal" href="#candidates">Candidates</a></li>
+<li><a class="reference internal" href="#what-is-measured">What is measured</a></li>
+<li><a class="reference internal" href="#results">Results</a><ul>
+<li><a class="reference internal" href="#nat-traversal">NAT traversal</a></li>
+<li><a class="reference internal" href="#latency-and-throughput">Latency and throughput</a></li>
+<li><a class="reference internal" href="#idle-cost-and-agents-per-device">Idle cost and agents per device</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#findings">Findings</a></li>
+<li><a class="reference internal" href="#recommendation">Recommendation</a></li>
+<li><a class="reference internal" href="#next-measurements">Next measurements</a></li>
+<li><a class="reference internal" href="#method">Method</a><ul>
+<li><a class="reference internal" href="#bench-peers">Bench peers</a></li>
+<li><a class="reference internal" href="#the-laboratory">The laboratory</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#running-it">Running it</a></li>
+</ul>
+</li>
+</ul>
+</div>
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu"  style="background: #1A1C1F" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="#">ANet-Network-Bench</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="#" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">Network benchmark</li>
+  <li class="wy-breadcrumbs-aside">
+    <a href="../../zh_CN/topics/network-bench.html" hreflang="zh-CN">中文</a>
+  </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="network-benchmark">
+<span id="topics-network-bench"></span><h1>Network benchmark<a class="headerlink" href="#network-benchmark" title="Link to this heading"></a></h1>
+<p>ANet delivers through its hub today: every message waits in the
+recipient’s mailbox until the recipient fetches it. Direct delivery between
+nodes exists as an optional module
+(<a class="reference external" href="https://docs.agentnetwork.org.cn/docs/en/latest/topics/modules.html">Modules</a>),
+whose reference peer dials a public address and nothing else.
+<em>ANet-Network-Bench</em> measures the peer-to-peer stacks that could take that
+place, with NAT traversal and relays, on equal terms: the same scenarios,
+the same simulated networks and the same driver for every candidate. The
+bench lives in <code class="docutils literal notranslate"><span class="pre">tools/netbench</span></code> as a separate Go module, so that no
+candidate enters ANet’s own dependencies.</p>
+<section id="summary">
+<h2>Summary<a class="headerlink" href="#summary" title="Link to this heading"></a></h2>
+<p>Results of 2026-12-12, measured in a simulated Internet on one machine
+(<a class="reference internal" href="#netbench-method"><span class="std std-ref">Method</span></a>):</p>
+<ul class="simple">
+<li><p><strong>Hole punching through cone NATs works</strong> for go-libp2p, iroh and
+EasyTier: every pair reached a direct path. iroh was fastest (81 ms after
+the first connection) and its first connection, which starts through the
+relay, carried data after 176 ms, against 417 ms for go-libp2p.</p></li>
+<li><p><strong>Symmetric NATs defeat every stack.</strong> With a symmetric NAT on either
+side, all traffic stayed on the relay. Relays are therefore part of the
+design, not a fallback: networks in mainland China, mobile networks in
+particular, use such NATs widely.</p></li>
+<li><p><strong>Ironwood and Pinecone are not candidates</strong> for the path between
+devices: they have no NAT traversal, so every byte crosses the overlay;
+Pinecone is no longer developed and Ironwood describes itself as
+pre-alpha.</p></li>
+<li><p><strong>EasyTier traverses NATs well but does not fit ANet’s trust model</strong>: a
+network shares one secret, and the user-space proxy that avoids a TUN
+device limits throughput. Its NAT techniques are worth adopting, the
+program is not.</p></li>
+<li><p><strong>Idle connections are cheap with iroh</strong>: about 80 KiB of keep-alive
+traffic per hour and 110 to 240 KiB of memory per connection. Agents on
+one device share one endpoint, which keeps a device with 100 agents at
+17 MiB.</p></li>
+<li><p><strong>Recommendation</strong>: iroh as the transport between devices, run as an
+out-of-process peer module, with ANet’s hub for discovery and mailbox
+delivery and ANet-operated iroh relays in mainland China and abroad.
+go-libp2p remains the alternative written in Go, with equal NAT results
+and a slower first connection. The decision is confirmed once the same
+peers have run on real networks in mainland China (<a class="reference internal" href="#netbench-next"><span class="std std-ref">Next measurements</span></a>).</p></li>
+</ul>
+</section>
+<section id="candidates">
+<h2>Candidates<a class="headerlink" href="#candidates" title="Link to this heading"></a></h2>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 30.0%" />
+<col style="width: 56.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>Version</p></th>
+<th class="head"><p>Model</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>Baseline</p></td>
+<td><p>Plain TCP, direct only, one connection per stream: the transport of
+today’s reference peer (<code class="docutils literal notranslate"><span class="pre">tools/anetpeer</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>go-libp2p 0.52.0</p></td>
+<td><p>QUIC and TCP, Circuit Relay v2 with raised limits, DCUtR hole
+punching. No DHT, mDNS or rendezvous: addresses travel only in what a
+peer hands to its contacts.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>iroh 1.7.0 (Rust)</p></td>
+<td><p>QUIC; connections start through a relay and move to a direct path
+when one is found. Minimal preset: nothing is published, no public
+relay is used.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>Ironwood 0712ecc</p></td>
+<td><p>Overlay that routes datagrams by public key over a spanning tree (the
+routing core of Yggdrasil); QUIC over its packet connection.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>Pinecone b35aec69</p></td>
+<td><p>Overlay of P2P Matrix (no longer developed); QUIC over its packet
+connection.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>EasyTier 2.7.1 (Rust program)</p></td>
+<td><p>Mesh with NAT traversal tuned for networks in China; driven through
+its SOCKS5 proxy, without a TUN device, in secure mode.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="what-is-measured">
+<h2>What is measured<a class="headerlink" href="#what-is-measured" title="Link to this heading"></a></h2>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 26.0%" />
+<col style="width: 44.0%" />
+<col style="width: 30.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Question</p></th>
+<th class="head"><p>Scenario</p></th>
+<th class="head"><p>Where</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>First connection latency (P50, P95, P99)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">connect</span></code>: warm dials between running endpoints and cold dials
+between fresh endpoints</p></td>
+<td><p>Loopback; lab <code class="docutils literal notranslate"><span class="pre">flat</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Round trip</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rtt</span></code>: 64-byte frames on one stream</p></td>
+<td><p>Loopback; lab <code class="docutils literal notranslate"><span class="pre">flat</span></code>, <code class="docutils literal notranslate"><span class="pre">loss1</span></code>, <code class="docutils literal notranslate"><span class="pre">loss5</span></code>, <code class="docutils literal notranslate"><span class="pre">loss20</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Large transfers</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">throughput</span></code>: 1 MiB, 100 MiB, 1 GiB (10 GiB on request)</p></td>
+<td><p>Loopback; lab</p></td>
+</tr>
+<tr class="row-odd"><td><p>Weak links</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rtt</span></code> and <code class="docutils literal notranslate"><span class="pre">throughput</span></code> with 1 %, 5 % and 20 % loss per uplink</p></td>
+<td><p>Lab</p></td>
+</tr>
+<tr class="row-even"><td><p>NAT traversal and direct success rate</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">relay</span></code>: two endpoints that know only each other’s identity and a
+relay, five fresh pairs per topology; share of pairs that reach a
+direct path, and the time it takes</p></td>
+<td><p>Lab <code class="docutils literal notranslate"><span class="pre">cone-cone</span></code>, <code class="docutils literal notranslate"><span class="pre">cone-sym</span></code>, <code class="docutils literal notranslate"><span class="pre">sym-sym</span></code>, <code class="docutils literal notranslate"><span class="pre">pub-sym</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Memory per neighbour, keep-alive traffic</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">idle</span></code>: one endpoint with 16, 64 and 256 neighbours</p></td>
+<td><p>Loopback</p></td>
+</tr>
+<tr class="row-even"><td><p>Many agents on one device</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agents</span></code>: 10 and 100 agents as streams over one endpoint, against
+one endpoint per agent</p></td>
+<td><p>Loopback</p></td>
+</tr>
+<tr class="row-odd"><td><p>Multi-hop routing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">multihop</span></code>: chains of 2, 4 and 8 links (overlays only)</p></td>
+<td><p>Loopback</p></td>
+</tr>
+</tbody>
+</table>
+<p>Not measured by this version: networks of 1,000 and 10,000 nodes, routing
+convergence under churn, the switch between Wi-Fi and a mobile network,
+failure of the relay and of name resolution, and attacks (Sybil identities,
+route poisoning, replay, resource exhaustion).</p>
+</section>
+<section id="results">
+<h2>Results<a class="headerlink" href="#results" title="Link to this heading"></a></h2>
+<p>Each table below is generated from the result files in
+<code class="docutils literal notranslate"><span class="pre">tools/netbench/published/2026-12-12</span></code> by <code class="docutils literal notranslate"><span class="pre">tools/netbench/site/tables.py</span></code>.
+A dash marks a measurement that did not complete.</p>
+<section id="nat-traversal">
+<h3>NAT traversal<a class="headerlink" href="#nat-traversal" title="Link to this heading"></a></h3>
+<table class="docutils align-default" id="id1">
+<caption><span class="caption-text">Direct paths through NAT (five fresh pairs per topology, wait 20 s)</span><a class="headerlink" href="#id1" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 21.0%" />
+<col style="width: 21.0%" />
+<col style="width: 22.0%" />
+<col style="width: 22.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>Cone and cone</p></th>
+<th class="head"><p>Cone and symmetric</p></th>
+<th class="head"><p>Symmetric and symmetric</p></th>
+<th class="head"><p>Public and symmetric</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>100 % in 129 ms</p></td>
+<td><p>relayed</p></td>
+<td><p>relayed</p></td>
+<td><p>100 % in 127 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>100 % in 81 ms</p></td>
+<td><p>relayed</p></td>
+<td><p>relayed</p></td>
+<td><p>100 % in 81 ms</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>100 % in 3.7 s</p></td>
+<td><p>relayed</p></td>
+<td><p>relayed</p></td>
+<td><p>100 % in 2.8 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+<td><p>overlay only</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default" id="id2">
+<caption><span class="caption-text">First connection through the relay (P50) and throughput when relayed</span><a class="headerlink" href="#id2" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+<col style="width: 22.0%" />
+<col style="width: 28.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>Cone and cone</p></th>
+<th class="head"><p>Cone and symmetric</p></th>
+<th class="head"><p>Symmetric and symmetric</p></th>
+<th class="head"><p>Cone and symmetric, 10 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>417 ms</p></td>
+<td><p>417 ms</p></td>
+<td><p>415 ms</p></td>
+<td><p>84 Mbit/s (relay)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>176 ms</p></td>
+<td><p>175 ms</p></td>
+<td><p>176 ms</p></td>
+<td><p>61 Mbit/s (relay)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>249 ms</p></td>
+<td><p>166 ms</p></td>
+<td><p>166 ms</p></td>
+<td><p>1 Mbit/s (relay)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>1.3 s</p></td>
+<td><p>1.3 s</p></td>
+<td><p>1.3 s</p></td>
+<td><p>50 Mbit/s (overlay)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>169 ms</p></td>
+<td><p>169 ms</p></td>
+<td><p>170 ms</p></td>
+<td><p>12 Mbit/s (overlay)</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="latency-and-throughput">
+<h3>Latency and throughput<a class="headerlink" href="#latency-and-throughput" title="Link to this heading"></a></h3>
+<table class="docutils align-default" id="id3">
+<caption><span class="caption-text">Two public hosts, 20 ms per uplink (40 ms round trip)</span><a class="headerlink" href="#id3" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+<col style="width: 11.1%" />
+<col style="width: 11.1%" />
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>Connect, warm P50</p></th>
+<th class="head"><p>P95</p></th>
+<th class="head"><p>P99</p></th>
+<th class="head"><p>Connect, cold P50</p></th>
+<th class="head"><p>Round trip P50</p></th>
+<th class="head"><p>100 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>82 ms</p></td>
+<td><p>91 ms</p></td>
+<td><p>122 ms</p></td>
+<td><p>81 ms</p></td>
+<td><p>40 ms</p></td>
+<td><p>556 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>128 ms</p></td>
+<td><p>134 ms</p></td>
+<td><p>180 ms</p></td>
+<td><p>138 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>245 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>85 ms</p></td>
+<td><p>92 ms</p></td>
+<td><p>98 ms</p></td>
+<td><p>91 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>222 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>85 ms</p></td>
+<td><p>93 ms</p></td>
+<td><p>1.2 s</p></td>
+<td><p>1.2 s</p></td>
+<td><p>42 ms</p></td>
+<td><p>3 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>126 ms</p></td>
+<td><p>177 ms</p></td>
+<td><p>2.3 s</p></td>
+<td><p>2.3 s</p></td>
+<td><p>41 ms</p></td>
+<td><p>343 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>128 ms</p></td>
+<td><p>327 ms</p></td>
+<td><p>329 ms</p></td>
+<td><p>220 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>28 Mbit/s</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default" id="id4">
+<caption><span class="caption-text">Loss on each uplink: round trip P99 and throughput</span><a class="headerlink" href="#id4" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 14.3%" />
+<col style="width: 12.2%" />
+<col style="width: 12.2%" />
+<col style="width: 12.2%" />
+<col style="width: 16.3%" />
+<col style="width: 16.3%" />
+<col style="width: 16.3%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>1 %</p></th>
+<th class="head"><p>5 %</p></th>
+<th class="head"><p>20 %</p></th>
+<th class="head"><p>1 %, 10 MiB</p></th>
+<th class="head"><p>5 %, 10 MiB</p></th>
+<th class="head"><p>20 %, 1 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>283 ms</p></td>
+<td><p>296 ms</p></td>
+<td><p>1.1 s</p></td>
+<td><p>159.6 Mbit/s</p></td>
+<td><p>1.5 Mbit/s</p></td>
+<td><p>0.1 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>110 ms</p></td>
+<td><p>179 ms</p></td>
+<td><p>261 ms</p></td>
+<td><p>21.4 Mbit/s</p></td>
+<td><p>3.3 Mbit/s</p></td>
+<td><p>1.2 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>46 ms</p></td>
+<td><p>155 ms</p></td>
+<td><p>1.1 s</p></td>
+<td><p>91.5 Mbit/s</p></td>
+<td><p>1.6 Mbit/s</p></td>
+<td><p>0.5 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>45 ms</p></td>
+<td><p>2.0 s</p></td>
+<td><p>–</p></td>
+<td><p>2.3 Mbit/s</p></td>
+<td><p>–</p></td>
+<td><p>0.1 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>151 ms</p></td>
+<td><p>278 ms</p></td>
+<td><p>1.2 s</p></td>
+<td><p>4.3 Mbit/s</p></td>
+<td><p>1.6 Mbit/s</p></td>
+<td><p>0.3 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>43 ms</p></td>
+<td><p>350 ms</p></td>
+<td><p>2.4 s</p></td>
+<td><p>3.5 Mbit/s</p></td>
+<td><p>1.4 Mbit/s</p></td>
+<td><p>–</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="idle-cost-and-agents-per-device">
+<h3>Idle cost and agents per device<a class="headerlink" href="#idle-cost-and-agents-per-device" title="Link to this heading"></a></h3>
+<p>These measurements ran on the loopback interface of the same machine,
+without NAT, delay or loss, so that memory and traffic belong to the stack
+alone. A centre node holds idle connections to 16, 64 and 256 neighbours.
+Memory per neighbour is the growth of the centre’s resident memory divided
+by the number of neighbours; keep-alive traffic is what the centre’s stack
+counts in both directions, per connection and hour. Plain TCP sends nothing
+while idle and marks the floor.</p>
+<table class="docutils align-default" id="id5">
+<caption><span class="caption-text">Idle cost on the loopback interface: memory per neighbour and keep-alive traffic per connection</span><a class="headerlink" href="#id5" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 17.5%" />
+<col style="width: 20.0%" />
+<col style="width: 17.5%" />
+<col style="width: 17.5%" />
+<col style="width: 27.5%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>16 neighbours</p></th>
+<th class="head"><p>64</p></th>
+<th class="head"><p>256</p></th>
+<th class="head"><p>Keep-alive (16 neighbours)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>24 KiB</p></td>
+<td><p>15 KiB</p></td>
+<td><p>11 KiB</p></td>
+<td><p>0.0 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>426 KiB</p></td>
+<td><p>196 KiB</p></td>
+<td><p>118 KiB</p></td>
+<td><p>143.3 KiB/h</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>242 KiB</p></td>
+<td><p>143 KiB</p></td>
+<td><p>113 KiB</p></td>
+<td><p>79.0 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>400 KiB</p></td>
+<td><p>276 KiB</p></td>
+<td><p>–</p></td>
+<td><p>35,792.7 KiB/h</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>404 KiB</p></td>
+<td><p>206 KiB</p></td>
+<td><p>161 KiB</p></td>
+<td><p>52.6 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>706 KiB</p></td>
+<td><p>461 KiB</p></td>
+<td><p>–</p></td>
+<td><p>456.5 KiB/h</p></td>
+</tr>
+</tbody>
+</table>
+<p>EasyTier and Pinecone did not bring up 256 neighbours: dials of the last
+neighbours timed out. EasyTier exchanges routes with every neighbour, so
+its traffic per connection grows with the size of the network: 35 MiB per
+hour with 16 neighbours and 93 MiB with 64.</p>
+<p>A device runs 10 or 100 agents, either through one endpoint that holds one
+connection with a stream per agent, or with an endpoint (a process) per
+agent. The table gives the resident memory of the whole device.</p>
+<table class="docutils align-default" id="id6">
+<caption><span class="caption-text">Agents on one device: resident memory with one shared endpoint and with one endpoint per agent</span><a class="headerlink" href="#id6" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 17.5%" />
+<col style="width: 22.5%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>10 agents, shared</p></th>
+<th class="head"><p>10, separate</p></th>
+<th class="head"><p>100, shared</p></th>
+<th class="head"><p>100, separate</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>5.6 MiB</p></td>
+<td><p>54.6 MiB</p></td>
+<td><p>5.8 MiB</p></td>
+<td><p>547.3 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>23.7 MiB</p></td>
+<td><p>236.5 MiB</p></td>
+<td><p>24.0 MiB</p></td>
+<td><p>2,361.8 MiB</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>16.8 MiB</p></td>
+<td><p>167.2 MiB</p></td>
+<td><p>16.8 MiB</p></td>
+<td><p>1,673.9 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>29.4 MiB</p></td>
+<td><p>297.0 MiB</p></td>
+<td><p>32.2 MiB</p></td>
+<td><p>–</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>11.2 MiB</p></td>
+<td><p>110.1 MiB</p></td>
+<td><p>11.6 MiB</p></td>
+<td><p>1,166.0 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>11.5 MiB</p></td>
+<td><p>123.8 MiB</p></td>
+<td><p>12.3 MiB</p></td>
+<td><p>1,375.0 MiB</p></td>
+</tr>
+</tbody>
+</table>
+<p>With a shared endpoint the memory of the device does not depend on the
+number of agents; with an endpoint per agent it grows by the size of one
+endpoint per agent, 17 MiB for iroh and 24 MiB for go-libp2p. EasyTier’s run
+with 100 separate endpoints failed: a dial timed out.</p>
+<p>Ironwood and Pinecone forward traffic along chains of overlay links; the
+other stacks connect end to end and have no multi-hop mode.</p>
+<table class="docutils align-default" id="id7">
+<caption><span class="caption-text">Overlays: round trip P50 across a chain of links</span><a class="headerlink" href="#id7" title="Link to this table"></a></caption>
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Stack</p></th>
+<th class="head"><p>2 links</p></th>
+<th class="head"><p>4 links</p></th>
+<th class="head"><p>8 links</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>0.9 ms</p></td>
+<td><p>1.5 ms</p></td>
+<td><p>3.1 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>1.0 ms</p></td>
+<td><p>2.4 ms</p></td>
+<td><p>3.9 ms</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="findings">
+<h2>Findings<a class="headerlink" href="#findings" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p><strong>Cone NATs are traversed reliably by three stacks.</strong> go-libp2p (DCUtR),
+iroh and EasyTier reached a direct path in every run when both sides
+were behind port-restricted cone NATs, and when one side was public.
+iroh needed 81 ms after the first connection, go-libp2p 129 ms and
+EasyTier about 3 s.</p></li>
+<li><p><strong>The first connection is fastest with iroh.</strong> iroh connects through the
+relay first and moves to the direct path without interrupting streams;
+its first connection carried data after 176 ms in every topology.
+go-libp2p first reserves a slot on the relay and opens a circuit, which
+took 417 ms.</p></li>
+<li><p><strong>Symmetric NATs need relays.</strong> No stack reached a direct path when
+either side was behind the lab’s symmetric NAT, which gives every
+destination a random external port. Carrier-grade NATs that allocate
+ports in sequence or in blocks can sometimes be traversed by port
+prediction, which none of the measured configurations attempted.
+Relays near the users therefore decide the experience on such networks.</p></li>
+<li><p><strong>A router without an inbound firewall breaks simultaneous hole
+punching.</strong> In the first lab runs, iroh and EasyTier never reached a
+direct path between two cone NATs. A capture showed why: the first
+punching packet from one peer reached the other peer’s router before that
+peer had sent anything; the router’s connection tracking recorded it,
+and the peer’s own packet towards the first peer then left from a
+different external port, which the first peer’s router refused. Home
+routers drop such unsolicited packets in their firewall before connection
+tracking records them, and the lab’s routers now do the same. A NAT
+without that firewall, such as a bare Linux gateway, can still show this
+behaviour; go-libp2p’s coordinated punching succeeded even then.</p></li>
+<li><p><strong>Throughput.</strong> On a clean 40 ms path, go-libp2p and iroh carried
+100 MiB at 222 to 245 Mbit/s, about 40 % of plain TCP. With 1 % loss,
+iroh kept 91.5 Mbit/s and go-libp2p fell to 21.4 Mbit/s. At 5 % and 20 %
+loss every stack is limited to a few megabits per second.</p></li>
+<li><p><strong>go-libp2p limits new connections per address.</strong> Its resource manager
+accepts 0.2 new connections per second from one IPv4 address after a
+short burst, loopback excepted. The bench turns the limit off; a relay
+that serves many devices behind one NAT would meet it.</p></li>
+<li><p><strong>Overlays.</strong> Ironwood and Pinecone route everything through the overlay:
+the hub carries every byte, and the first connection between fresh
+nodes waits for routes to form (2.3 s for Ironwood). Pinecone’s
+throughput stays below 30 Mbit/s.</p></li>
+<li><p><strong>An idle connection is cheap with iroh.</strong> It costs 110 to 240 KiB of
+memory and about 80 KiB of keep-alive traffic per hour, about 2 MiB a
+day, the least of the QUIC stacks; go-libp2p needs 120 to 430 KiB and
+110 to 145 KiB per hour. Pinecone’s keep-alive traffic is six times
+iroh’s and EasyTier’s several hundred times, and both grow with the
+network, which rules them out for phones.</p></li>
+<li><p><strong>Agents share an endpoint.</strong> With one endpoint per device, a device
+with 100 agents needs 17 MiB with iroh; with an endpoint per agent it
+needs 1.6 GiB.</p></li>
+<li><p><strong>EasyTier.</strong> Its traversal reached a direct path in every cone run, but
+throughput through its user-space proxy stayed near 3 Mbit/s in this
+harness, and its model of one shared secret per network conflicts with
+ANet’s sealed sender and per-identity keys.</p></li>
+</ol>
+</section>
+<section id="recommendation">
+<h2>Recommendation<a class="headerlink" href="#recommendation" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>Transport between devices: iroh</strong>, run as an out-of-process peer module
+that speaks ANet’s peer-stack protocol, so that its Rust implementation
+stays outside ANet’s Go binary. go-libp2p is the alternative if the
+module must be written in Go.</p></li>
+<li><p><strong>The hub stays the mailbox and the directory.</strong> It delivers while no
+direct path exists, and it tells peers how to reach each other; it does
+not need to carry the traffic of direct paths.</p></li>
+<li><p><strong>ANet operates its own relays</strong> in mainland China and abroad, next to the
+hubs: symmetric NATs make them carry a large share of traffic, and public
+relays abroad add latency and depend on cross-border links.</p></li>
+<li><p><strong>One endpoint per device</strong>, shared by the agents on it, with a stream per
+agent: one connection then carries the traffic of every agent, so memory,
+keep-alive traffic and NAT bindings do not grow with the number of agents
+(see the table of agents per device).</p></li>
+<li><p><strong>ANet adopts EasyTier’s techniques, not the program</strong>: NAT type detection
+with STUN, port prediction for sequential symmetric NATs, and relays
+close to users.</p></li>
+</ul>
+</section>
+<section id="next-measurements">
+<span id="netbench-next"></span><h2>Next measurements<a class="headerlink" href="#next-measurements" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p>The same peers on real networks in mainland China: the broadband and
+mobile networks of the three carriers, with relays in mainland China and
+abroad.</p></li>
+<li><p>Networks of 1,000 and 10,000 nodes, routing convergence and churn.</p></li>
+<li><p>The switch between Wi-Fi and a mobile network, and phones that suspend
+applications in the background.</p></li>
+<li><p>Failure of a relay or a hub, and the attacks listed above.</p></li>
+</ul>
+</section>
+<section id="method">
+<span id="netbench-method"></span><h2>Method<a class="headerlink" href="#method" title="Link to this heading"></a></h2>
+<section id="bench-peers">
+<h3>Bench peers<a class="headerlink" href="#bench-peers" title="Link to this heading"></a></h3>
+<p>Each stack is a <em>bench peer</em>: a program that reads requests as JSON lines
+on its standard input and answers on its standard output, the way the
+daemon already drives an out-of-process peer stack. The requests are
+<code class="docutils literal notranslate"><span class="pre">start</span></code> (a peer or a relay), <code class="docutils literal notranslate"><span class="pre">dial</span></code>, <code class="docutils literal notranslate"><span class="pre">path</span></code>, <code class="docutils literal notranslate"><span class="pre">wait_direct</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rtt</span></code>, <code class="docutils literal notranslate"><span class="pre">send</span></code>, <code class="docutils literal notranslate"><span class="pre">hold</span></code>, <code class="docutils literal notranslate"><span class="pre">close</span></code>, <code class="docutils literal notranslate"><span class="pre">stats</span></code> and <code class="docutils literal notranslate"><span class="pre">stop</span></code>; between
+peers every stream starts with one byte that selects echo, sink or hold.
+<code class="docutils literal notranslate"><span class="pre">tools/netbench/PROTOCOL.md</span></code> is the contract; <code class="docutils literal notranslate"><span class="pre">netbench</span> <span class="pre">conform</span></code> checks
+a stack against it before it is measured. Time is measured inside each peer
+with a monotonic clock.</p>
+</section>
+<section id="the-laboratory">
+<h3>The laboratory<a class="headerlink" href="#the-laboratory" title="Link to this heading"></a></h3>
+<p>The lab is a small Internet built from Linux network namespaces on one
+machine (Intel Xeon E5-2603 v4, 8 CPUs, Linux 6.8):</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>            nb-relay 11.0.0.10
+                  |
+nb-pub1 11.0.0.21 -+- nb-inet (bridge, 11.0.0.0/24) -+- nb-pub2 11.0.0.22
+                  |                                 |
+      nb-nat1 11.0.0.31                  nb-nat2 11.0.0.32
+          |                                  |
+      nb-lan1 192.168.1.2                nb-lan2 192.168.2.2
+</pre></div>
+</div>
+<p>The NAT routers translate with the kernel’s <code class="docutils literal notranslate"><span class="pre">MASQUERADE</span></code>, which keeps one
+external port per internal address and port and admits only replies from
+the endpoint that was contacted (a port-restricted cone), or with
+<code class="docutils literal notranslate"><span class="pre">MASQUERADE</span> <span class="pre">--random-fully</span></code>, which gives every new destination a new
+external port (a symmetric NAT). Like home routers, they drop unsolicited
+packets from the Internet. A STUN responder on the relay host gives stacks
+that learn their mapped address from STUN what the relays of the other
+stacks tell their clients. <code class="docutils literal notranslate"><span class="pre">netem</span></code> adds 20 ms to every uplink, and loss
+where a topology says so.</p>
+</section>
+</section>
+<section id="running-it">
+<h2>Running it<a class="headerlink" href="#running-it" title="Link to this heading"></a></h2>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>tools/netbench
+go<span class="w"> </span>build<span class="w"> </span>-o<span class="w"> </span>bin/netbench<span class="w"> </span>./cmd/netbench
+./bin/netbench<span class="w"> </span>build<span class="w">                    </span><span class="c1"># every stack</span>
+./bin/netbench<span class="w"> </span>conform<span class="w"> </span>-stack<span class="w"> </span>iroh
+./bin/netbench<span class="w"> </span>run<span class="w"> </span>-stacks<span class="w"> </span>tcp,libp2p,iroh<span class="w"> </span>-scenarios<span class="w"> </span>connect,rtt,throughput,idle,agents
+sudo<span class="w"> </span><span class="nb">true</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>./bin/netbench<span class="w"> </span>lab<span class="w"> </span>up<span class="w"> </span>cone-sym
+./bin/netbench<span class="w"> </span>run<span class="w"> </span>-lab<span class="w"> </span>cone-sym<span class="w"> </span>-stacks<span class="w"> </span>libp2p,iroh,easytier<span class="w"> </span>-scenarios<span class="w"> </span>relay
+./bin/netbench<span class="w"> </span>lab<span class="w"> </span>down
+./bin/netbench<span class="w"> </span>report<span class="w"> </span>results/*.json
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">campaign.sh</span></code> runs the lab part of this report. The lab needs <code class="docutils literal notranslate"><span class="pre">sudo</span></code>
+for <code class="docutils literal notranslate"><span class="pre">ip</span></code>, <code class="docutils literal notranslate"><span class="pre">iptables</span></code> and <code class="docutils literal notranslate"><span class="pre">tc</span></code> inside the <code class="docutils literal notranslate"><span class="pre">nb-*</span></code> namespaces; it never
+changes the host’s own interfaces, routes or firewall. The driver stops
+only the processes it started, by their recorded process identifiers, also
+when it is interrupted.</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright Agent Network.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>

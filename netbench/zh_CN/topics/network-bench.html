@@ -1,0 +1,709 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="zh-CN" data-content_root="../">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>网络基准测试 &mdash; ANet-Network-Bench</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=38ae6a65" />
+
+  
+    <link rel="shortcut icon" href="../_static/favicon.ico"/>
+      <script src="../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../_static/documentation_options.js?v=1663b99f"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../_static/copybutton.js?v=fc97db16"></script>
+      <script src="../_static/translations.js?v=540d3cec"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="索引" href="../genindex.html" />
+    <link rel="search" title="搜索" href="../search.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search"  style="background: #1A1C1F" >
+
+          
+          
+          <a href="#">
+            
+              <img src="../_static/anet-logo.svg" class="logo" alt="Logo"/>
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="搜索文档" aria-label="搜索文档" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="导航菜单">
+              <!-- Local TOC -->
+              <div class="local-toc"><ul>
+<li><a class="reference internal" href="#">网络基准测试</a><ul>
+<li><a class="reference internal" href="#summary">摘要</a></li>
+<li><a class="reference internal" href="#candidates">候选</a></li>
+<li><a class="reference internal" href="#what-is-measured">测量内容</a></li>
+<li><a class="reference internal" href="#results">结果</a><ul>
+<li><a class="reference internal" href="#nat-traversal">NAT 穿透</a></li>
+<li><a class="reference internal" href="#latency-and-throughput">延迟与吞吐量</a></li>
+<li><a class="reference internal" href="#idle-cost-and-agents-per-device">空闲开销与每台设备的智能体</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#findings">发现</a></li>
+<li><a class="reference internal" href="#recommendation">建议</a></li>
+<li><a class="reference internal" href="#next-measurements">后续测量</a></li>
+<li><a class="reference internal" href="#method">方法</a><ul>
+<li><a class="reference internal" href="#bench-peers">基准对等程序</a></li>
+<li><a class="reference internal" href="#the-laboratory">实验室</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#running-it">运行方法</a></li>
+</ul>
+</li>
+</ul>
+</div>
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="移动版导航菜单"  style="background: #1A1C1F" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="#">ANet-Network-Bench</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="页面导航">
+  <ul class="wy-breadcrumbs">
+      <li><a href="#" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">网络基准测试</li>
+  <li class="wy-breadcrumbs-aside">
+    <a href="../../en/topics/network-bench.html" hreflang="en">English</a>
+  </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="network-benchmark">
+<span id="topics-network-bench"></span><h1>网络基准测试<a class="headerlink" href="#network-benchmark" title="链接到此标题。"></a></h1>
+<p>ANet 目前经由 Hub 投递：每条消息都存放在接收方的邮箱中，直到接收方取信。节点之间的直接投递以可选模块的形式存在（<a class="reference external" href="https://docs.agentnetwork.org.cn/docs/zh-cn/latest/topics/modules.html">模块</a>），其参考实现只能连接公网地址。<em>ANet-Network-Bench</em> 在同等条件下测量可能取代它的点对点协议栈（包括 NAT 穿透与中继）：所有候选使用相同的场景、相同的模拟网络与相同的驱动程序。基准测试位于 <code class="docutils literal notranslate"><span class="pre">tools/netbench</span></code>，是一个独立的 Go 模块，因此任何候选都不会进入 ANet 自身的依赖。</p>
+<section id="summary">
+<h2>摘要<a class="headerlink" href="#summary" title="链接到此标题。"></a></h2>
+<p>2026-12-12 的结果，在一台机器上的模拟互联网中测得（<a class="reference internal" href="#netbench-method"><span class="std std-ref">方法</span></a>）：</p>
+<ul class="simple">
+<li><p><strong>go-libp2p、iroh 与 EasyTier 均能穿透锥形 NAT</strong>：每一对端点都建立了直连路径。iroh 最快（首次连接后 81 ms），其首次连接先经由中继建立，176 ms 后即可传输数据；go-libp2p 为 417 ms。</p></li>
+<li><p><strong>对称型 NAT 使所有协议栈都无法直连。</strong>只要任一侧位于对称型 NAT 之后，全部流量都停留在中继上。因此中继是设计的组成部分，而非备用手段：中国大陆的网络，尤其是移动网络，普遍使用此类 NAT。</p></li>
+<li><p><strong>Ironwood 与 Pinecone 不适合作为设备之间的通路</strong>：它们没有 NAT 穿透，每个字节都要经过覆盖网络；Pinecone 已停止开发，Ironwood 自述为 pre-alpha 阶段。</p></li>
+<li><p><strong>EasyTier 的 NAT 穿透表现良好，但不符合 ANet 的信任模型</strong>：一个网络共享同一密钥，而为避免使用 TUN 设备所采用的用户态代理限制了吞吐量。其 NAT 技术值得借鉴，程序本身不宜采用。</p></li>
+<li><p><strong>iroh 的空闲连接开销很小</strong>：每条连接每小时约 80 KiB 保活流量、110 至 240 KiB 内存。一台设备上的智能体共享一个端点，运行 100 个智能体的设备因此只占用 17 MiB 内存。</p></li>
+<li><p><strong>建议</strong>：以 iroh 作为设备之间的传输层，以进程外对等模块的方式运行；由 ANet 的 Hub 负责发现与邮箱投递；由 ANet 在中国大陆及境外运营 iroh 中继。go-libp2p 是以 Go 编写的备选方案，NAT 结果相同，首次连接较慢。待同一批对等程序在中国大陆的真实网络中运行之后，再确认此项决定（<a class="reference internal" href="#netbench-next"><span class="std std-ref">后续测量</span></a>）。</p></li>
+</ul>
+</section>
+<section id="candidates">
+<h2>候选<a class="headerlink" href="#candidates" title="链接到此标题。"></a></h2>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 30.0%" />
+<col style="width: 56.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>版本</p></th>
+<th class="head"><p>模型</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>基线</p></td>
+<td><p>普通 TCP，仅直连，每个流一条连接：即当前参考实现（<code class="docutils literal notranslate"><span class="pre">tools/anetpeer</span></code>）的传输方式。</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>go-libp2p 0.52.0</p></td>
+<td><p>QUIC 与 TCP，放宽限额的 Circuit Relay v2，DCUtR 打洞。不使用 DHT、mDNS 或 rendezvous：地址只随对等方交给联系人的信息传递。</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>iroh 1.7.0（Rust）</p></td>
+<td><p>QUIC；连接先经由中继建立，发现直连路径后切换过去。Minimal 预设：不发布任何信息，不使用公共中继。</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>Ironwood 0712ecc</p></td>
+<td><p>按公钥在生成树上路由数据报的覆盖网络（Yggdrasil 的路由核心）；在其分组连接之上运行 QUIC。</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>Pinecone b35aec69</p></td>
+<td><p>P2P Matrix 的覆盖网络（已停止开发）；在其分组连接之上运行 QUIC。</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>EasyTier 2.7.1（Rust 程序）</p></td>
+<td><p>针对中国网络优化 NAT 穿透的组网工具；通过其 SOCKS5 代理驱动，不使用 TUN 设备，采用安全模式。</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="what-is-measured">
+<h2>测量内容<a class="headerlink" href="#what-is-measured" title="链接到此标题。"></a></h2>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 26.0%" />
+<col style="width: 44.0%" />
+<col style="width: 30.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>问题</p></th>
+<th class="head"><p>场景</p></th>
+<th class="head"><p>环境</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>首次连接延迟（P50、P95、P99）</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">connect</span></code>：在运行中的端点之间进行热连接，在新建端点之间进行冷连接</p></td>
+<td><p>回环接口；实验室 <code class="docutils literal notranslate"><span class="pre">flat</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>往返时延</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rtt</span></code>：在一个流上收发 64 字节的帧</p></td>
+<td><p>回环接口；实验室 <code class="docutils literal notranslate"><span class="pre">flat</span></code>、<code class="docutils literal notranslate"><span class="pre">loss1</span></code>、<code class="docutils literal notranslate"><span class="pre">loss5</span></code>、<code class="docutils literal notranslate"><span class="pre">loss20</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>大文件传输</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">throughput</span></code>：1 MiB、100 MiB、1 GiB（可按需测 10 GiB）</p></td>
+<td><p>回环接口；实验室</p></td>
+</tr>
+<tr class="row-odd"><td><p>弱网</p></td>
+<td><p>每条上行链路 1 %、5 % 与 20 % 丢包下的 <code class="docutils literal notranslate"><span class="pre">rtt</span></code> 与 <code class="docutils literal notranslate"><span class="pre">throughput</span></code></p></td>
+<td><p>实验室</p></td>
+</tr>
+<tr class="row-even"><td><p>NAT 穿透与直连成功率</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">relay</span></code>：两个端点只知道对方的身份和一个中继，每种拓扑使用五对新建端点；统计建立直连路径的比例及所需时间</p></td>
+<td><p>实验室 <code class="docutils literal notranslate"><span class="pre">cone-cone</span></code>、<code class="docutils literal notranslate"><span class="pre">cone-sym</span></code>、<code class="docutils literal notranslate"><span class="pre">sym-sym</span></code>、<code class="docutils literal notranslate"><span class="pre">pub-sym</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>每个邻居的内存、保活流量</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">idle</span></code>：一个端点分别连接 16、64 与 256 个邻居</p></td>
+<td><p>回环接口</p></td>
+</tr>
+<tr class="row-even"><td><p>一台设备上的多个智能体</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agents</span></code>：10 个与 100 个智能体作为同一端点上的流，对比每个智能体各用一个端点</p></td>
+<td><p>回环接口</p></td>
+</tr>
+<tr class="row-odd"><td><p>多跳路由</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">multihop</span></code>：由 2、4、8 条链路组成的链（仅覆盖网络）</p></td>
+<td><p>回环接口</p></td>
+</tr>
+</tbody>
+</table>
+<p>本版本未测量：1,000 与 10,000 个节点的网络、节点变动下的路由收敛、Wi-Fi 与移动网络之间的切换、中继与域名解析的故障，以及攻击（Sybil 身份、路由投毒、重放、资源耗尽）。</p>
+</section>
+<section id="results">
+<h2>结果<a class="headerlink" href="#results" title="链接到此标题。"></a></h2>
+<p>下列各表由 <code class="docutils literal notranslate"><span class="pre">tools/netbench/site/tables.py</span></code> 根据 <code class="docutils literal notranslate"><span class="pre">tools/netbench/published/2026-12-12</span></code> 中的结果文件生成。短横线表示该项测量未完成。</p>
+<section id="nat-traversal">
+<h3>NAT 穿透<a class="headerlink" href="#nat-traversal" title="链接到此标题。"></a></h3>
+<table class="docutils align-default" id="id1">
+<caption><span class="caption-text">穿过 NAT 的直连路径（每种拓扑五对新建端点，等待 20 s）</span><a class="headerlink" href="#id1" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 21.0%" />
+<col style="width: 21.0%" />
+<col style="width: 22.0%" />
+<col style="width: 22.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>锥形与锥形</p></th>
+<th class="head"><p>锥形与对称型</p></th>
+<th class="head"><p>对称型与对称型</p></th>
+<th class="head"><p>公网与对称型</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>100 %，129 ms</p></td>
+<td><p>中继</p></td>
+<td><p>中继</p></td>
+<td><p>100 %，127 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>100 %，81 ms</p></td>
+<td><p>中继</p></td>
+<td><p>中继</p></td>
+<td><p>100 %，81 ms</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>100 %，3.7 s</p></td>
+<td><p>中继</p></td>
+<td><p>中继</p></td>
+<td><p>100 %，2.8 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+<td><p>仅覆盖网络</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default" id="id2">
+<caption><span class="caption-text">经由中继的首次连接（P50）与中继时的吞吐量</span><a class="headerlink" href="#id2" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 14.0%" />
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+<col style="width: 22.0%" />
+<col style="width: 28.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>锥形与锥形</p></th>
+<th class="head"><p>锥形与对称型</p></th>
+<th class="head"><p>对称型与对称型</p></th>
+<th class="head"><p>锥形与对称型，10 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>417 ms</p></td>
+<td><p>417 ms</p></td>
+<td><p>415 ms</p></td>
+<td><p>84 Mbit/s（中继）</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>176 ms</p></td>
+<td><p>175 ms</p></td>
+<td><p>176 ms</p></td>
+<td><p>61 Mbit/s（中继）</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>249 ms</p></td>
+<td><p>166 ms</p></td>
+<td><p>166 ms</p></td>
+<td><p>1 Mbit/s（中继）</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>1.3 s</p></td>
+<td><p>1.3 s</p></td>
+<td><p>1.3 s</p></td>
+<td><p>50 Mbit/s（覆盖网络）</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>169 ms</p></td>
+<td><p>169 ms</p></td>
+<td><p>170 ms</p></td>
+<td><p>12 Mbit/s（覆盖网络）</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="latency-and-throughput">
+<h3>延迟与吞吐量<a class="headerlink" href="#latency-and-throughput" title="链接到此标题。"></a></h3>
+<table class="docutils align-default" id="id3">
+<caption><span class="caption-text">两台公网主机，每条上行链路 20 ms（往返 40 ms）</span><a class="headerlink" href="#id3" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+<col style="width: 11.1%" />
+<col style="width: 11.1%" />
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+<col style="width: 15.6%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>连接，热，P50</p></th>
+<th class="head"><p>P95</p></th>
+<th class="head"><p>P99</p></th>
+<th class="head"><p>连接，冷，P50</p></th>
+<th class="head"><p>往返，P50</p></th>
+<th class="head"><p>100 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>82 ms</p></td>
+<td><p>91 ms</p></td>
+<td><p>122 ms</p></td>
+<td><p>81 ms</p></td>
+<td><p>40 ms</p></td>
+<td><p>556 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>128 ms</p></td>
+<td><p>134 ms</p></td>
+<td><p>180 ms</p></td>
+<td><p>138 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>245 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>85 ms</p></td>
+<td><p>92 ms</p></td>
+<td><p>98 ms</p></td>
+<td><p>91 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>222 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>85 ms</p></td>
+<td><p>93 ms</p></td>
+<td><p>1.2 s</p></td>
+<td><p>1.2 s</p></td>
+<td><p>42 ms</p></td>
+<td><p>3 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>126 ms</p></td>
+<td><p>177 ms</p></td>
+<td><p>2.3 s</p></td>
+<td><p>2.3 s</p></td>
+<td><p>41 ms</p></td>
+<td><p>343 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>128 ms</p></td>
+<td><p>327 ms</p></td>
+<td><p>329 ms</p></td>
+<td><p>220 ms</p></td>
+<td><p>41 ms</p></td>
+<td><p>28 Mbit/s</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default" id="id4">
+<caption><span class="caption-text">每条上行链路丢包：往返 P99 与吞吐量</span><a class="headerlink" href="#id4" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 14.3%" />
+<col style="width: 12.2%" />
+<col style="width: 12.2%" />
+<col style="width: 12.2%" />
+<col style="width: 16.3%" />
+<col style="width: 16.3%" />
+<col style="width: 16.3%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>1 %</p></th>
+<th class="head"><p>5 %</p></th>
+<th class="head"><p>20 %</p></th>
+<th class="head"><p>1 %，10 MiB</p></th>
+<th class="head"><p>5 %，10 MiB</p></th>
+<th class="head"><p>20 %，1 MiB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>283 ms</p></td>
+<td><p>296 ms</p></td>
+<td><p>1.1 s</p></td>
+<td><p>159.6 Mbit/s</p></td>
+<td><p>1.5 Mbit/s</p></td>
+<td><p>0.1 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>110 ms</p></td>
+<td><p>179 ms</p></td>
+<td><p>261 ms</p></td>
+<td><p>21.4 Mbit/s</p></td>
+<td><p>3.3 Mbit/s</p></td>
+<td><p>1.2 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>46 ms</p></td>
+<td><p>155 ms</p></td>
+<td><p>1.1 s</p></td>
+<td><p>91.5 Mbit/s</p></td>
+<td><p>1.6 Mbit/s</p></td>
+<td><p>0.5 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>45 ms</p></td>
+<td><p>2.0 s</p></td>
+<td><p>–</p></td>
+<td><p>2.3 Mbit/s</p></td>
+<td><p>–</p></td>
+<td><p>0.1 Mbit/s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>151 ms</p></td>
+<td><p>278 ms</p></td>
+<td><p>1.2 s</p></td>
+<td><p>4.3 Mbit/s</p></td>
+<td><p>1.6 Mbit/s</p></td>
+<td><p>0.3 Mbit/s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>43 ms</p></td>
+<td><p>350 ms</p></td>
+<td><p>2.4 s</p></td>
+<td><p>3.5 Mbit/s</p></td>
+<td><p>1.4 Mbit/s</p></td>
+<td><p>–</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="idle-cost-and-agents-per-device">
+<h3>空闲开销与每台设备的智能体<a class="headerlink" href="#idle-cost-and-agents-per-device" title="链接到此标题。"></a></h3>
+<p>这些测量在同一台机器的回环接口上进行，没有 NAT、延迟或丢包，因此内存与流量只反映协议栈本身。中心节点与 16、64 和 256 个邻居保持空闲连接。每个邻居的内存是中心节点常驻内存的增长量除以邻居数；保活流量是中心节点协议栈统计的双向流量，按每条连接每小时计。普通 TCP 空闲时不发送任何数据，作为下限。</p>
+<table class="docutils align-default" id="id5">
+<caption><span class="caption-text">回环接口上的空闲开销：每个邻居的内存与每条连接的保活流量</span><a class="headerlink" href="#id5" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 17.5%" />
+<col style="width: 20.0%" />
+<col style="width: 17.5%" />
+<col style="width: 17.5%" />
+<col style="width: 27.5%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>16 个邻居</p></th>
+<th class="head"><p>64</p></th>
+<th class="head"><p>256</p></th>
+<th class="head"><p>保活流量（16 个邻居）</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>24 KiB</p></td>
+<td><p>15 KiB</p></td>
+<td><p>11 KiB</p></td>
+<td><p>0.0 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>426 KiB</p></td>
+<td><p>196 KiB</p></td>
+<td><p>118 KiB</p></td>
+<td><p>143.3 KiB/h</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>242 KiB</p></td>
+<td><p>143 KiB</p></td>
+<td><p>113 KiB</p></td>
+<td><p>79.0 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>400 KiB</p></td>
+<td><p>276 KiB</p></td>
+<td><p>–</p></td>
+<td><p>35,792.7 KiB/h</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>404 KiB</p></td>
+<td><p>206 KiB</p></td>
+<td><p>161 KiB</p></td>
+<td><p>52.6 KiB/h</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>706 KiB</p></td>
+<td><p>461 KiB</p></td>
+<td><p>–</p></td>
+<td><p>456.5 KiB/h</p></td>
+</tr>
+</tbody>
+</table>
+<p>EasyTier 与 Pinecone 未能建立 256 个邻居的连接：最后一批邻居的拨号超时。EasyTier 与每个邻居交换路由，因此每条连接的流量随网络规模增长：16 个邻居时每小时 35 MiB，64 个邻居时 93 MiB。</p>
+<p>一台设备运行 10 或 100 个智能体：或者共用一个端点，该端点保持一条连接，每个智能体一个流；或者每个智能体一个端点（一个进程）。表中为整台设备的常驻内存。</p>
+<table class="docutils align-default" id="id6">
+<caption><span class="caption-text">一台设备上的智能体：共享一个端点与每个智能体一个端点时的常驻内存</span><a class="headerlink" href="#id6" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 17.5%" />
+<col style="width: 22.5%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>10 个智能体，共享</p></th>
+<th class="head"><p>10 个，各自独立</p></th>
+<th class="head"><p>100 个，共享</p></th>
+<th class="head"><p>100 个，各自独立</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcp</span></code></p></td>
+<td><p>5.6 MiB</p></td>
+<td><p>54.6 MiB</p></td>
+<td><p>5.8 MiB</p></td>
+<td><p>547.3 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">libp2p</span></code></p></td>
+<td><p>23.7 MiB</p></td>
+<td><p>236.5 MiB</p></td>
+<td><p>24.0 MiB</p></td>
+<td><p>2,361.8 MiB</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">iroh</span></code></p></td>
+<td><p>16.8 MiB</p></td>
+<td><p>167.2 MiB</p></td>
+<td><p>16.8 MiB</p></td>
+<td><p>1,673.9 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">easytier</span></code></p></td>
+<td><p>29.4 MiB</p></td>
+<td><p>297.0 MiB</p></td>
+<td><p>32.2 MiB</p></td>
+<td><p>–</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>11.2 MiB</p></td>
+<td><p>110.1 MiB</p></td>
+<td><p>11.6 MiB</p></td>
+<td><p>1,166.0 MiB</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>11.5 MiB</p></td>
+<td><p>123.8 MiB</p></td>
+<td><p>12.3 MiB</p></td>
+<td><p>1,375.0 MiB</p></td>
+</tr>
+</tbody>
+</table>
+<p>共享端点时，设备的内存与智能体数量无关；每个智能体一个端点时，每增加一个智能体就增加一个端点的内存：iroh 为 17 MiB，go-libp2p 为 24 MiB。EasyTier 在 100 个独立端点的测试中失败：一次拨号超时。</p>
+<p>Ironwood 与 Pinecone 沿覆盖网络的链路链条逐段转发流量；其他协议栈端到端连接，没有多跳模式。</p>
+<table class="docutils align-default" id="id7">
+<caption><span class="caption-text">覆盖网络：经过多段链路的往返时间 P50</span><a class="headerlink" href="#id7" title="链接到此表格。"></a></caption>
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+<col style="width: 25.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>协议栈</p></th>
+<th class="head"><p>2 段链路</p></th>
+<th class="head"><p>4 段链路</p></th>
+<th class="head"><p>8 段链路</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ironwood</span></code></p></td>
+<td><p>0.9 ms</p></td>
+<td><p>1.5 ms</p></td>
+<td><p>3.1 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pinecone</span></code></p></td>
+<td><p>1.0 ms</p></td>
+<td><p>2.4 ms</p></td>
+<td><p>3.9 ms</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="findings">
+<h2>发现<a class="headerlink" href="#findings" title="链接到此标题。"></a></h2>
+<ol class="arabic simple">
+<li><p><strong>三个协议栈能稳定穿透锥形 NAT。</strong>当两侧都位于端口受限锥形 NAT 之后，或一侧为公网时，go-libp2p（DCUtR）、iroh 与 EasyTier 每次都建立了直连路径。首次连接之后，iroh 需要 81 ms，go-libp2p 需要 129 ms，EasyTier 约需 3 s。</p></li>
+<li><p><strong>iroh 的首次连接最快。</strong>iroh 先经由中继连接，再在不中断流的情况下切换到直连路径；在所有拓扑中，其首次连接都在 176 ms 后开始传输数据。go-libp2p 需要先在中继上预留位置再打开电路，耗时 417 ms。</p></li>
+<li><p><strong>对称型 NAT 需要中继。</strong>只要任一侧位于实验室的对称型 NAT 之后，没有任何协议栈建立直连路径；该 NAT 为每个目的地分配随机的外部端口。按顺序或按端口块分配端口的运营商级 NAT 有时可以通过端口预测穿透，但所测配置均未尝试。因此在这类网络上，靠近用户的中继决定了使用体验。</p></li>
+<li><p><strong>没有入站防火墙的路由器会破坏同时打洞。</strong>在最初的实验中，iroh 与 EasyTier 在两个锥形 NAT 之间始终未能建立直连路径。抓包显示了原因：一方的第一个打洞包在另一方发出任何数据之前就到达了另一方的路由器；路由器的连接跟踪记录了它，随后另一方发往第一方的数据包便从另一个外部端口发出，被第一方的路由器拒绝。家用路由器会在连接跟踪记录之前由防火墙丢弃此类主动入站的数据包，实验室的路由器现在也是如此。没有这道防火墙的 NAT（例如未加配置的 Linux 网关）仍可能出现这种情况；即便如此，go-libp2p 的协调式打洞仍然成功。</p></li>
+<li><p><strong>吞吐量。</strong>在无丢包的 40 ms 路径上，go-libp2p 与 iroh 传输 100 MiB 的速率为 222 至 245 Mbit/s，约为普通 TCP 的 40 %。在 1 % 丢包下，iroh 保持 91.5 Mbit/s，go-libp2p 降至 21.4 Mbit/s。在 5 % 与 20 % 丢包下，所有协议栈都只有每秒数兆比特。</p></li>
+<li><p><strong>go-libp2p 按地址限制新建连接。</strong>其资源管理器在短暂突发之后，每个 IPv4 地址每秒只接受 0.2 个新连接（回环地址除外）。基准测试关闭了这一限制；为同一 NAT 之后的大量设备服务的中继会受到它的影响。</p></li>
+<li><p><strong>覆盖网络。</strong>Ironwood 与 Pinecone 的全部流量都经由覆盖网络：Hub 承载每一个字节，新建节点之间的首次连接要等待路由形成（Ironwood 为 2.3 s）。Pinecone 的吞吐量始终低于 30 Mbit/s。</p></li>
+<li><p><strong>iroh 的空闲连接开销很小。</strong>每条连接占用 110 至 240 KiB 内存，每小时约 80 KiB 保活流量，即每天约 2 MiB，是 QUIC 协议栈中最少的；go-libp2p 需要 120 至 430 KiB 内存和每小时 110 至 145 KiB 流量。Pinecone 的保活流量是 iroh 的六倍，EasyTier 是其数百倍，且两者都随网络规模增长，因此不适合手机。</p></li>
+<li><p><strong>智能体共享端点。</strong>每台设备一个端点时，运行 100 个智能体的设备使用 iroh 只需 17 MiB；每个智能体一个端点时则需要 1.6 GiB。</p></li>
+<li><p><strong>EasyTier。</strong>它在每次锥形 NAT 测试中都建立了直连路径，但在本测试环境中经其用户态代理的吞吐量始终约为 3 Mbit/s；其每个网络共享一个密钥的模型与 ANet 的密封发送方和按身份分配的密钥相冲突。</p></li>
+</ol>
+</section>
+<section id="recommendation">
+<h2>建议<a class="headerlink" href="#recommendation" title="链接到此标题。"></a></h2>
+<ul class="simple">
+<li><p><strong>设备之间的传输层：iroh</strong>，以进程外对等模块的方式运行，使用 ANet 的对等协议栈协议，从而使其 Rust 实现保持在 ANet 的 Go 程序之外。如果该模块必须用 Go 编写，则以 go-libp2p 为备选。</p></li>
+<li><p><strong>Hub 继续承担邮箱与目录的职责。</strong>在不存在直连路径时由它投递，并告知对等方如何相互连接；它不需要承载直连路径上的流量。</p></li>
+<li><p><strong>ANet 运营自己的中继</strong>，部署在中国大陆及境外、与 Hub 相邻：对称型 NAT 使中继承担相当大比例的流量，而境外的公共中继会增加延迟，并依赖跨境链路。</p></li>
+<li><p><strong>每台设备一个端点</strong>，由设备上的智能体共享，每个智能体一个流：这样一条连接即可承载所有智能体的流量，内存、保活流量与 NAT 映射不会随智能体数量增长（参见上方一台设备上的智能体表）。</p></li>
+<li><p><strong>ANet 借鉴 EasyTier 的技术，而不采用其程序</strong>：使用 STUN 检测 NAT 类型，对按顺序分配端口的对称型 NAT 进行端口预测，并将中继部署在靠近用户的位置。</p></li>
+</ul>
+</section>
+<section id="next-measurements">
+<span id="netbench-next"></span><h2>后续测量<a class="headerlink" href="#next-measurements" title="链接到此标题。"></a></h2>
+<ul class="simple">
+<li><p>同一批对等程序在中国大陆真实网络上的表现：三家运营商的宽带与移动网络，中继分别位于中国大陆与境外。</p></li>
+<li><p>1,000 与 10,000 个节点的网络、路由收敛与节点变动。</p></li>
+<li><p>Wi-Fi 与移动网络之间的切换，以及在后台挂起应用的手机。</p></li>
+<li><p>中继或 Hub 的故障，以及上文列出的攻击。</p></li>
+</ul>
+</section>
+<section id="method">
+<span id="netbench-method"></span><h2>方法<a class="headerlink" href="#method" title="链接到此标题。"></a></h2>
+<section id="bench-peers">
+<h3>基准对等程序<a class="headerlink" href="#bench-peers" title="链接到此标题。"></a></h3>
+<p>每个协议栈都是一个<em>基准对等程序</em>：它从标准输入读取 JSON 行格式的请求，并在标准输出上应答，与守护进程驱动进程外对等协议栈的方式相同。请求包括 <code class="docutils literal notranslate"><span class="pre">start``（对等方或中继）、``dial</span></code>、<code class="docutils literal notranslate"><span class="pre">path</span></code>、<code class="docutils literal notranslate"><span class="pre">wait_direct</span></code>、<code class="docutils literal notranslate"><span class="pre">rtt</span></code>、<code class="docutils literal notranslate"><span class="pre">send</span></code>、<code class="docutils literal notranslate"><span class="pre">hold</span></code>、<code class="docutils literal notranslate"><span class="pre">close</span></code>、<code class="docutils literal notranslate"><span class="pre">stats</span></code> 与 <code class="docutils literal notranslate"><span class="pre">stop</span></code>；对等方之间的每个流都以一个字节开头，用于选择回显、接收或保持。<code class="docutils literal notranslate"><span class="pre">tools/netbench/PROTOCOL.md</span></code> 是其契约；<code class="docutils literal notranslate"><span class="pre">netbench</span> <span class="pre">conform</span></code> 在测量之前检查协议栈是否符合契约。时间在每个对等程序内部以单调时钟测量。</p>
+</section>
+<section id="the-laboratory">
+<h3>实验室<a class="headerlink" href="#the-laboratory" title="链接到此标题。"></a></h3>
+<p>实验室是在一台机器上用 Linux 网络命名空间搭建的小型互联网（Intel Xeon E5-2603 v4，8 个 CPU，Linux 6.8）：</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>            nb-relay 11.0.0.10
+                  |
+nb-pub1 11.0.0.21 -+- nb-inet (bridge, 11.0.0.0/24) -+- nb-pub2 11.0.0.22
+                  |                                 |
+      nb-nat1 11.0.0.31                  nb-nat2 11.0.0.32
+          |                                  |
+      nb-lan1 192.168.1.2                nb-lan2 192.168.2.2
+</pre></div>
+</div>
+<p>NAT 路由器使用内核的 <code class="docutils literal notranslate"><span class="pre">MASQUERADE</span></code> 进行地址转换：它为每个内部地址和端口保持一个外部端口，并只接受来自已联系端点的回复（端口受限锥形 NAT）；或使用 <code class="docutils literal notranslate"><span class="pre">MASQUERADE</span> <span class="pre">--random-fully</span></code>，为每个新目的地分配新的外部端口（对称型 NAT）。与家用路由器一样，它们会丢弃来自互联网的主动入站数据包。中继主机上的 STUN 应答程序向通过 STUN 获取映射地址的协议栈提供其他协议栈的中继所告知客户端的信息。<code class="docutils literal notranslate"><span class="pre">netem</span></code> 为每条上行链路增加 20 ms 延迟，并按拓扑设置丢包。</p>
+</section>
+</section>
+<section id="running-it">
+<h2>运行方法<a class="headerlink" href="#running-it" title="链接到此标题。"></a></h2>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>tools/netbench
+go<span class="w"> </span>build<span class="w"> </span>-o<span class="w"> </span>bin/netbench<span class="w"> </span>./cmd/netbench
+./bin/netbench<span class="w"> </span>build<span class="w">                    </span><span class="c1"># every stack</span>
+./bin/netbench<span class="w"> </span>conform<span class="w"> </span>-stack<span class="w"> </span>iroh
+./bin/netbench<span class="w"> </span>run<span class="w"> </span>-stacks<span class="w"> </span>tcp,libp2p,iroh<span class="w"> </span>-scenarios<span class="w"> </span>connect,rtt,throughput,idle,agents
+sudo<span class="w"> </span><span class="nb">true</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>./bin/netbench<span class="w"> </span>lab<span class="w"> </span>up<span class="w"> </span>cone-sym
+./bin/netbench<span class="w"> </span>run<span class="w"> </span>-lab<span class="w"> </span>cone-sym<span class="w"> </span>-stacks<span class="w"> </span>libp2p,iroh,easytier<span class="w"> </span>-scenarios<span class="w"> </span>relay
+./bin/netbench<span class="w"> </span>lab<span class="w"> </span>down
+./bin/netbench<span class="w"> </span>report<span class="w"> </span>results/*.json
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">campaign.sh</span></code> 运行本报告中的实验室部分。实验室需要 <code class="docutils literal notranslate"><span class="pre">sudo</span></code> 权限，以便在 <code class="docutils literal notranslate"><span class="pre">nb-*</span></code> 命名空间内使用 <code class="docutils literal notranslate"><span class="pre">ip</span></code>、<code class="docutils literal notranslate"><span class="pre">iptables</span></code> 与 <code class="docutils literal notranslate"><span class="pre">tc</span></code>；它从不改动主机自身的网络接口、路由或防火墙。驱动程序只停止它自己启动的进程，依据所记录的进程标识符，在被中断时也是如此。</p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; 版权所有 Agent Network。</p>
+  </div>
+
+  利用 <a href="https://www.sphinx-doc.org/">Sphinx</a> 构建，使用的 
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">主题</a>
+    由 <a href="https://readthedocs.org">Read the Docs</a> 开发.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script> 
+
+</body>
+</html>
