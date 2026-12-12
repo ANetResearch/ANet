@@ -25,11 +25,12 @@ var doctorIDs = []doctorID{
 	{id: "config"},
 	{id: "config.removed", keys: []string{"config_key_removed"}},
 	// The node process (connectivity v2, 3.5): node.json, the running node, its service manager,
-	// and a hosted identity that failed.
+	// a hosted identity that failed, and the peer endpoint with its admission tokens.
 	{id: "node.config"},
 	{id: "node.running"},
 	{id: "node.service"},
 	{id: "node.identity.*"},
+	{id: "node.peer"},
 	{id: "si5"},
 	{id: "control"},
 	{id: "control.token"},

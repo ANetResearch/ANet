@@ -66,7 +66,8 @@ type Options struct {
 	// PeerStarted, when set, is called once the peer endpoint runs, with the node's context, the
 	// node directory, the peer key and the hub pool: the anet binary starts the relay admission token
 	// client there (internal/peerlink, 4.3.2), which a build without peer-to-peer does not contain.
-	PeerStarted func(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool)
+	// It returns the token client for the node's status, nil when none runs.
+	PeerStarted func(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool) nodesvc.PeerTokens
 	// Supervisor is the service manager that started this process ("systemd", "launchd",
 	// "schtasks"), "" when none did (anet up's fallback, anet daemon in a terminal).
 	Supervisor string
@@ -101,6 +102,7 @@ type Node struct {
 	hubs       nodesvc.HubPool
 	peer       nodesvc.PeerStack
 	peerKey    ed25519.PrivateKey
+	tokens     atomic.Value    // nodesvc.PeerTokens, set once the token client runs
 	peerState  atomic.Value    // string: off, unavailable, failed, running (read by the services' goroutines)
 	ctx        context.Context // the node layer's goroutines belong to nodeOwner
 	cancel     context.CancelFunc

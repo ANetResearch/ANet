@@ -13,6 +13,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/daemon"
 	"github.com/ANetResearch/ANet/internal/hubpool"
 	"github.com/ANetResearch/ANet/internal/node"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
 
 // nodeChecks adds node.config, node.running and node.service.
@@ -55,6 +56,7 @@ func nodeChecks(add func(id, status, detail, hint string), layout daemon.Layout)
 				add("node.identity."+id.Name, stWarn, id.Name+" failed: "+id.Reason, "anet up "+id.Name)
 			}
 		}
+		peerCheck(add, s.Peer)
 	}
 	rosterCheck(add, nl.Dir())
 	standbyQueueCheck(add, filepath.Join(layout.Root, "hubq"))
@@ -124,5 +126,39 @@ func standbyQueueCheck(add func(id, status, detail, hint string), dir string) {
 	for hub, why := range refused {
 		add("standby.revocations", stWarn, "the standby hub "+hub+" refused a revocation ("+why+"); it stays pending and envelopes that hub hands over under the revoked capabilities are refused",
 			"anet hub standby list; replace the standby with anet hub standby remove and add if it keeps refusing")
+	}
+}
+
+// peerCheck adds node.peer: the peer endpoint's state, its endpoint and relay, open connections,
+// and the relay admission token counters (connectivity v2 4.1.9, 4.3.2).
+func peerCheck(add func(id, status, detail, hint string), p nodesvc.PeerSummary) {
+	switch p.State {
+	case "off":
+		add("node.peer", stInfo, "peer-to-peer is off (node.json peer.enabled); every message goes through the hub", "")
+		return
+	case "unavailable":
+		add("node.peer", stInfo, "this build has no peer endpoint; every message goes through the hub", "")
+		return
+	case "failed":
+		add("node.peer", stWarn, "the peer endpoint did not start; every message goes through the hub", "anet logs")
+		return
+	}
+	detail := fmt.Sprintf("endpoint %s, %d connections", p.Endpoint, p.Conns)
+	if p.Relay != "" {
+		detail += ", relay " + p.Relay
+	} else {
+		detail += ", no relay connected"
+	}
+	issued, redeemed, refused := p.Tokens["peer-token-issued"], p.Tokens["peer-token-redeemed"], p.Tokens["peer-token-refused"]
+	if p.Tokens != nil {
+		detail += fmt.Sprintf("; admission tokens issued %d, redeemed %d, refused %d", issued, redeemed, refused)
+	}
+	switch {
+	case p.Tokens != nil && refused > 0 && redeemed == 0:
+		add("node.peer", stWarn, detail+"; no relay hub has admitted this endpoint yet", "anet logs")
+	case p.Relay == "":
+		add("node.peer", stInfo, detail, "")
+	default:
+		add("node.peer", stOK, detail, "")
 	}
 }

@@ -107,7 +107,9 @@ func (n *Node) startPeer() {
 	}
 	n.setPeerState("running")
 	if n.opts.PeerStarted != nil {
-		n.opts.PeerStarted(n.ctx, n.l.Dir(), n.peerKey, n.hubs)
+		if t := n.opts.PeerStarted(n.ctx, n.l.Dir(), n.peerKey, n.hubs); t != nil {
+			n.tokens.Store(tokensBox{t})
+		}
 	}
 }
 
@@ -248,5 +250,11 @@ func (n *Node) peerSummary() nodesvc.PeerSummary {
 		}
 		ps.Conns = n.peer.Stats().Conns
 	}
+	if b, ok := n.tokens.Load().(tokensBox); ok {
+		ps.Tokens = b.t.Counters()
+	}
 	return ps
 }
+
+// tokensBox holds the token client in an atomic.Value (one concrete type).
+type tokensBox struct{ t nodesvc.PeerTokens }

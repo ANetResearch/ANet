@@ -430,6 +430,10 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 			fmt.Fprintf(w, "relay     %s\n", r)
 		}
 		fmt.Fprintf(w, "conns     %v\n", p["connections"])
+		if tk, _ := p["tokens"].(map[string]any); tk != nil {
+			fmt.Fprintf(w, "tokens    issued %v, redeemed %v, refused %v\n",
+				num(tk["peer-token-issued"]), num(tk["peer-token-redeemed"]), num(tk["peer-token-refused"]))
+		}
 	}
 }
 
@@ -461,4 +465,12 @@ func upAll(sel daemon.Layout) error {
 		}
 	}
 	return nil
+}
+
+// num prints a JSON number member, 0 when absent.
+func num(v any) any {
+	if v == nil {
+		return 0
+	}
+	return v
 }

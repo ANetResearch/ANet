@@ -29,10 +29,12 @@ func p2pPeerOptions(nl node.Layout, o *node.Options) {
 
 // startTokenClient runs the token client (4.3.2) when the hub pool provides the token hubs and
 // fedroster's confirmed keys (D2); without them no token is requested.
-func startTokenClient(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool) {
+func startTokenClient(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool) nodesvc.PeerTokens {
 	th, ok := hubs.(nodesvc.PeerTokenHubs)
 	if !ok || key == nil {
-		return
+		return nil
 	}
-	peerlink.NewTokenClient(peerlink.TokenConfig{Dir: dir, Key: key, Hubs: th}).Start(ctx)
+	c := peerlink.NewTokenClient(peerlink.TokenConfig{Dir: dir, Key: key, Hubs: th})
+	c.Start(ctx)
+	return c
 }

@@ -67,4 +67,12 @@ type PeerSummary struct {
 	Endpoint string `json:"endpoint_id,omitempty"` // base32 lower, no padding
 	Relay    string `json:"relay,omitempty"`
 	Conns    int    `json:"connections"`
+	// Tokens are the relay admission token client's counters (peer-token-issued, -redeemed,
+	// -refused; 4.1.9), absent while no token client runs.
+	Tokens map[string]uint64 `json:"tokens,omitempty"`
+}
+
+// PeerTokens is the node's relay admission token client as the node reports it.
+type PeerTokens interface {
+	Counters() map[string]uint64
 }
