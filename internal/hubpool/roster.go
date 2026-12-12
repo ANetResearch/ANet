@@ -639,3 +639,28 @@ func (p *Pool) pushURLsFor(key string) []string {
 	}
 	return defaultPushURLs(key)
 }
+
+// HeldRosterState is what anet doctor reads of hubs.json without a running node.
+type HeldRosterState struct {
+	Present bool // hubs.json exists
+	// KeyTransitionMissed: the last roster a hub served was refused under this binary's
+	// federation key state (rev 4): the binary is older than a key transition.
+	KeyTransitionMissed bool
+	Provisional         bool // confirmed by one roster hub only
+}
+
+// ReadHeldRoster reads <dir>/hubs.json (dir is the node directory the pool was started with).
+func ReadHeldRoster(dir string) (HeldRosterState, error) {
+	b, err := os.ReadFile(filepath.Join(dir, hubsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return HeldRosterState{}, nil
+	}
+	if err != nil {
+		return HeldRosterState{}, err
+	}
+	var hj hubsJSON
+	if err := json.Unmarshal(b, &hj); err != nil || hj.Format != hubsFormat {
+		return HeldRosterState{Present: true}, fmt.Errorf("%s does not read as %s", hubsFile, hubsFormat)
+	}
+	return HeldRosterState{Present: true, KeyTransitionMissed: hj.KeyVoid, Provisional: hj.Provisional}, nil
+}

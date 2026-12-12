@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/hubpool"
 	"github.com/ANetResearch/ANet/internal/node"
 )
 
@@ -54,6 +55,7 @@ func nodeChecks(add func(id, status, detail, hint string), layout daemon.Layout)
 			}
 		}
 	}
+	rosterCheck(add, nl.Dir())
 	if nl.Standalone {
 		add("node.service", stInfo, "a node of a data directory outside the anet home runs without a service manager", "")
 		return
@@ -89,4 +91,22 @@ func serviceEnvNote(st *node.Status) string {
 		return ""
 	}
 	return "; " + node.ServiceEnvList + " passes " + strings.Join(st.ServiceEnv, ", ")
+}
+
+// rosterCheck reports the hub roster the node holds (connectivity v2 3.4, rev 4): a roster that
+// this binary's federation keys refused is a missed key transition, which only an update heals.
+func rosterCheck(add func(id, status, detail, hint string), dir string) {
+	st, err := hubpool.ReadHeldRoster(dir)
+	switch {
+	case err != nil:
+		add("node.roster", stWarn, err.Error(), "the node fetches the roster again at its next start")
+	case !st.Present:
+	case st.KeyTransitionMissed:
+		add("node.roster", stWarn, "roster key transition missed: the hubs serve a roster that this binary's federation keys do not verify; standby mailboxes and other hubs are not used",
+			"anet update")
+	case st.Provisional:
+		add("node.roster", stInfo, "the hub roster is confirmed by one roster hub so far; the node asks a second one every 10 minutes", "")
+	default:
+		add("node.roster", stOK, "the hub roster is held and confirmed by two roster hubs", "")
+	}
 }
