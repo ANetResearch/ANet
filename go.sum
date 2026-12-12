@@ -1,11 +1,13 @@
-github.com/ANetResearch/ANetCore v0.16.2 h1:YFj+S21jYj8nLUpdtCEfUB4xEI7vqBtBksOzPjEZMes=
-github.com/ANetResearch/ANetCore v0.16.2/go.mod h1:FrU7HLvemqe6ZWbwR/j1YhDCyNriCMi/45z/XjVl/Y0=
-github.com/ANetResearch/ANetCore v0.17.0 h1:vhfLAIca6u30X+FrxF6hKK/bH8HY7igc87djtp0LTkk=
-github.com/ANetResearch/ANetCore v0.17.0/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
 github.com/ANetResearch/ANetCore v0.17.1 h1:meC2boLtM2rQo4NO2x6cKqIhonB7w1W6WQbejG7yAsc=
 github.com/ANetResearch/ANetCore v0.17.1/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
 github.com/a2aproject/a2a-go/v2 v2.6.0 h1:QflB0gHxOP0o5quvA/h9EbYgfOsmRsSmFkeBYtKdwwk=
 github.com/a2aproject/a2a-go/v2 v2.6.0/go.mod h1:rvFIb0sBJl2qmJRYU2fQxI6hhIQksmGGMEhT/uRwWww=
+github.com/bwesterb/go-ristretto v1.2.4 h1:8HUl/bYdUaLakTdT2mfYomzPego+qjs5dOrYgAo3+J0=
+github.com/bwesterb/go-ristretto v1.2.4/go.mod h1:fUIoIZaG73pV5biE2Blr2xEzDoMj7NFEuV9ekS419A0=
+github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
+github.com/cloudflare/circl v1.6.5/go.mod h1:h5LNyxAc5nTue9DS5jT+48en2PSDYt3zdGnz5OstK6c=
+github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
+github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/fxamacker/cbor/v2 v2.9.2 h1:X4Ksno9+x3cz0TZv69ec1hxP/+tymuR8PXQJyDwfh78=

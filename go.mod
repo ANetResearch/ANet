@@ -14,6 +14,11 @@ require (
 )
 
 require (
+	github.com/bwesterb/go-ristretto v1.2.4 // indirect
+	github.com/cloudflare/circl v1.6.5 // indirect
+)
+
+require (
 	github.com/fxamacker/cbor/v2 v2.9.2
 	github.com/mr-tron/base58 v1.3.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
@@ -21,6 +26,7 @@ require (
 )
 
 require (
+	github.com/coder/websocket v1.8.14
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
