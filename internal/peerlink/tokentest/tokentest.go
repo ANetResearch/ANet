@@ -39,6 +39,8 @@ type Issuer struct {
 	Refuse   map[string]string // route -> reason to answer instead (tests)
 	Hits     map[string]int    // route -> requests
 	Conns    map[string]bool   // remote addresses seen per anonymous request
+	// AdmitExp, when not 0, is the exp every admission answer names (a misbehaving hub, tests).
+	AdmitExp uint64
 }
 
 // New returns an issuer for hubAID with a 32-byte master secret.
@@ -239,6 +241,9 @@ func (s *Issuer) admit(w http.ResponseWriter, r *http.Request, body []byte) {
 	hour := uint64(time.Hour / time.Millisecond)
 	exp := (now + 7*24*hour + hour - 1) / hour * hour
 	s.mu.Lock()
+	if s.AdmitExp != 0 {
+		exp = s.AdmitExp
+	}
 	if spent {
 		exp = s.admitted[string(ep)]
 	} else {

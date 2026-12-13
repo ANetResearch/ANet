@@ -78,8 +78,12 @@ from each mailbox hub that runs a relay, once a week, and redeems one to admit i
 seven days. Tokens are blind-signed: the hub cannot link a redemption to the identity that requested
 the token. The first redemption follows the request after 10 to 60 minutes, so relayed delivery
 becomes available within an hour of the first start of 0.4.0. Tokens are kept in
-``<home>/node/tokens.cbor`` and admissions in ``<home>/node/admit.cbor``, both readable by the
-owner only.
+``<home>/node/tokens.cbor``, admissions in ``<home>/node/admit.cbor`` and the client's timing state
+(the week of the last request, the drawn request and re-admission times, the earliest redemption)
+in ``<home>/node/tokenplan.cbor``, so a restart neither repeats the weekly request nor redeems
+early. After ``anet node rotate-peer-key`` the previous endpoint key is kept as
+``<home>/node/peer.key.withdraw-<id>`` until every hub has withdrawn its admission. All these files
+are readable by the owner only.
 
 
 Address rules

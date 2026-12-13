@@ -64,6 +64,8 @@ const (
 	// re-admission happens.
 	ReadmitEarliest = 3 * 24 * time.Hour
 	ReadmitLatest   = 24 * time.Hour
+	// admissionLife is the lifetime of an admission (the hub's exp is a full hour after it).
+	admissionLife = 7 * 24 * time.Hour
 	// tokenTick is how often the client looks at its hubs.
 	tokenTick = time.Minute
 	// tokenRequestTimeout bounds one HTTP exchange.
@@ -119,6 +121,7 @@ type TokenClient struct {
 	off     bool                  // withdraw and do nothing else
 	kick    chan struct{}
 	loaded  bool
+	started time.Time // when the files were loaded (a hub without a plan entry redeems 10-60 min after)
 	lastErr string
 }
 
@@ -234,11 +237,17 @@ func (c *TokenClient) Kick() {
 
 // Rotate records a rotation of the peer key: the old endpoint is withdrawn at every hub that
 // admitted it, and the new key is admitted with the next step.
+//
+// The old key is kept in its own file until no admission names it (tokenplan.go), so the caller
+// calls Rotate before it replaces peer.key: a crash in between leaves a kept key equal to the
+// current one, which the next start discards.
 func (c *TokenClient) Rotate(newKey ed25519.PrivateKey) {
+	c.load()
 	c.mu.Lock()
 	old := c.cfg.Key
 	c.cfg.Key = newKey
-	if old != nil {
+	if old != nil && !old.Equal(newKey) {
+		c.keepWithdrawKey(old)
 		c.old = append(c.old, old)
 	}
 	c.mu.Unlock()
@@ -349,6 +358,8 @@ func (c *TokenClient) load() {
 			c.admit[hub] = a
 		}
 	}
+	c.loadPlanLocked()
+	c.loadWithdrawKeysLocked()
 }
 
 func (c *TokenClient) saveTokensLocked() {
@@ -416,10 +427,15 @@ func decodeAdmitFile(b []byte) map[string]*admission {
 	return out
 }
 
+// state is hub's state. A hub the plan file did not name gets its earliest redemption drawn from
+// the start of the client: never earlier than 10 to 60 minutes after it (M-4).
 func (c *TokenClient) state(hub string) *hubTokens {
 	st := c.hubs[hub]
 	if st == nil {
 		st = &hubTokens{}
+		if !c.started.IsZero() {
+			st.redeemAfter = c.started.Add(c.redeemDelay())
+		}
 		c.hubs[hub] = st
 	}
 	return st
@@ -457,6 +473,7 @@ func (c *TokenClient) issueIfDue(ctx context.Context, h nodesvc.TokenHub) {
 	if st.plannedKID != kid {
 		st.plannedKID = kid
 		st.issueAt = weekStart(kid).Add(c.uniform(IssueWindow))
+		c.savePlanLocked()
 	}
 	due := stock == 0 || (st.issuedKID != kid && !now.Before(st.issueAt))
 	if !due || stock >= peertoken.MaxTokensPerHub {
@@ -506,6 +523,13 @@ func (c *TokenClient) issueIfDue(ctx context.Context, h nodesvc.TokenHub) {
 	})
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// The hub may have seen a signed request now, whatever the answer: no redemption follows it
+	// sooner than the first-redemption delay (N-9; security review M-4, the redemption one minute
+	// after a token_quota answer).
+	if next := now.Add(c.redeemDelay()); next.After(st.redeemAfter) {
+		st.redeemAfter = next
+	}
+	defer c.savePlanLocked()
 	switch {
 	case err != nil:
 		st.failed(now) // the same request is sent again (N-6)
@@ -526,7 +550,6 @@ func (c *TokenClient) issueIfDue(ctx context.Context, h nodesvc.TokenHub) {
 		c.saveTokensLocked()
 		c.ctr.add(CtrTokenIssued, uint64(len(toks)))
 		st.issuedKID = kid
-		st.redeemAfter = now.Add(c.redeemDelay())
 		st.ok()
 	default:
 		st.pending = nil
@@ -609,6 +632,7 @@ func (c *TokenClient) redeemIfDue(ctx context.Context, h nodesvc.TokenHub) {
 			// A uniformly random time while between 3 days and 1 day of the admission remain.
 			exp := time.UnixMilli(int64(a.Exp))
 			a.readmit = exp.Add(-ReadmitEarliest).Add(c.uniform(ReadmitEarliest - ReadmitLatest))
+			c.savePlanLocked()
 		}
 		due = !now.Before(a.readmit)
 	}
@@ -648,10 +672,14 @@ func (c *TokenClient) redeemIfDue(ctx context.Context, h nodesvc.TokenHub) {
 			st.failed(now)
 			return
 		}
+		// An admission lasts 7 days on a full hour (4.3.2): a later exp from the hub would put off
+		// re-admission without bound (security review L-3).
+		r.Exp = min(r.Exp, nowMS+uint64((admissionLife+time.Hour).Milliseconds()))
 		st.pendingTok = nil
 		c.saveTokensLocked()
 		c.admit[h.AID] = &admission{Endpoint: bytes.Clone(endpoint), Exp: r.Exp, TS: nowMS}
 		c.saveAdmitLocked()
+		c.savePlanLocked()
 		c.ctr.inc(CtrTokenRedeemed)
 		st.ok()
 	default:
@@ -740,16 +768,22 @@ func (c *TokenClient) withdrawOld(ctx context.Context) {
 		}
 		c.mu.Unlock()
 	}
-	// An old key is kept until no admission names it.
+	// An old key is kept, with its file, until no admission names it.
 	c.mu.Lock()
 	keep := c.old[:0]
 	for _, k := range c.old {
 		ep := k.Public().(ed25519.PublicKey)
+		named := false
 		for _, a := range c.admit {
 			if bytes.Equal(a.Endpoint, ep) && a.Exp > uint64(c.now().UnixMilli()) {
-				keep = append(keep, k)
+				named = true
 				break
 			}
+		}
+		if named {
+			keep = append(keep, k)
+		} else if c.cfg.Key == nil || !k.Equal(c.cfg.Key) {
+			c.dropWithdrawKey(k)
 		}
 	}
 	c.old = keep
