@@ -190,6 +190,7 @@ func (p *Pool) Attach(ctx context.Context, id nodesvc.HubIdentity) (nodesvc.Iden
 		queues: map[string]*queue{}}
 	m.view = &identityView{m: m}
 	m.ctx, m.cancel = context.WithCancel(id.Context())
+	m.loadLeaving()
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()

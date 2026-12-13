@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -150,7 +151,15 @@ func (m *member) publish(pub nodesvc.Publication) error {
 	now := m.p.now().UnixMilli()
 	var errs []error
 	m.mu.Lock()
-	for _, sb := range m.standbys {
+	targets := slices.Clone(m.standbys)
+	if pub.Kind == nodesvc.PublishRevocations {
+		// A hub a leave is still owed to stays subscribed, so it takes the revocations too
+		// (review R-4).
+		for _, l := range m.owedLeaves {
+			targets = append(targets, l.sb)
+		}
+	}
+	for _, sb := range targets {
 		q := m.queues[sb.aid]
 		if q == nil {
 			q = &queue{hubAID: sb.aid, path: m.queuePath(sb.aid)}
@@ -326,6 +335,9 @@ func (m *member) queueStep(now time.Time) time.Duration {
 	current := map[string]string{}
 	for _, sb := range m.standbys {
 		current[sb.aid] = sb.key
+	}
+	for k, l := range m.owedLeaves {
+		current[l.sb.aid] = k // still subscribed until the leave succeeds (review R-4)
 	}
 	var due []*queue
 	for aid, q := range m.queues {

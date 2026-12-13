@@ -2,6 +2,7 @@ package hubpool
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -31,13 +32,14 @@ type member struct {
 	chooseMu sync.Mutex
 	postMu   sync.Mutex
 
-	mu       sync.Mutex
-	standbys []standbyHub // the identity's standby hubs, in order
-	sbState  map[string]*standbyState
-	noticeAt time.Time // when the newest notice from the home hub arrived
-	queues   map[string]*queue
-	watches  map[*watchConn]struct{}
-	wake     chan struct{}
+	mu         sync.Mutex
+	standbys   []standbyHub           // the identity's standby hubs, in order
+	owedLeaves map[string]*leavingHub // standby hubs a leave is still owed to (review R-4)
+	sbState    map[string]*standbyState
+	noticeAt   time.Time // when the newest notice from the home hub arrived
+	queues     map[string]*queue
+	watches    map[*watchConn]struct{}
+	wake       chan struct{}
 }
 
 // standbyKeys are the hub keys of the identity's standby hubs.
@@ -63,6 +65,13 @@ func (m *member) registeredStandbyKeys() []string {
 			out = append(out, s.key)
 		}
 	}
+	// A hub a leave is still owed to stays subscribed: mail failed over to it is received until
+	// the leave succeeds (review R-4).
+	for k, l := range m.owedLeaves {
+		if !l.draining && !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
 	return out
 }
 
@@ -72,6 +81,12 @@ func (m *member) standbyUnregistered(key string) {
 	m.mu.Lock()
 	if st := m.sbState[key]; st != nil {
 		st.registered, st.retryAt = false, time.Time{}
+	}
+	if _, ok := m.owedLeaves[key]; ok {
+		// A hub a leave was owed to no longer holds the mailbox: nothing is left to leave.
+		delete(m.owedLeaves, key)
+		delete(m.sbState, key)
+		m.saveLeavingLocked()
 	}
 	m.mu.Unlock()
 	m.wakeStandby()
@@ -161,6 +176,9 @@ func (m *member) step(now time.Time) time.Duration {
 		wait = d
 	}
 	if d := m.queueStep(now); d < wait {
+		wait = d
+	}
+	if d := m.leaveStep(now); d < wait {
 		wait = d
 	}
 	return wait
