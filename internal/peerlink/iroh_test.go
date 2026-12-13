@@ -162,6 +162,37 @@ func TestIrohDeliverOverRelay(t *testing.T) {
 	}
 }
 
+// A connection dialled to a direct address sends there from its first packet, without the move
+// from the relay that DirectRoute reports: both sides count it as direct, its bytes as direct
+// bytes, and an envelope above peer.relay_max_envelope goes over it.
+func TestIrohDirectDialIsDirect(t *testing.T) {
+	a := newTestNode(t, "")
+	b := newTestNode(t, "")
+	b.admit(a.id, aidB)
+	lb := b.waitLocal("")
+	if len(lb.Direct) == 0 {
+		t.Fatal("no direct address on loopback")
+	}
+	loc := Locator{Profile: 1, ID: lb.ID, Direct: lb.Direct}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, _, err := a.s.Deliver(ctx, loc, aidB, []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "both sides on a direct path", func() bool {
+		_, ka := a.s.Connected(b.id)
+		_, kb := b.s.Connected(a.id)
+		return ka == nodesvc.PathDirect && kb == nodesvc.PathDirect
+	})
+	big := bytes.Repeat([]byte{7}, DefaultRelayMaxEnvelope+1)
+	if _, _, err := a.s.Deliver(ctx, loc, aidB, big); err != nil {
+		t.Fatalf("an envelope above the relayed limit on a direct connection: %v", err)
+	}
+	if st := a.s.Stats(); st.DirectTx < uint64(len(big)) || st.RelayTx != 0 {
+		t.Fatalf("bytes counted direct %d relay %d", st.DirectTx, st.RelayTx)
+	}
+}
+
 // unknown_to is answered alike for an identity that is not hosted and for one that does not admit
 // the sender, and the body is never handed to the pipeline (SR-3).
 func TestIrohUnknownToIdentical(t *testing.T) {

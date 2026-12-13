@@ -596,12 +596,30 @@ func (s *Stack) pathLoop(ctx context.Context, pc *peerConn) {
 	}
 }
 
+// initialDirect returns the address of the connection's initial path (ID 0) when it is a validated
+// IP address: a connection dialled to a direct address, or accepted from one, sends there from the
+// start, without the move from the relay that DirectRoute reports.
+func initialDirect(paths []iroh.PathInfo) (netip.AddrPort, bool) {
+	for _, p := range paths {
+		if p.ID != 0 || !p.HasAddr || !p.Validated {
+			continue
+		}
+		if ip, ok := p.Addr.(netaddr.IPAddr); ok && ip.Addr.IsValid() {
+			return ip.Addr, true
+		}
+	}
+	return netip.AddrPort{}, false
+}
+
 // notePath reads the connection's current path and reports a change.
 func (s *Stack) notePath(pc *peerConn) {
 	kind := nodesvc.PathRelay
 	var fam uint8
 	var rtt time.Duration
 	route, direct := pc.c.DirectRoute()
+	if !direct {
+		route, direct = initialDirect(pc.c.Paths())
+	}
 	if direct {
 		kind = nodesvc.PathDirect
 		fam = 4
