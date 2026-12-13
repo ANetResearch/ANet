@@ -14,6 +14,7 @@ const (
 	cntPushNoUpgrade      = "push-upgrade-refused" // 400 bad_request at upgrade (a proxy without WebSocket)
 	cntPushBye            = "push-bye"             // bye frames, and 4503 closes without one
 	cntPushBadFrame       = "push-bad-frame"       // frames from the hub that failed strict decoding
+	cntPushSubFallback    = "push-sub-longpoll"    // a refused subscription fell back to long poll
 	cntPushWindow         = "push-window-exceeded" // a hub sent beyond its flow-control window
 	cntPushSubErr         = "push-sub-err"         // sub_err frames
 	cntPushResub          = "push-resub"           // immediate re-sub after a sub_err

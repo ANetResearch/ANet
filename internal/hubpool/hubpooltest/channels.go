@@ -134,6 +134,13 @@ func NewChannels(b Backend) *Channels {
 		conns: map[*pushConn]struct{}{}, watches: map[*watchConn]struct{}{}, byAID: map[string]*pushConn{}}
 }
 
+// Locked runs f with the channels' lock held (for changing SubErr and the other fields).
+func (c *Channels) Locked(f func(c *Channels)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f(c)
+}
+
 // Count reads a counter under the lock.
 func (c *Channels) Count(f func(c *Channels) int) int {
 	c.mu.Lock()

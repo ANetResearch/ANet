@@ -263,8 +263,18 @@ func TestHubWindowAndAnswerLimits(t *testing.T) {
 	p2 := startPool(t, Options{}, true)
 	attach(t, p2, id2)
 	eventually(t, "a subscription", func() bool { return h2.Ch.Subscribed(id2.AID()) })
-	h2.Ch.SendRaw(`{"t":"mail","aid":"` + id2.AID() + `","items":[{"id":99,"at":1,"size":64,"env":"` + hubapi.B64(bytes.Repeat([]byte("x"), 64)) + `"}],"more":false}`)
-	eventually(t, "the oversized inline envelope refused", func() bool { return p2.cnt.get(cntPushBadFrame) >= 1 })
+	frame := `{"t":"mail","aid":"` + id2.AID() + `","items":[{"id":99,"at":1,"size":64,"env":"` + hubapi.B64(bytes.Repeat([]byte("x"), 64)) + `"}],"more":false}`
+	var sent time.Time
+	eventually(t, "the oversized inline envelope refused", func() bool {
+		if p2.cnt.get(cntPushBadFrame) >= 1 {
+			return true
+		}
+		if h2.Ch.Subscribed(id2.AID()) && time.Since(sent) > 500*time.Millisecond {
+			sent = time.Now()
+			h2.Ch.SendRaw(frame) // again if a reconnect took the first one
+		}
+		return false
+	})
 	if len(id2.mailIDs()) != 0 {
 		t.Fatal("an envelope above inline_max reached the pipeline")
 	}
@@ -310,6 +320,15 @@ func TestDetachSpreadsWatchesBeforeUnsub(t *testing.T) {
 		t.Fatal("a watch opened for a leaving identity")
 	}
 	eventually(t, "the subscription ended", func() bool { return !h.Ch.Subscribed(id.AID()) && h.Ch.Conns() == 0 })
+	eventually(t, "every watch close recorded", func() bool {
+		n := 0
+		for _, e := range h.Ch.EventLog() {
+			if e.Kind == "watch-closed" {
+				n++
+			}
+		}
+		return n == 4
+	})
 	var closes []time.Time
 	var end time.Time
 	for _, e := range h.Ch.EventLog() {
@@ -400,10 +419,38 @@ func TestLargeRowNotReturnedIsDeferred(t *testing.T) {
 	attach(t, p, id)
 	eventually(t, "a subscription", func() bool { return h.Ch.Subscribed(id.AID()) })
 	acks := h.Ch.Count(func(c *hubChannels) int { return c.Acks })
-	h.Ch.SendRaw(`{"t":"mail","aid":"` + id.AID() + `","items":[{"id":77,"at":1,"size":5000000}],"more":false}`)
-	eventually(t, "the announced row looked for", func() bool { return p.cnt.get(cntPushLargeGone) == 1 })
+	frame := `{"t":"mail","aid":"` + id.AID() + `","items":[{"id":77,"at":1,"size":5000000}],"more":false}`
+	var sent time.Time
+	eventually(t, "the announced row looked for", func() bool {
+		if p.cnt.get(cntPushLargeGone) >= 1 {
+			return true
+		}
+		if h.Ch.Subscribed(id.AID()) && time.Since(sent) > 500*time.Millisecond {
+			sent = time.Now()
+			h.Ch.SendRaw(frame) // again if a reconnect took the first one
+		}
+		return false
+	})
 	eventually(t, "the row deferred", func() bool { return h.Ch.Count(func(c *hubChannels) int { return c.Defers }) >= 1 })
 	if n := h.Ch.Count(func(c *hubChannels) int { return c.Acks }); n != acks {
 		t.Fatal("a row the poll did not return was acknowledged")
 	}
+}
+
+// A hub that refuses the subscription (here bad_authority, as a hub without its public URL does)
+// does not stop delivery: the identity's mail is fetched by long poll until a sub is accepted.
+func TestRefusedSubscriptionFallsBackToLongPoll(t *testing.T) {
+	h := newTestHub(t)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	h.Ch.Locked(func(c *hubChannels) { c.SubErr[id.AID()] = "bad_authority" })
+	p := startPool(t, Options{}, true)
+	attach(t, p, id)
+	eventually(t, "the fallback", func() bool { return p.cnt.get(cntPushSubFallback) == 1 })
+	h.Enqueue(id.AID(), []byte("env-1"), nil, nil)
+	eventually(t, "delivered by long poll", func() bool { return len(id.mailIDs()) == 1 && len(h.Pending(id.AID())) == 0 })
+	h.Ch.Locked(func(c *hubChannels) { delete(c.SubErr, id.AID()) })
+	eventually(t, "subscribed once accepted", func() bool { return h.Ch.Subscribed(id.AID()) })
+	h.Enqueue(id.AID(), []byte("env-2"), nil, nil)
+	eventually(t, "delivered", func() bool { return len(id.mailIDs()) == 2 })
 }

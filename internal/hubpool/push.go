@@ -568,6 +568,11 @@ func (c *pushConn) onSubOK(f subOKFrame) {
 		return
 	}
 	cs.state, cs.wasOK, cs.resubUsed, cs.attempts = csOK, true, false, 0
+	if cs.lpCancel != nil {
+		// Push carries the identity again: the interim long poll ends.
+		cs.lpCancel()
+		cs.lpCancel = nil
+	}
 	c.notice(cs, f.Notice, f.NoticeError)
 	if f.Pending == 0 {
 		cs.backlog = false
@@ -621,8 +626,20 @@ func (c *pushConn) onSubErr(f subErrFrame) {
 		c.h.p.logf("hubpool: %s refused a subscription again (%s); retrying with back-off", hostOf(c.url), f.Reason)
 	}
 	c.subFailed(cs, f.Reason, retry)
-	if f.Reason == "unknown_aid" && cs.s.role == roleStandby {
-		cs.s.m.standbyUnregistered(c.h.key)
+	if f.Reason == "unknown_aid" {
+		if cs.s.role == roleStandby {
+			cs.s.m.standbyUnregistered(c.h.key)
+		}
+		return
+	}
+	if cs.lpCancel == nil {
+		// While the hub refuses the subscription (bad_authority from a hub without its public
+		// URL, a clock error, a key error being repaired), the identity's mail is fetched by
+		// long poll (3.1.8), so that a refused push never stops delivery; the sub is retried with
+		// back-off and the long poll ends at its sub_ok.
+		c.h.p.cnt.inc(cntPushSubFallback)
+		c.h.p.logf("hubpool: %s: %s refused the push subscription (%s); mail is fetched by long poll meanwhile", cs.s.m.name, hostOf(c.url), f.Reason)
+		c.startLongPoll(cs)
 	}
 }
 
