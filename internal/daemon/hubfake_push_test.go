@@ -659,3 +659,28 @@ func TestSharedHubReadsOncePerNode(t *testing.T) {
 		t.Fatalf("a daemon without a pool did not read /hub/kels itself (%v)", err)
 	}
 }
+
+// (rev 5, 3.3.4) The standby registration carries a notice about the current tip: after a key
+// event, until the witness gives one, StandbyMaterial fails and the pool waits.
+func TestStandbyMaterialNeedsANoticeAboutTheTip(t *testing.T) {
+	srv := newFakeHub(t)
+	d := newPlainTestDaemon(t, srv.URL, false)
+	if err := d.RegisterWithHub(context.Background(), srv.URL, "Agent", nil); err != nil {
+		t.Fatal(err)
+	}
+	pi := &poolIdentity{d: d}
+	setNotice := func(seq uint64) {
+		d.idGate.mu.Lock()
+		d.idGate.notice = &keyStateNotice{Wire: []byte{0xa0}, Body: identity.NoticeBody{AID: d.AID(), Seq: seq}}
+		d.idGate.mu.Unlock()
+	}
+	tip := uint64(len(d.self.Accepted()) - 1)
+	setNotice(tip)
+	if _, err := pi.StandbyMaterial(); err != nil {
+		t.Fatalf("with a notice about the tip: %v", err)
+	}
+	setNotice(tip + 1) // a notice about another key event than the tip
+	if _, err := pi.StandbyMaterial(); err == nil {
+		t.Fatal("a registration with a notice about another key event than the tip")
+	}
+}

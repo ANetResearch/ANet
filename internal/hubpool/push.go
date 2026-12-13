@@ -718,6 +718,9 @@ func (c *pushConn) notice(cs *connSub, notice, noticeErr string) {
 		cs.s.m.noteNotice(c.h.p.now())
 	}
 	cs.s.m.id.Notice(c.hubAID, b, noticeErr)
+	if b != nil {
+		cs.s.m.noticeHanded()
+	}
 }
 
 // onDecision queues the ack or defer of one row.

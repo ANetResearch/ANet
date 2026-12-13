@@ -44,9 +44,12 @@ type standbyHub struct {
 // standbyState is the registration state at one standby hub.
 type standbyState struct {
 	registered bool
-	nextPost   time.Time // the daily re-post
-	retryAt    time.Time
-	failures   int
+	// repost: a key event happened; the registration is posted again as soon as the witness
+	// supplies a notice about the new tip (rev 5, 3.3.4).
+	repost   bool
+	nextPost time.Time // the daily re-post
+	retryAt  time.Time
+	failures int
 }
 
 // standbyChoice is standby.json.
@@ -285,6 +288,36 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 	return wait
 }
 
+// repostAfterKeyEvent makes the registration at every standby due now: after a key event the
+// standby confirms the extension only through a registration that carries a notice about the new
+// tip (rev 5, 3.3.4). While the witness has not supplied that notice, StandbyMaterial fails and
+// the post is retried, at once when a notice arrives (noticeHanded) and else with back-off.
+func (m *member) repostAfterKeyEvent() {
+	m.mu.Lock()
+	for _, st := range m.sbState {
+		st.repost, st.nextPost, st.retryAt = true, time.Time{}, time.Time{}
+	}
+	m.mu.Unlock()
+	m.wakeStandby()
+}
+
+// noticeHanded is called after a notice from the home hub reached the identity: a re-post that
+// waits for one is tried at once.
+func (m *member) noticeHanded() {
+	m.mu.Lock()
+	pending := false
+	for _, st := range m.sbState {
+		if st.repost {
+			pending = true
+			st.nextPost, st.retryAt = time.Time{}, time.Time{}
+		}
+	}
+	m.mu.Unlock()
+	if pending {
+		m.wakeStandby()
+	}
+}
+
 // registerStandby posts the registration at sb and records the outcome in st.
 func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time) error {
 	m.postMu.Lock()
@@ -297,7 +330,10 @@ func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time)
 			// Subscribed from now on (review L-1).
 			safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
 		}
-		st.registered, st.failures, st.retryAt = true, 0, time.Time{}
+		if st.repost {
+			m.p.cnt.inc(cntStandbyRepost)
+		}
+		st.registered, st.failures, st.retryAt, st.repost = true, 0, time.Time{}, false
 		st.nextPost = nextUTCDayRandom(now)
 		return nil
 	}

@@ -538,10 +538,23 @@ func (h *Hub) hKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"aid": aid, "keys_status": "ok"})
 }
 
+// hKELPush takes a key history. Like a rev 5 hub it answers unknown_aid for an AID not registered
+// here (the body's aid), also a standby one, whose extension it takes silently.
 func (h *Hub) hKELPush(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AID string `json:"aid"`
+	}
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	_ = json.Unmarshal(raw, &body)
+	aid := body.AID
 	h.mu.Lock()
 	h.KELPushes++
+	_, registered := h.agents[aid]
 	h.mu.Unlock()
+	if aid != "" && !registered {
+		refuse(w, 404, "unknown_aid", 0)
+		return
+	}
 	writeJSON(w, map[string]any{"status": "ok"})
 }
 

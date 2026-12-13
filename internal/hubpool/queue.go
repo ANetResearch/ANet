@@ -151,6 +151,9 @@ func (m *member) publish(pub nodesvc.Publication) error {
 		}
 	}
 	m.mu.Unlock()
+	if pub.Kind == nodesvc.PublishKEL {
+		m.repostAfterKeyEvent()
+	}
 	m.wakeStandby()
 	return errors.Join(errs...)
 }
@@ -325,6 +328,12 @@ func (m *member) queueStep(now time.Time) time.Duration {
 			it.CapIDs = append([][]byte(nil), it.CapIDs...)
 			m.mu.Unlock()
 			err := m.sendQueued(q, it)
+			if err != nil && it.Kind == uint8(nodesvc.PublishKEL) && reasonOf(err) == "unknown_aid" {
+				// (rev 5) A standby answers kel:push with unknown_aid for every AID not
+				// registered there, also when it took the extension into the standby row: done.
+				// The re-posted registration confirms the extension (3.3.4).
+				err = nil
+			}
 			m.mu.Lock()
 			permanent := err != nil && isPermanent(err)
 			revocation := it.Kind == uint8(nodesvc.PublishRevocations)
