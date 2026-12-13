@@ -135,6 +135,10 @@ type peerState struct {
 	send peerCredSendState
 }
 
+// The hub pool's attachment (hubpool_send.go, callIdentityHubsSeam) reaches setIdentityHubs
+// through identityHubsSeam; this keeps the two from drifting apart unnoticed.
+var _ identityHubsSeam = (*Daemon)(nil)
+
 // setIdentityHubs records the pool's view of this identity (the seam D2's attachment fills).
 func (d *Daemon) setIdentityHubs(ih nodesvc.IdentityHubs) {
 	d.peer.mu.Lock()

@@ -470,6 +470,26 @@ func TestRefusalDackConfirmsNothing(t *testing.T) {
 	}
 }
 
+// The hub pool's view of the identity reaches credential v2 through the attachment
+// (setPoolView, D2): a contact peer grant then lists the identity's standby hub in key 8, and
+// after the detach none.
+func TestPoolViewGivesKey8(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	to := req.AID()
+	now := prov.nowMS()
+	prov.setPoolView(fakeIdentityHubs{hubs: []nodesvc.IdentityHub{
+		{Role: "home", AID: prov.hubAID()}, {Role: "standby", AID: aidOther}}})
+	g, _ := grantTo(t, prov, to, decContactPeer(now), now)
+	if g.Mbox == nil || len(*g.Mbox) != 1 || (*g.Mbox)[0] != aidOther {
+		t.Fatalf("key 8 with the pool attached: %v", g.Mbox)
+	}
+	prov.setPoolView(nil)
+	g, _ = grantTo(t, prov, to, decContactPeer(now+1), now+1)
+	if g.Mbox == nil || len(*g.Mbox) != 0 {
+		t.Fatalf("key 8 after the detach: %v", g.Mbox)
+	}
+}
+
 // A delegation confirmed by the peer's answer (ENG-C2) confirms the probe and the PeerCred it carried,
 // as a processed dack would: a requester whose delegations are answered before their dack arrives
 // still becomes Reachable (4.4.1, SR-13). An answer to another task confirms nothing of this one.
