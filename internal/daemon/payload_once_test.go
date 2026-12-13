@@ -1,11 +1,14 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ANetResearch/ANetCore/delegation"
 )
@@ -113,5 +116,60 @@ func TestATextTasksPayloadIsStoredOnce(t *testing.T) {
 	}
 	if a, err := req.ix.AttachmentData(id, file2.CID); err != nil || len(a.Data) != len(file2.Data) {
 		t.Fatalf("the message's file: %v", err)
+	}
+}
+
+// clearingTransport is a direct path to peer that zeroes the envelope as soon as peer's node has
+// answered it, as the peer link does (peerlink serveStream). From ANetCore v0.17.4 the parsed outer's
+// CT may share memory with the envelope, so nothing may read the envelope after the answer.
+type clearingTransport struct{ peer *Daemon }
+
+func (c *clearingTransport) Name() string                           { return "clearing" }
+func (c *clearingTransport) Reachable(context.Context, string) bool { return true }
+func (c *clearingTransport) Send(ctx context.Context, _ string, env []byte) ([]byte, bool, error) {
+	buf := append([]byte(nil), env...)
+	dack, err := inbound{d: c.peer}.Receive(ctx, buf)
+	clear(buf)
+	return dack, true, err
+}
+
+// A direct delivery is answered when its writes commit and its capability runs after that: the
+// args and the file reach the provider intact although the envelope was zeroed at the answer
+// (ANetCore v0.17.4: SealedEnvelope.CT may share the envelope's memory).
+func TestADirectCallRunsIntactAfterItsEnvelopeIsCleared(t *testing.T) {
+	req, prov, fp := filesFixture(t, false)
+	onePNG := CapFilesConfig{Count: 1, MaxBytes: 1 << 20, Types: []string{"image/png"}}
+	if err := prov.SetPublicCapabilities([]PublicCapability{{ID: filesCap, Files: &onePNG, MaxArgsBytes: 4 << 20}}); err != nil {
+		t.Fatal(err)
+	}
+	req.RegisterTransport(&clearingTransport{peer: prov})
+	args := payloadLetters(1<<20, 7)
+	file := attOf(t, "a.png", pngOf(256<<10, 8))
+	id, err := newInteractionID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := req.delegateCapabilityCtx(context.Background(), id, prov.AID(), filesCap, map[string]any{"k": args},
+		[]delegation.Attachment{file}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if counter(req, cntDAckConfirmedP2P) != 1 {
+		t.Fatal("the call did not go over the direct path")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		fp.mu.Lock()
+		got, gotArgs := fp.got, fp.args
+		fp.mu.Unlock()
+		if gotArgs != nil {
+			if gotArgs["k"] != args || len(got) != 1 || !bytes.Equal(got[0].Data, file.Data) {
+				t.Fatalf("the provider got args of %d bytes and %d files", len(fmt.Sprint(gotArgs["k"])), len(got))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the capability never ran")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
