@@ -815,10 +815,15 @@ func (c *pushConn) housekeeping() error {
 					return err
 				}
 			}
-			if low := cs.s.lowestDeferred(); low > 0 && now.Sub(cs.lastRedo) >= p.timing.RedoEvery {
+			if cs.s.lowestDeferred() > 0 && now.Sub(cs.lastRedo) >= p.timing.RedoEvery {
 				cs.lastRedo = now
-				if err := c.send(redoFrame{T: "redo", AID: cs.aid, After: low - 1}); err != nil {
-					return err
+				// The previous round has had RedoEvery for its answer (review R-2).
+				cs.s.forgetGone()
+				if low := cs.s.lowestDeferred(); low > 0 {
+					cs.s.startRedo()
+					if err := c.send(redoFrame{T: "redo", AID: cs.aid, After: low - 1}); err != nil {
+						return err
+					}
 				}
 			}
 			if cs.backlog {
@@ -877,6 +882,19 @@ func (c *pushConn) decide(cs *connSub, d decision) {
 	select {
 	case c.decisions <- d:
 	case <-c.ctx.Done():
+	}
+}
+
+// forgetGone ends a redo round of s and releases the deferred rows it found gone (review R-2).
+func (s *subscription) forgetGone() {
+	gone := s.endRedo()
+	if len(gone) == 0 {
+		return
+	}
+	s.h.p.cnt.add(cntDeferredGone, uint64(len(gone)))
+	hubAID := s.h.pinned()
+	for _, id := range gone {
+		s.m.id.Released(hubAID, id)
 	}
 }
 

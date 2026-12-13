@@ -22,6 +22,7 @@ const (
 	cntPushMail           = "push-mail-items"      // mail items received
 	cntPushLarge          = "push-large-fetch"     // large envelopes fetched by poll
 	cntPushLargeGone      = "push-large-gone"      // an announced large row was gone at fetch
+	cntDeferredGone       = "deferred-gone"        // deferred rows two redo rounds missed; forgotten (review R-2)
 	cntLongPoll           = "longpoll-requests"    // long polls made
 	cntLongPollFallback   = "longpoll-fallback"    // switches of a hub to long poll
 	cntWatchOpened        = "watch-opened"         // watch connections opened
