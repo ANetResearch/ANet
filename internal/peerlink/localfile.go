@@ -1,9 +1,13 @@
 package peerlink
 
-// localfile.go: the CoreDet encoding of the node's two local peer files, paths.cbor (4.4.2) and
-// admit.cbor (4.3.2). Both are integer-keyed maps with a closed key space, written and read through
-// these helpers rather than keyasint structs because ANetCore's wire registry (v0.17.1) does not
-// yet list them (CORE-S3); the bytes are the same either way. Neither file ever leaves the node.
+// localfile.go: the CoreDet encoding of the node's two local peer files, paths.cbor (4.4.2 step 5,
+// registry object PeerPathFile with entries PeerPath) and admit.cbor (4.3.2 "Node files",
+// PeerAdmitFile with entries PeerAdmission; ANetCore wire/registry.json v0.17.2). Both are closed,
+// versioned, integer-keyed maps holding a list of entries. They are read entry by entry rather than
+// through keyasint structs, because the read rules ask for per-entry tolerance a strict struct
+// decode would not give: a damaged file reads as empty, a damaged entry is ignored, a duplicate
+// takes the later entry, rtt_ms is optional. Writing sorts the entries by their first key, one per
+// key, with every key written. Neither file ever leaves the node; both are mode 0600.
 
 import (
 	"errors"

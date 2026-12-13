@@ -1,7 +1,7 @@
 filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
-github.com/ANetResearch/ANetCore v0.17.1 h1:meC2boLtM2rQo4NO2x6cKqIhonB7w1W6WQbejG7yAsc=
-github.com/ANetResearch/ANetCore v0.17.1/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
+github.com/ANetResearch/ANetCore v0.17.2 h1:PwEUT0v4uTKDIhOtTahBWW/lPS0uxm262eEJWrleEl0=
+github.com/ANetResearch/ANetCore v0.17.2/go.mod h1:P9RGTe8LljrOTICFzGSM2XAleyPV32UkQhC59xHtbtk=
 github.com/a2aproject/a2a-go/v2 v2.6.0 h1:QflB0gHxOP0o5quvA/h9EbYgfOsmRsSmFkeBYtKdwwk=
 github.com/a2aproject/a2a-go/v2 v2.6.0/go.mod h1:rvFIb0sBJl2qmJRYU2fQxI6hhIQksmGGMEhT/uRwWww=
 github.com/bwesterb/go-ristretto v1.2.4 h1:8HUl/bYdUaLakTdT2mfYomzPego+qjs5dOrYgAo3+J0=
