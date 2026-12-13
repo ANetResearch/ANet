@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The joint job below runs only when asked; see there.
   workflow_dispatch:
 
 # The Go jobs build exactly what go.mod names: the published ANetCore v0.16.2.
@@ -918,13 +917,12 @@ jobs:
   # joint.sh builds and starts its own stack (anet, anetfixture, anet-hub
   # from HUB_SRC) and runs without the device chain (JOINT_DEVICES=0). The
   # two nodes it peers use the runner's private address (node.json
-  # peer.lan). On request only, and not gating, while two things outside
-  # the diff remain: go.mod replaces go-iroh with a local path until the
-  # fork repository exists, and ANetHub has no 0.4.0 tag yet, so the hub is
-  # built from main (pin it to the tag once released). ANet and the hub
-  # build in one workspace so that both resolve one ANetCore.
+  # peer.lan). go-iroh comes from the published fork (go.mod). Not gating
+  # while ANetHub has no 0.4.0 tag: the hub is built from main, which can
+  # move under the diff (pin it to the tag once released and drop the
+  # continue-on-error). ANet and the hub build in one workspace so that
+  # both resolve one ANetCore.
   joint:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     continue-on-error: true
     env:

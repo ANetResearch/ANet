@@ -58,7 +58,6 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 )
 
-// REMOVE BEFORE RELEASE: the go-iroh fork (github.com/ANetResearch/go-iroh, branch anet at 0628fe2)
-// has no published tag yet; this points at a read-only local worktree of that commit. Release
-// builds use: replace github.com/tmc/go-iroh => github.com/ANetResearch/go-iroh v0.6.1-anet.N
-replace github.com/tmc/go-iroh => ../anet-research/go-iroh-d3
+// The go-iroh fork (github.com/ANetResearch/go-iroh, branch anet): v0.6.1 with ANet's patches
+// (ANET.md in the fork lists them).
+replace github.com/tmc/go-iroh => github.com/ANetResearch/go-iroh v0.6.1-anet.1
