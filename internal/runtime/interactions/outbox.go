@@ -969,15 +969,27 @@ func (s *Store) MessageByMsgID(interactionID, msgID string) (*Message, error) {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return messageByMsgID(tx, interactionID, msgID)
+	return messageByMsgID(tx, interactionID, msgID, true)
+}
+
+// MessageHeadByMsgID is MessageByMsgID without the body (Body is empty): for code that reads the
+// message's metadata only (connectivity v2 4.4.5).
+func (s *Store) MessageHeadByMsgID(interactionID, msgID string) (*Message, error) {
+	var m *Message
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		m, err = messageByMsgID(tx, interactionID, msgID, false)
+		return err
+	})
+	return m, err
 }
 
 // MessageByMsgID is Store.MessageByMsgID inside the transaction.
 func (t *Tx) MessageByMsgID(interactionID, msgID string) (*Message, error) {
-	return messageByMsgID(t.tx, interactionID, msgID)
+	return messageByMsgID(t.tx, interactionID, msgID, true)
 }
 
-func messageByMsgID(e execer, interactionID, msgID string) (*Message, error) {
+func messageByMsgID(e execer, interactionID, msgID string, body bool) (*Message, error) {
 	if interactionID == "" || msgID == "" {
 		return nil, ErrNotFound
 	}
@@ -993,6 +1005,13 @@ func messageByMsgID(e execer, interactionID, msgID string) (*Message, error) {
 	b, err := boxOf(e, interactionID)
 	if err != nil {
 		return nil, err
+	}
+	if !body {
+		m.Body = ""
+		if m.Metadata, err = b.getText(ColMessageMetadata, m.Metadata); err != nil {
+			return nil, err
+		}
+		return &m, nil
 	}
 	if err := openMessage(newBlobReader(e, b), &m); err != nil {
 		return nil, err

@@ -81,6 +81,15 @@ func (s *Store) Update(fn func(*Tx) error) error {
 // Get reads one interaction inside the transaction.
 func (t *Tx) Get(id string) (*Interaction, error) { return getIX(t.tx, id) }
 
+// Head is Store.Head inside the transaction.
+func (t *Tx) Head(id string) (*Interaction, error) {
+	ix, err := scanOne(t.tx.QueryRow(`SELECT `+ixColumns+` FROM interaction WHERE id=?`, id))
+	if err != nil {
+		return nil, err
+	}
+	return ix, openHead(t.tx, ix)
+}
+
 // Put is Store.Put inside the transaction.
 func (t *Tx) Put(id string, role Role, peerAID, goal, requestCID string, requestDoc []byte) error {
 	return create(t.tx, New{ID: id, Role: role, PeerAID: peerAID, Goal: goal, RequestCID: requestCID, RequestDoc: requestDoc}, t.now)

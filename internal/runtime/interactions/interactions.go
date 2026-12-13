@@ -1342,6 +1342,43 @@ func (s *Store) Get(id string) (*Interaction, error) {
 	return ix, err
 }
 
+// Head is Get without the task's payloads (connectivity v2 4.4.5): RequestDoc and Result are not
+// read and are empty, and so is Goal, except for a capability call, whose goal is the capability's
+// id. It is for code that reads a task's metadata only (its state, peer, keys and payment) on paths
+// that run for every message: Get there decrypted and digested a 4 MiB payload each time. A payload
+// item that is gone or does not match its digest is not noticed; Get refuses it.
+func (s *Store) Head(id string) (*Interaction, error) {
+	var ix *Interaction
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		if ix, err = scanOne(tx.QueryRow(`SELECT `+ixColumns+` FROM interaction WHERE id=?`, id)); err != nil {
+			return err
+		}
+		return openHead(tx, ix)
+	})
+	return ix, err
+}
+
+// openHead is openIX for Head.
+func openHead(e execer, ix *Interaction) error {
+	b, err := boxOf(e, ix.ID)
+	if err != nil {
+		return err
+	}
+	goal := ix.Goal
+	ix.Goal, ix.RequestDoc, ix.Result = "", nil, nil
+	if ix.IsCapability {
+		if ix.Goal, err = newBlobReader(e, b).readRefText(ColGoal, ix.goalRef, goal); err != nil {
+			return err
+		}
+	}
+	if ix.ResultMeta, err = b.getText(ColResultMeta, ix.ResultMeta); err != nil {
+		return err
+	}
+	ix.Review, err = b.get(ColReview, ix.Review)
+	return err
+}
+
 // read runs fn in a read transaction: a row and the payload items it names
 // (blob.go) are read from one snapshot, so a write that commits in between
 // cannot free an item the row read names.
@@ -1488,6 +1525,18 @@ func (s *Store) Messages(interactionID string) ([]Message, error) {
 	return out, err
 }
 
+// MessageHeads is Messages without the bodies (Body is empty): for code that reads the log's
+// metadata only, such as the delivery state (connectivity v2 4.4.5).
+func (s *Store) MessageHeads(interactionID string) ([]Message, error) {
+	var out []Message
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		out, err = messageLog(tx, interactionID, false)
+		return err
+	})
+	return out, err
+}
+
 // Messages is Store.Messages inside the transaction: what a write that
 // depends on the log (a transcript a receipt covers) reads, with the rows
 // the same transaction wrote.
@@ -1503,6 +1552,11 @@ type logReader interface {
 }
 
 func messagesOf(q logReader, interactionID string) ([]Message, error) {
+	return messageLog(q, interactionID, true)
+}
+
+// messageLog reads task interactionID's log, with the bodies when bodies is set.
+func messageLog(q logReader, interactionID string, bodies bool) ([]Message, error) {
 	rows, err := q.Query(
 		`SELECT `+messageColumns+` FROM message WHERE interaction_id=? ORDER BY seq`,
 		interactionID)
@@ -1530,6 +1584,13 @@ func messagesOf(q logReader, interactionID string) ([]Message, error) {
 	}
 	r := newBlobReader(q, b)
 	for i := range out {
+		if !bodies {
+			out[i].Body = ""
+			if out[i].Metadata, err = b.getText(ColMessageMetadata, out[i].Metadata); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if err := openMessage(r, &out[i]); err != nil {
 			return nil, err
 		}

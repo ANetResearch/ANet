@@ -524,3 +524,64 @@ func TestNamedPartsNeverChangeTheBytes(t *testing.T) {
 	}
 	checkCounts(t, s, db, "ix")
 }
+
+// Head, MessageHeads and MessageHeadByMsgID read a task's metadata without its payloads
+// (connectivity v2 4.4.5): the capability id, the state and the result metadata, the log's
+// senders, ids and metadata, and no payload item at all, so a damaged one goes unnoticed there while
+// Get and Messages refuse it.
+func TestHeadsReadNoPayload(t *testing.T) {
+	s, dir := openDir(t)
+	d := newDelegation(t, 64<<10, 0)
+	d.send(t, s, "ix")
+	if err := s.Update(func(tx *interactions.Tx) error {
+		return tx.MergeMessageMetaByID("ix", "m1", map[string]any{"anet.delivery": "confirmed"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Create(interactions.New{ID: "text", Role: interactions.RoleOutbound, PeerAID: "provider",
+		Goal: string(payloadText(64<<10, 5))}); err != nil {
+		t.Fatal(err)
+	}
+	db := rawDB(t, dir)
+	// The TaskDoc and the first message's body now hold the goal's bytes: a read refuses them.
+	if _, err := db.Exec(`UPDATE ix_blob SET data = (SELECT b.data FROM ix_blob b JOIN interaction i ON b.id = i.goal_ref WHERE i.id='ix')
+	   WHERE id IN ((SELECT request_doc_ref FROM interaction WHERE id='ix'), (SELECT body_ref FROM message WHERE interaction_id='ix'))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get("ix"); !errors.Is(err, interactions.ErrContentGone) {
+		t.Fatalf("Get of a damaged TaskDoc: %v", err)
+	}
+	h, err := s.Head("ix")
+	if err != nil || h.Goal != d.goal || h.RequestDoc != nil || h.Result != nil || !h.IsCapability || h.PeerAID != "provider" {
+		t.Fatalf("Head: %+v (%v)", h, err)
+	}
+	if err := s.Update(func(tx *interactions.Tx) error {
+		h, err := tx.Head("ix")
+		if err == nil && (h.Goal != d.goal || h.RequestDoc != nil) {
+			err = fmt.Errorf("Tx.Head: %+v", h)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.Head("text"); err != nil || h.Goal != "" || h.IsCapability {
+		t.Fatalf("Head of a text task: goal %d bytes (%v)", len(h.Goal), err)
+	}
+	if _, err := s.Messages("ix"); err == nil {
+		t.Fatal("Messages read a damaged body")
+	}
+	msgs, err := s.MessageHeads("ix")
+	if err != nil || len(msgs) != 1 || msgs[0].Body != "" || msgs[0].MsgID != "m1" || !strings.Contains(msgs[0].Metadata, "confirmed") {
+		t.Fatalf("MessageHeads: %+v (%v)", msgs, err)
+	}
+	m, err := s.MessageHeadByMsgID("ix", "m1")
+	if err != nil || m.Body != "" || m.SenderAID != "me" || !strings.Contains(m.Metadata, "confirmed") {
+		t.Fatalf("MessageHeadByMsgID: %+v (%v)", m, err)
+	}
+	if _, err := s.MessageByMsgID("ix", "m1"); err == nil {
+		t.Fatal("MessageByMsgID read a damaged body")
+	}
+	if _, err := s.Head("none"); !errors.Is(err, interactions.ErrNotFound) {
+		t.Fatalf("Head of no task: %v", err)
+	}
+}
