@@ -1121,7 +1121,7 @@ MUTS += [
   edits=[
    ('internal/daemon/delivery_notify.go', '''Messages: msgs, Outbox: d.outboxMsgs(ixID)},''', '''Messages: msgs},'''),
   ],
-  tests=[(D, 'TestRC5DeliveryEventAndProjection|TestRC5StatusDelivery|TestTasksEventsStreamsTaskPreviewAndDelivery')],
+  tests=[(D, 'TestNoteDeliveryReadsTheQueuedRow|TestRC5DeliveryEventAndProjection')],
   full=[D],
  ),
 ]
