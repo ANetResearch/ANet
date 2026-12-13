@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,6 +57,9 @@ type standbyState struct {
 	// re-post's back-off (at most once a minute).
 	postedKEL [32]byte
 	noticeAt  time.Time
+	// rowExp is the expiry the standby gave for the row at the last accepted registration: one
+	// accepted after it follows a gap, as the standby may have deleted the row (review N-1).
+	rowExp time.Time
 }
 
 // standbyChoice is standby.json.
@@ -334,12 +338,14 @@ func (m *member) noticeHanded() {
 
 // registerStandby posts the registration at sb and records the outcome in st. repostOnly: the
 // post is only the re-post after a key event; it is not sent when the standby already holds the
-// key history it would carry (review S-1).
+// key history it would carry (review S-1). The first accepted registration, and one after a gap
+// (the standby had lost the mailbox), is followed by the live revocations (review N-1).
 func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time, repostOnly bool) error {
 	m.postMu.Lock()
 	defer m.postMu.Unlock()
 	mat, err := m.id.StandbyMaterial()
 	var digest [32]byte
+	gap := false
 	if err == nil {
 		digest = sha256.Sum256(mat.KEL)
 		m.mu.Lock()
@@ -351,11 +357,26 @@ func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time,
 		if same {
 			return nil
 		}
-		err = m.postStandby(sb, mat)
+		var exp time.Time
+		exp, err = m.postStandby(sb, mat)
+		if err == nil {
+			m.mu.Lock()
+			gap = !st.rowExp.IsZero() && now.After(st.rowExp)
+			st.rowExp = exp
+			m.mu.Unlock()
+		}
 	}
-	m.mu.Lock()
 	if err == nil {
-		if !st.registered {
+		m.mu.Lock()
+		first := !st.registered
+		m.mu.Unlock()
+		if first || gap {
+			// Queued before the subscription starts, so that the step-0 refusal covers the
+			// first row the standby hands over.
+			m.publishLiveRevocations(sb)
+		}
+		m.mu.Lock()
+		if first {
 			// Subscribed from now on (review L-1).
 			safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
 		}
@@ -369,6 +390,7 @@ func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time,
 		m.mu.Unlock()
 		return nil
 	}
+	m.mu.Lock()
 	steps := m.p.timing.QueueSteps
 	d := jitter(steps[min(st.failures, len(steps)-1)], 0.25)
 	st.failures++
@@ -386,14 +408,37 @@ func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time,
 	return err
 }
 
+// publishLiveRevocations queues the identity's live revocations for the standby sb, which has
+// just accepted a first registration or one after a gap: the registration carries none, and the
+// daemon publishes only new ones (review N-1). Until sb confirms them, envelopes it hands over
+// under those capabilities are refused at step 0.
+func (m *member) publishLiveRevocations(sb standbyHub) {
+	lister, ok := m.id.(nodesvc.RevocationLister)
+	if !ok {
+		return
+	}
+	ids, err := lister.LiveRevocations()
+	if err != nil {
+		m.p.logf("hubpool: %s: the live revocations could not be read for %s: %v", m.name, hostOf(sb.key), err)
+		return
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if err := m.publishTo(sb, nodesvc.Publication{Kind: nodesvc.PublishRevocations, CapIDs: ids}); err != nil {
+		m.p.logf("hubpool: %s: the live revocations were not all queued for %s: %v", m.name, hostOf(sb.key), err)
+	}
+	m.p.cnt.add(cntStandbyLiveRevoke, uint64(len(ids)))
+}
+
 // postStandby sends POST /v4/mailbox/standby to one standby hub, signed for its roster AID.
-func (m *member) postStandby(sb standbyHub, mat nodesvc.StandbyMaterial) error {
+func (m *member) postStandby(sb standbyHub, mat nodesvc.StandbyMaterial) (exp time.Time, err error) {
 	body := standbyRequest{AID: m.aid, KEL: hubapi.B64(mat.KEL), Keys: hubapi.B64(mat.Keys),
 		Notice: hubapi.B64(mat.Notice), PrevSeq: mat.PrevSeq}
 	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
 	defer cancel()
 	var out standbyAnswer
-	_, err := m.p.httpc.signed(ctx, m.id, sb.key, sb.aid, relayauth.ActionStandby, http.MethodPost, StandbyPath, body, &out)
+	_, err = m.p.httpc.signed(ctx, m.id, sb.key, sb.aid, relayauth.ActionStandby, http.MethodPost, StandbyPath, body, &out)
 	if h := m.p.hubByKey(sb.key); h != nil {
 		h.https(exchangeOK(err))
 	}
@@ -402,18 +447,21 @@ func (m *member) postStandby(sb standbyHub, mat nodesvc.StandbyMaterial) error {
 		if s := statusOf(err); s != 0 {
 			m.p.logf("hubpool: %s: the standby registration at %s was refused (%d %s)", m.name, hostOf(sb.key), s, reasonOf(err))
 		}
-		return err
+		return time.Time{}, err
 	}
 	if out.Status != "standby" {
 		m.p.cnt.inc(cntStandbyFailed)
-		return errors.New("hubpool: the standby answer does not read")
+		return time.Time{}, errors.New("hubpool: the standby answer does not read")
 	}
 	m.p.cnt.inc(cntStandbyPosted)
 	// The standby holds the mailbox now: its subscription can be (re)tried at once.
 	if h := m.p.hubByKey(sb.key); h != nil {
 		h.poke()
 	}
-	return nil
+	if out.Exp > 0 && out.Exp <= math.MaxInt64 {
+		exp = time.UnixMilli(int64(out.Exp))
+	}
+	return exp, nil
 }
 
 // leaveStandby sends POST /v4/mailbox/standby:leave to the hub at key (anet hub standby remove).

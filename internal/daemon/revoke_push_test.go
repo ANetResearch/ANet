@@ -450,3 +450,25 @@ func TestRevocationListFullRotatesOncePerWindow(t *testing.T) {
 		t.Fatalf("the mailbox key %d → %d, want one replacement", before.Epoch, after.Epoch)
 	}
 }
+
+// Review N-1: the pool asks the identity for its live revocations when a standby accepts a first
+// registration, or one after a gap; they come from the store whether or not the home hub has them
+// already, and an unrevoked capability is not among them.
+func TestPoolIdentityNamesLiveRevocations(t *testing.T) {
+	keepRevokeLoopOut(t)
+	srv := newFakeHub(t)
+	d := newPlainTestDaemon(t, srv.URL, false)
+	withdrawn(t, d, "did:anet:live-peer-0001", 0, 3)
+	issueTo(t, d, "did:anet:live-peer-0002", "peer", "", seal.CapClassContact, 0x7e)
+	pi := &poolIdentity{d: d}
+	ids, err := pi.LiveRevocations()
+	if err != nil || len(ids) != 3 {
+		t.Fatalf("live revocations %d %v, want 3", len(ids), err)
+	}
+	if _, err := d.ix.MarkRevocationsPushed(ids); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := pi.LiveRevocations(); err != nil || len(ids) != 3 {
+		t.Fatalf("after the push to the home hub: %d %v, want 3", len(ids), err)
+	}
+}

@@ -29,4 +29,7 @@ func TestClosingDaemonSignsNothingForThePool(t *testing.T) {
 	if _, err := pi.StandbyMaterial(); !errors.Is(err, errIdentityClosing) {
 		t.Fatalf("StandbyMaterial on a closing daemon: %v", err)
 	}
+	if _, err := pi.LiveRevocations(); !errors.Is(err, errIdentityClosing) {
+		t.Fatalf("LiveRevocations on a closing daemon: %v", err)
+	}
 }

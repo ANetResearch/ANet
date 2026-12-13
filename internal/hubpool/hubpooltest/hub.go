@@ -506,6 +506,15 @@ func (h *Hub) hStandby(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"status": "standby", "witness": "x", "exp": uint64(time.Now().Add(30 * 24 * time.Hour).UnixMilli())})
 }
 
+// DropStandby deletes aid's standby row as a hub that expired it would, and ends its push
+// subscription with unknown_aid (3.1.3).
+func (h *Hub) DropStandby(aid string) {
+	h.mu.Lock()
+	delete(h.standby, aid)
+	h.mu.Unlock()
+	h.Ch.EndSubscription(aid, "unknown_aid")
+}
+
 // hStandbyLeave deletes a standby row with its queued rows (3.3.6).
 func (h *Hub) hStandbyLeave(w http.ResponseWriter, r *http.Request) {
 	aidHdr := r.Header.Get(relayauth.HeaderAID)

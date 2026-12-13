@@ -37,6 +37,7 @@ const (
 	cntStandbyFailed      = "standby-failed"       // standby registrations refused or failed
 	cntStandbyRepost      = "standby-repost"       // registrations re-posted after a key event (rev 5)
 	cntStandbyLeft        = "standby-left"         // standby mailboxes left (anet hub standby)
+	cntStandbyLiveRevoke  = "standby-live-revoke"  // live revocations queued for a newly registered standby (review N-1)
 	cntQueueDone          = "hubq-done"            // queued publications a hub accepted
 	cntQueueDropped       = "hubq-dropped"         // queued publications a hub refused for good
 	cntQueueRevokeRefused = "hubq-revoke-refused"  // a standby refused a revocation; it stays pending

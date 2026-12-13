@@ -925,3 +925,40 @@ func TestCapsRoundTrip(t *testing.T) {
 		t.Fatalf("IssuedCaps ids %v, want %v", gotKeys, keys)
 	}
 }
+
+// LiveRevocations names the revocations a hub still holds: revoked within IssuedRevokedKeepMS and
+// not yet expired, earliest revocation first, never an unrevoked capability (connectivity v2
+// 3.3.4: a standby registered after a revocation is sent them).
+func TestLiveRevocations(t *testing.T) {
+	s := open(t)
+	now := capsT0
+	putIssued(t, s, issued(granteeG, interactions.CapScopePeer, "", 1, 1, now+capsDay))    // revoked second: live
+	putIssued(t, s, issued(granteeG, interactions.CapScopeIX, "ix", 2, 2, now+capsDay))    // revoked first: live
+	putIssued(t, s, issued(granteeH, interactions.CapScopePeer, "", 3, 1, now-1))          // revoked, expired
+	putIssued(t, s, issued(granteeH, interactions.CapScopeIX, "ix", 4, 2, now+40*capsDay)) // revoked 31 days ago
+	putIssued(t, s, issued(granteeH, interactions.CapScopeIX, "ix2", 5, 2, now+capsDay))   // not revoked
+	revokeAt := map[byte]uint64{1: now - 10, 2: now - 20, 3: now - 30, 4: now - interactions.IssuedRevokedKeepMS - 1}
+	if err := s.Update(func(tx *interactions.Tx) error {
+		for id, at := range revokeAt {
+			if ok, err := tx.RevokeIssuedCap(capID(id), at); !ok || err != nil {
+				return fmt.Errorf("revoke %d: %v %v", id, ok, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.LiveRevocations(now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 || !bytes.Equal(ids[0], capID(2)) || !bytes.Equal(ids[1], capID(1)) {
+		t.Fatalf("live revocations %x, want caps 2 and 1", ids)
+	}
+	if ids, _ := s.LiveRevocations(now, 1); len(ids) != 1 {
+		t.Fatalf("limit 1 gave %d", len(ids))
+	}
+	if ids, _ := s.LiveRevocations(now, 0); ids != nil {
+		t.Fatal("limit 0 gave ids")
+	}
+}

@@ -173,6 +173,24 @@ func (m *member) publish(pub nodesvc.Publication) error {
 	return errors.Join(errs...)
 }
 
+// publishTo queues pub for the one standby sb (publish queues for every standby).
+func (m *member) publishTo(sb standbyHub, pub nodesvc.Publication) error {
+	now := m.p.now().UnixMilli()
+	m.mu.Lock()
+	q := m.queues[sb.aid]
+	if q == nil {
+		q = &queue{hubAID: sb.aid, path: m.queuePath(sb.aid)}
+		m.queues[sb.aid] = q
+	}
+	q.hubKey = sb.key
+	err := q.add(pub, now)
+	q.retryAt = time.Time{}
+	err = errors.Join(err, q.saveLocked())
+	m.mu.Unlock()
+	m.wakeStandby()
+	return err
+}
+
 // add merges pub into the queue: a key set or a KEL replaces a queued one of its kind (only the
 // newest matters), revocations are merged into one item.
 // errQueueFull: the queue holds maxQueueItems items; the publication was not queued.
