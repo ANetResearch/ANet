@@ -605,7 +605,7 @@ func collectDoctor(layout daemon.Layout, env doctorEnv) (*doctorReport, error) {
 
 	// Sender privacy (sealed-sender §5.4) and p2p.lan.
 	senderPrivacyChecks(say, add, rep, env, layout, cfg) // doctor_sender.go
-	p2pLANCheck(say, cfg)
+	p2pLANCheck(say, st.PeerLAN)
 
 	// Forward secrecy (FS §5.4): the clock, the encryption keys, how long content is kept and a
 	// rollback of the data.

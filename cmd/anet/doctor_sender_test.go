@@ -16,6 +16,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/node"
 )
 
 // findingOf writes a finding as "id status key" with its {n} and {m}.
@@ -169,15 +170,9 @@ func TestDoctorSenderPrivacy(t *testing.T) {
 		t.Errorf("no %q in\n%s", line, buf.String())
 	}
 
-	// p2p.lan: only while it is on, daemon or not.
+	// p2p.lan: only while node.json peer.lan is on, daemon or not.
 	for _, lan := range []any{nil, false, true} {
-		setConfig(t, l, func(m map[string]any) {
-			if lan == nil {
-				delete(m, "modules")
-				return
-			}
-			m["modules"] = map[string]any{"p2p": map[string]any{"socket": "/run/anetpeer.sock", "lan": lan}}
-		})
+		writeNodePeerLAN(t, l, lan)
 		var p2p []doctorCheck
 		for _, c := range run(t, l, nil) {
 			if c.ID == "p2p.lan" {
@@ -186,10 +181,30 @@ func TestDoctorSenderPrivacy(t *testing.T) {
 		}
 		if lan == true {
 			if len(p2p) != 1 || !reflect.DeepEqual(p2p[0], sayCheck("p2p.lan", stInfo, "p2p.lan_on", nil, a2ashape.English)) {
-				t.Errorf("modules.p2p.lan true: %+v", p2p)
+				t.Errorf("peer.lan true: %+v", p2p)
 			}
 		} else if len(p2p) != 0 {
-			t.Errorf("modules.p2p.lan %v: %+v", lan, p2p)
+			t.Errorf("peer.lan %v: %+v", lan, p2p)
 		}
+	}
+}
+
+// writeNodePeerLAN writes node.json of the node hosting l with peer.lan set to lan; nil removes
+// node.json.
+func writeNodePeerLAN(t *testing.T, l daemon.Layout, lan any) {
+	t.Helper()
+	nl, _ := node.ForDataDir(l.Root)
+	if lan == nil {
+		if err := os.Remove(nl.ConfigPath()); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.MkdirAll(nl.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"peer": map[string]any{"lan": lan}})
+	if err := os.WriteFile(nl.ConfigPath(), b, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

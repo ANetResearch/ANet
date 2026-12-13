@@ -520,19 +520,11 @@ leave a module out.
       not be readable by other users.
 
 ``modules.p2p``
-   Direct connections between nodes.
-
-   ``socket``
-      The socket of the peer process.
-
-   ``advertise``
-      Default: empty. The ``host:port`` address that contacts dial to reach the
-      node directly. It is given only to contacts that are on a list and never
-      appears on a card that anyone can read.
-
-   ``lan``
-      Default: ``false``. Permits direct connections to private addresses. Use it
-      only in a laboratory on one network.
+   Removed in 0.4.0, together with its keys ``socket``, ``advertise``, ``lan``
+   and ``dial_timeout_ms``. The node's peer endpoint takes its settings from
+   ``node.json`` (``peer.*``, :doc:`/topics/node`); ``modules.p2p.lan`` became
+   ``peer.lan`` and is moved there by the migration. Any other setting under
+   ``modules.p2p`` is refused.
 
 ``modules.x402``
    The payment module has no setting in 0.3. The balance proofs of the hub are

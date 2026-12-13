@@ -8,6 +8,7 @@ package node
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -45,6 +46,17 @@ func migrateIdentities(l Layout, logf func(string, ...any)) (wereRunning []strin
 				// again.
 				logf("node: migration: %s is held by another process that did not stop (%v); it is not started and its config.json is not changed", c.Name, oneLine(err))
 				continue
+			}
+		}
+		// modules.p2p.lan moves to node.json peer.lan (3.5.3) before config.json loses it, so a
+		// crash between the two writes repeats the move at the next start instead of losing it.
+		if p2pLANOn(dl) {
+			switch moved, err := setNodePeerLAN(l); {
+			case err != nil:
+				logf("node: migration: %s config.json has modules.p2p.lan true, but node.json peer.lan could not be set (%v); config.json is left as it is", c.Name, oneLine(err))
+				continue
+			case moved:
+				logf("node: migration: %s config.json had modules.p2p.lan true; node.json peer.lan is now true for the node", c.Name)
 			}
 		}
 		changed, err := dropRemovedP2PKeys(dl)
@@ -169,4 +181,55 @@ func hasRemovedP2PKeys(b []byte) bool {
 		}
 	}
 	return false
+}
+
+// p2pLANOn reports whether an identity's config.json has modules.p2p.lan true (0.3.x LAN mode).
+func p2pLANOn(dl daemon.Layout) bool {
+	b, err := os.ReadFile(dl.ConfigPath())
+	if err != nil {
+		return false
+	}
+	doc, err := parseOrdered(b)
+	if err != nil {
+		return false
+	}
+	v := doc.get("modules").get("p2p").get("lan")
+	return isTrue(v)
+}
+
+// setNodePeerLAN sets node.json peer.lan to true in place (order and every other member unchanged)
+// and reports whether it changed the file.
+func setNodePeerLAN(l Layout) (bool, error) {
+	b, err := os.ReadFile(l.ConfigPath())
+	if err != nil {
+		return false, err
+	}
+	doc, err := parseOrdered(b)
+	if err != nil || doc.obj == nil {
+		return false, fmt.Errorf("node.json is not a JSON object: %v", err)
+	}
+	peer := doc.get("peer")
+	if isTrue(peer.get("lan")) {
+		return false, nil
+	}
+	if peer == nil {
+		peer = &oValue{obj: []oMember{}}
+		doc.obj = append(doc.obj, oMember{key: "peer", val: peer})
+	}
+	if peer.obj == nil {
+		return false, errors.New(`node.json "peer" is not an object`)
+	}
+	if err := peer.set("lan", true); err != nil {
+		return false, err
+	}
+	out, err := doc.encode()
+	if err != nil {
+		return false, err
+	}
+	return true, writePrivate(l.ConfigPath(), out)
+}
+
+// isTrue reports whether v is the JSON literal true.
+func isTrue(v *oValue) bool {
+	return v != nil && v.obj == nil && bytes.Equal(bytes.TrimSpace(v.raw), []byte("true"))
 }

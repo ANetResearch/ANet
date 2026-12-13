@@ -185,7 +185,8 @@ after ``anet init``:
 * no public capability is declared and there is no ``auto_reply`` block;
 * ``payments.auto_max``, ``agent_max`` and ``agent_daily_max`` are 0,
   ``explicit_max`` is 10 and ``daily_max`` is 50, and ``payees.allow`` is empty;
-* ``stream_preview`` is ``off`` and ``content_retention`` is ``30d``.
+* ``stream_preview`` is ``off`` and ``content_retention`` is ``30d``;
+* ``peer.lan`` in the node's ``node.json`` is ``false``.
 
 ``anet init --without <module>[,<module>...]`` adds module names to the
 ``without`` list of the configuration, and ``anet init --with <module>`` removes

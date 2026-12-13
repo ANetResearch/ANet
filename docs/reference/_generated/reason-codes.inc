@@ -3090,8 +3090,8 @@ Sentences that only the diagnostic report prints.
    * - ``p2p.lan_on``
      - 
      - S info
-     - p2p dials local-network addresses (LAN mode is on); use this only in a LAN lab.
-     - p2p 会拨局域网地址（LAN 模式已开）；只在局域网实验室这样设置。
+     - Direct delivery dials local-network addresses (peer.lan is on in node.json); use this only in a LAN lab.
+     - 直连会拨局域网地址（node.json 的 peer.lan 已开）；只在局域网实验室这样设置。
      - 
    * - ``keys.epoch_ok``
      - 

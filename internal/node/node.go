@@ -276,6 +276,10 @@ func (n *Node) run(ctx context.Context) (int, error) {
 	// 3.5.6 steps 1 and 2, at every start: a 0.3.x daemon still holding an identity of this
 	// home is asked to stop, and every identity's config.json loses the removed p2p keys.
 	n.migrated = migrateIdentities(n.l, n.logf)
+	// The migration may have moved modules.p2p.lan to node.json peer.lan; the endpoint starts below.
+	if cfg, _, err := LoadConfig(n.l); err == nil {
+		n.cfg.Peer.LAN = cfg.Peer.LAN
+	}
 	n.serve()
 	if err := n.hubs.Start(n.ctx, nodesvc.HubPoolConfig{
 		Dir: n.l.Dir(), Prefer: n.cfg.Hubs.Prefer, Exclude: n.cfg.Hubs.Exclude, Push: n.cfg.Push.Enabled,

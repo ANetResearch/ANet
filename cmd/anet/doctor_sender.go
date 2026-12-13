@@ -4,7 +4,7 @@ package main
 // §5.4 SSR-U4): sender_privacy.mailbox_key, .session, .grants and .hub,
 // shown once this node is registered at a hub, and p2p.lan, shown only when
 // it is on. The first four need what only the running daemon knows, and
-// read /status.sender_privacy (UX-K2); p2p.lan reads config.json. Every
+// read /status.sender_privacy (UX-K2); p2p.lan reads node.json peer.lan. Every
 // finding is a sentence of the reason table (UX-K7); none promises that the
 // hub cannot tell who sent a message (SSR-U5).
 
@@ -129,17 +129,11 @@ func senderPrivacyChecks(say func(id, status, key string, args a2ashape.Args),
 	}
 }
 
-// p2pLANCheck is p2p.lan: shown only while modules.p2p.lan is true, when
-// the p2p transport also dials local-network addresses (SS §4.4, §5.1).
-func p2pLANCheck(say func(id, status, key string, args a2ashape.Args), cfg daemon.Config) {
-	raw, ok := cfg.Modules["p2p"]
-	if !ok {
-		return
-	}
-	var p2p struct {
-		LAN bool `json:"lan"`
-	}
-	if json.Unmarshal(raw, &p2p) == nil && p2p.LAN {
+// p2pLANCheck is p2p.lan: shown only while node.json peer.lan is true, when the peer endpoint
+// also dials local-network addresses (connectivity v2 3.5.3, 4.1.5). The check keeps its 0.3
+// name and code.
+func p2pLANCheck(say func(id, status, key string, args a2ashape.Args), peerLAN bool) {
+	if peerLAN {
 		say("p2p.lan", stInfo, "p2p.lan_on", nil)
 	}
 }

@@ -11,7 +11,10 @@ import (
 // stubPeerStack is a running peer stack with a fixed locator.
 type stubPeerStack struct{ started chan struct{} }
 
-func (s *stubPeerStack) Start(context.Context, nodesvc.PeerConfig) error { close(s.started); return nil }
+func (s *stubPeerStack) Start(context.Context, nodesvc.PeerConfig) error {
+	close(s.started)
+	return nil
+}
 func (s *stubPeerStack) Local() (nodesvc.Locator, bool) {
 	return nodesvc.Locator{Profile: 1, Relay: "https://relay.test/"}, true
 }

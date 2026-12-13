@@ -310,7 +310,15 @@ type PolicyState struct {
 	Payees     []string `json:"payees"`
 	// ListErrors names a list that exists but cannot be read.
 	ListErrors []string `json:"list_errors,omitempty"`
+	// PeerLAN is node.json peer.lan of the node hosting this identity (connectivity v2 3.5.3),
+	// read through NodePeerLAN; false when the node package is not linked or node.json is absent
+	// or refused.
+	PeerLAN bool `json:"peer_lan"`
 }
+
+// NodePeerLAN reads node.json peer.lan for the identity data directory root. The node package
+// sets it (the daemon does not import the node); nil reads as false.
+var NodePeerLAN func(root string) bool
 
 // ReadPolicy reads l's configuration and lists without creating or changing
 // anything. A missing config.json yields the defaults with ConfigPresent
@@ -366,6 +374,9 @@ func ReadPolicy(l Layout) (PolicyState, error) {
 		return sortedKeys(m)
 	}
 	st.Allow, st.Deny, st.Trust, st.Payees = read(st.AllowPath), read(st.DenyPath), read(st.TrustPath), read(st.PayeesPath)
+	if NodePeerLAN != nil {
+		st.PeerLAN = NodePeerLAN(l.Root)
+	}
 	return st, nil
 }
 
@@ -396,7 +407,8 @@ var SI5Keys = []string{
 	"payments.daily_max",
 	"stream_preview",
 	"content_retention",
-	"modules.p2p.lan",
+	// connectivity v2 3.5.3: node.json peer.lan, formerly config.json modules.p2p.lan.
+	"peer.lan",
 	"without",
 }
 
@@ -415,7 +427,7 @@ var si5DefaultText = map[string]string{
 	"payments.daily_max":          "50",
 	"stream_preview":              streamPreviewOff,
 	"content_retention":           "30d",
-	"modules.p2p.lan":             "false",
+	"peer.lan":                    "false",
 	"without":                     "empty",
 }
 
@@ -431,13 +443,6 @@ func (st PolicyState) SI5() (values map[string]any, changed []string) {
 	for _, c := range st.Inbound.PublicCapabilities {
 		caps = append(caps, c.ID)
 	}
-	var p2p struct {
-		LAN bool `json:"lan"`
-	}
-	if raw, ok := st.Config.Modules["p2p"]; ok {
-		_ = json.Unmarshal(raw, &p2p)
-	}
-	p2pLAN := p2p.LAN
 	values = map[string]any{
 		"inbound.policy":              st.Inbound.Policy,
 		"peers.allow":                 nonNil(st.Allow),
@@ -452,7 +457,7 @@ func (st PolicyState) SI5() (values map[string]any, changed []string) {
 		"payments.daily_max":          st.Payments.DailyMax,
 		"stream_preview":              st.Config.streamPreview(),
 		"content_retention":           st.Config.contentRetention().String(),
-		"modules.p2p.lan":             p2pLAN,
+		"peer.lan":                    st.PeerLAN,
 		"without":                     nonNil(st.Config.Without),
 	}
 	safe := map[string]bool{
@@ -469,7 +474,7 @@ func (st PolicyState) SI5() (values map[string]any, changed []string) {
 		"payments.daily_max":          st.Payments.DailyMax == defaultDailyMax,
 		"stream_preview":              st.Config.streamPreview() == streamPreviewOff,
 		"content_retention":           st.Config.contentRetention() == interactions.DefaultRetention(),
-		"modules.p2p.lan":             !p2pLAN,
+		"peer.lan":                    !st.PeerLAN,
 		"without":                     len(st.Config.Without) == 0,
 	}
 	for _, k := range SI5Keys {
