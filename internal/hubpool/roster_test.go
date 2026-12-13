@@ -423,3 +423,43 @@ func TestRevocationQueueAndStepZero(t *testing.T) {
 		t.Fatal("the pool published to the home hub, which the daemon publishes to itself")
 	}
 }
+
+// Review N-2: an older roster counts as an answer only when a trusted federation key signed it.
+// A hub that serves an older seq under a signature of another key does not make the refresh
+// confirmed; one that serves the signed older roster does (it answered, and lags).
+func TestRollbackCountsOnlyWhenSigned(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	f.serve("hub1.test", nil, "")
+	f.serve("hub2.test", nil, "")
+	oldRoster, oldSig := f.roster, f.sig
+	p := startPool(t, f.options(), true)
+	eventually(t, "a confirmed roster", func() bool {
+		st := p.Status().Roster
+		return st != nil && st.Seq == 1 && !p.rosterState().provisionalNow()
+	})
+	f.sign(2)
+	f.serve("hub1.test", nil, "")
+	// hub2 lags with seq 1, signed by a key the node does not trust.
+	_, other, _ := ed25519.GenerateKey(rand.Reader)
+	forged, _ := json.Marshal(map[string]any{"roster": hubapi.B64(oldRoster), "sig": hubapi.B64(fedroster.SignRoster(other, oldRoster))})
+	f.hubs["hub2.test"].Locked(func(h *hubpooltest.Hub) { h.HubsAnswer = forged })
+	refused := p.Counters()[cntRosterRefused]
+	if err := p.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.Status().Roster.Seq != 2 || !p.rosterState().provisionalNow() {
+		t.Fatalf("seq %d provisional %v: an unsigned rollback counted as the second answer", p.Status().Roster.Seq, p.rosterState().provisionalNow())
+	}
+	if p.Counters()[cntRosterRefused] <= refused {
+		t.Fatal("the unsigned rollback was not counted as refused")
+	}
+	// The signed older roster: hub2 answered, and lags.
+	signed, _ := json.Marshal(map[string]any{"roster": hubapi.B64(oldRoster), "sig": hubapi.B64(oldSig)})
+	f.hubs["hub2.test"].Locked(func(h *hubpooltest.Hub) { h.HubsAnswer = signed })
+	if err := p.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.Status().Roster.Seq != 2 || p.rosterState().provisionalNow() {
+		t.Fatal("the signed rollback did not count as an answer")
+	}
+}

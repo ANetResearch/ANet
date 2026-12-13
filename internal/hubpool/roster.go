@@ -535,7 +535,13 @@ func (rs *rosterState) fetchFrom(ctx context.Context, base string) (source strin
 	switch {
 	case err == nil:
 	case errors.Is(err, fedroster.ErrRosterRollback):
-		// An older roster than the held one: the hub answered, and lags.
+		// An older roster than the held one: the hub answered, and lags. fedroster refuses the
+		// seq before it checks the signature, so the answer counts only when a federation key
+		// this node trusts signed it (review N-2).
+		if !rollbackSigned(ks, rs.p.fedKeys(), rb, sig, now) {
+			rs.p.cnt.inc(cntRosterRefused)
+			return "", false, false
+		}
 		return "", false, true
 	default:
 		rs.p.cnt.inc(cntRosterRefused)
@@ -589,6 +595,19 @@ func (rs *rosterState) fetchFrom(ctx context.Context, base string) (source strin
 	rs.log.Prune(now)
 	rs.mu.Unlock()
 	return source, changed, true
+}
+
+// rollbackSigned reports whether an older roster than the held one is signed by a federation key
+// this node trusts: the current key, the held roster's pending next key, or a key compiled into
+// the binary.
+func rollbackSigned(ks fedroster.KeyState, compiled []ed25519.PublicKey, b, sig []byte, now uint64) bool {
+	keys := append([]ed25519.PublicKey{ks.Current, ks.Pending(now)}, compiled...)
+	for _, k := range keys {
+		if k != nil && fedroster.VerifyRosterSig(k, b, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 // applyRecord verifies one record served by source and keeps it when it is newer. It reports
