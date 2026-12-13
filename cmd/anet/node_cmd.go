@@ -434,6 +434,13 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 		if r, _ := p["relay"].(string); r != "" {
 			fmt.Fprintf(w, "relay     %s\n", r)
 		}
+		if ds, _ := p["direct"].([]any); len(ds) > 0 {
+			parts := make([]string, 0, len(ds))
+			for _, d := range ds {
+				parts = append(parts, fmt.Sprint(d))
+			}
+			fmt.Fprintf(w, "direct    %s\n", strings.Join(parts, " "))
+		}
 		fmt.Fprintf(w, "conns     %v\n", p["connections"])
 		if tk, _ := p["tokens"].(map[string]any); tk != nil {
 			fmt.Fprintf(w, "tokens    issued %v, redeemed %v, refused %v\n",

@@ -276,6 +276,9 @@ func (n *Node) peerSummary() nodesvc.PeerSummary {
 	if p := n.peerNow(); p != nil && n.peerStateNow() == "running" {
 		if loc, ok := p.Local(); ok {
 			ps.Relay = loc.Relay
+			for _, a := range loc.Direct {
+				ps.Direct = append(ps.Direct, a.String())
+			}
 		}
 		ps.Conns = p.Stats().Conns
 	}

@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,7 +24,8 @@ func (s *stubPeerStack) Start(context.Context, nodesvc.PeerConfig) error {
 	return nil
 }
 func (s *stubPeerStack) Local() (nodesvc.Locator, bool) {
-	return nodesvc.Locator{Profile: 1, Relay: "https://relay.test/"}, true
+	return nodesvc.Locator{Profile: 1, Relay: "https://relay.test/",
+		Direct: []netip.AddrPort{netip.MustParseAddrPort("[2001:4860::8]:7000"), netip.MustParseAddrPort("8.8.8.8:7000")}}, true
 }
 func (s *stubPeerStack) Deliver(context.Context, nodesvc.Locator, string, []byte) ([]byte, bool, error) {
 	return nil, false, nodesvc.ErrTemporary
@@ -53,7 +56,8 @@ func TestPeerStatusShowsTokenCounters(t *testing.T) {
 		}})
 	<-st.started
 	p := tn.Status().Peer
-	if p.State != "running" || p.Conns != 2 || p.Relay != "https://relay.test/" {
+	if p.State != "running" || p.Conns != 2 || p.Relay != "https://relay.test/" ||
+		strings.Join(p.Direct, " ") != "[2001:4860::8]:7000 8.8.8.8:7000" {
 		t.Fatalf("peer status %+v", p)
 	}
 	if p.Tokens["peer-token-issued"] != 4 || p.Tokens["peer-token-redeemed"] != 1 {

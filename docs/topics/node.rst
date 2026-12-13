@@ -241,8 +241,10 @@ the token.
      - Hub pool and roster state.
    * - ``POST /node/peer``
      - ``{}``
-     - Endpoint ID, relay, connections and counters, with the relay
-       admission token counters under ``peer.tokens``.
+     - Endpoint ID, relay, direct addresses (``peer.direct``, after the
+       address rules, as a PeerCred issued now would carry them),
+       connections and counters, with the relay admission token counters
+       under ``peer.tokens``.
    * - ``POST /node/peer/rotate``
      - ``{}``
      - ``anet node rotate-peer-key``: a new ``peer.key``, the endpoint
@@ -273,7 +275,7 @@ Commands
 ``anet status --json``
    Keeps every member it had and adds ``node`` (PID and hosted identities),
    ``hubs`` (the identity's mailbox hubs with role and state) and ``peer``
-   (enabled, state, endpoint ID, relay, open connections).
+   (enabled, state, endpoint ID, relay, direct addresses, open connections).
 
 ``anet node status|hubs [--refresh]|peer [--json]``
    The node control routes.
