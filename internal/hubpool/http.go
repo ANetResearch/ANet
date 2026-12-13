@@ -33,8 +33,28 @@ import (
 // WireVersion is the hub wire the pool speaks (X-ANet-Wire: 4 on every request, 3.1.2).
 const WireVersion = 4
 
-// maxResponse bounds a hub answer read by the pool (a poll page can carry large envelopes).
-const maxResponse = 256 << 20
+// Answer size limits by route (review M-5): a poll answer may carry one envelope of the hub's
+// largest size (96 MiB, base64url), /v4/hubs is at most 2 MiB (3.4.4), every other answer the
+// pool reads is small.
+const (
+	maxEnvelopeBytes = 96 << 20
+	maxPollAnswer    = maxEnvelopeBytes/3*4 + 1<<20
+	maxSmallAnswer   = 1 << 20
+)
+
+// errAnswerTooLarge: a hub answer above the limit of its route; it is not read further.
+var errAnswerTooLarge = errors.New("hubpool: the hub's answer is larger than the route allows")
+
+// answerLimit is the size limit of route's answers.
+func answerLimit(route string) int64 {
+	switch route {
+	case hubapi.RelayPollPath:
+		return maxPollAnswer
+	case "/v4/hubs":
+		return maxHubsAnswer
+	}
+	return maxSmallAnswer
+}
 
 // clients are the pool's HTTP clients: per side, one for ordinary requests and one for WebSocket
 // upgrades (HTTP/1.1 only), the two of a side sharing its TLS session cache.
@@ -162,9 +182,13 @@ func (c *clients) transmit(req *http.Request, route, self, hubAID string) (reply
 		return reply{}, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	limit := answerLimit(route)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return reply{}, err
+	}
+	if int64(len(body)) > limit {
+		return reply{}, errAnswerTooLarge
 	}
 	rep := reply{Status: resp.StatusCode, Body: body, RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	if rep.Status < 200 || rep.Status >= 300 {

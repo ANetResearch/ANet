@@ -62,7 +62,12 @@ type connSub struct {
 	lastRedo      time.Time
 	work          chan mailItem
 	large         chan struct{} // bounds the concurrent large-envelope fetches
-	lpCancel      context.CancelFunc
+	// The hub's window as this node counts it (3.1.6): undecided items and their inline bytes;
+	// a hub that sends beyond it is closed (review M-5).
+	winItems int
+	winBytes uint64
+	winSize  map[uint64]uint64
+	lpCancel context.CancelFunc
 }
 
 // decision is the pipeline's answer on one row, handed back to the connection's loop.
@@ -388,7 +393,8 @@ func (c *pushConn) reconcile() {
 		if cs != nil {
 			c.drop(cs, true)
 		}
-		cs = &connSub{s: s, aid: s.m.aid, work: make(chan mailItem, 2048), large: make(chan struct{}, 2)}
+		cs = &connSub{s: s, aid: s.m.aid, work: make(chan mailItem, pushWindowItems), large: make(chan struct{}, 2),
+			winSize: map[uint64]uint64{}}
 		c.subs[s.m.name] = cs
 		c.byAID[cs.aid] = cs
 		if c.active() >= maxSubsPerConn {
@@ -630,14 +636,29 @@ func (c *pushConn) onMail(f mailFrame) error {
 	for _, it := range f.Items {
 		c.h.p.cnt.inc(cntPushMail)
 		last = max(last, it.ID)
+		inline := uint64(base64.RawURLEncoding.DecodedLen(len(it.Env)))
+		if it.Env != "" && inline > c.hello.InlineMax {
+			// An inline envelope above the hub's own inline_max (3.1.5).
+			c.h.p.cnt.inc(cntPushBadFrame)
+			c.close(closeBadFrame)
+			return errBadFrame
+		}
 		if !cs.s.offer(it.ID) {
 			continue
 		}
+		if cs.winItems+1 > pushWindowItems || cs.winBytes+inline > pushWindowBytes {
+			// More than the hub's window: the hub broke flow control (3.1.6).
+			c.h.p.cnt.inc(cntPushWindow)
+			c.close(closeBadFrame)
+			return errors.New("hubpool: the hub sent more mail than its window")
+		}
+		cs.winItems++
+		cs.winBytes += inline
+		cs.winSize[it.ID] = inline
 		select {
 		case cs.work <- it:
 		default:
-			// More than the hub's window: the hub broke flow control.
-			c.close(closeNormal)
+			c.close(closeBadFrame)
 			return errors.New("hubpool: the hub sent more mail than its window")
 		}
 	}
@@ -684,6 +705,11 @@ func (c *pushConn) notice(cs *connSub, notice, noticeErr string) {
 
 // onDecision queues the ack or defer of one row.
 func (c *pushConn) onDecision(d decision) {
+	if sz, ok := d.cs.winSize[d.id]; ok {
+		delete(d.cs.winSize, d.id)
+		d.cs.winItems--
+		d.cs.winBytes -= sz
+	}
 	if c.subs[d.cs.s.m.name] != d.cs || d.cs.state != csOK {
 		return // the subscription ended meanwhile; the row is offered again
 	}

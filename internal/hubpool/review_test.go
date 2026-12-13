@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -230,5 +232,52 @@ func TestBrokenHubsJSONFailsClosed(t *testing.T) {
 	_ = p2.Close(context.Background())
 	if b, _ := os.ReadFile(filepath.Join(bdir, hubsFile)); string(b) != "{not json" {
 		t.Fatal("the unreadable hubs.json was overwritten")
+	}
+}
+
+// Review M-5: a hub that sends beyond its window (1,000 undecided items) is closed; an inline
+// envelope above the hub's inline_max is a bad frame; answers above their route's limit are not
+// read.
+func TestHubWindowAndAnswerLimits(t *testing.T) {
+	h := newTestHub(t)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	release := make(chan struct{})
+	id.decide = func(nodesvc.MailItem) nodesvc.MailDecision {
+		<-release
+		return nodesvc.MailDecision{Verdict: nodesvc.MailAck}
+	}
+	p := startPool(t, Options{}, true)
+	attach(t, p, id)
+	eventually(t, "a subscription", func() bool { return h.Ch.Subscribed(id.AID()) })
+	for i := 0; i < pushWindowItems+50; i++ {
+		h.Enqueue(id.AID(), []byte{byte(i)}, nil, nil)
+	}
+	eventually(t, "the window enforced", func() bool { return p.cnt.get(cntPushWindow) >= 1 })
+	close(release)
+
+	h2 := newTestHub(t)
+	h2.Ch.InlineMax = 8
+	id2 := newFakeID(t, "default", h2.url, h2.HubAID())
+	h2.Register(id2.c.KEL())
+	p2 := startPool(t, Options{}, true)
+	attach(t, p2, id2)
+	eventually(t, "a subscription", func() bool { return h2.Ch.Subscribed(id2.AID()) })
+	h2.Ch.SendRaw(`{"t":"mail","aid":"` + id2.AID() + `","items":[{"id":99,"at":1,"size":64,"env":"` + hubapi.B64(bytes.Repeat([]byte("x"), 64)) + `"}],"more":false}`)
+	eventually(t, "the oversized inline envelope refused", func() bool { return p2.cnt.get(cntPushBadFrame) >= 1 })
+	if len(id2.mailIDs()) != 0 {
+		t.Fatal("an envelope above inline_max reached the pipeline")
+	}
+
+	if answerLimit("/v4/hubs") != maxHubsAnswer || answerLimit(hubapi.RelayPollPath) != maxPollAnswer || answerLimit(hubapi.RelayAckPath) != maxSmallAnswer {
+		t.Fatal("route limits")
+	}
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxHubsAnswer+10))
+	}))
+	defer big.Close()
+	c := newClients(nil, "anet/test", nil)
+	if _, err := c.anonGet(context.Background(), big.URL, "/v4/hubs", nil); err != errAnswerTooLarge {
+		t.Fatalf("a 2 MiB+ /v4/hubs answer: %v", err)
 	}
 }

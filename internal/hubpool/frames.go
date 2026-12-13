@@ -38,9 +38,12 @@ const (
 
 // Frame size limits (3.1.4, registry ws_frames.*.max_bytes).
 const (
-	pushReadLimit  = 4 << 20  // hub to node
-	pushWriteLimit = 1 << 20  // node to hub
-	watchLimit     = 64 << 10 // both directions
+	pushReadLimit = 4 << 20 // hub to node
+	// The hub's flow-control window per subscription (3.1.6): undecided items and inline bytes.
+	pushWindowItems = 1000
+	pushWindowBytes = 16 << 20
+	pushWriteLimit  = 1 << 20  // node to hub
+	watchLimit      = 64 << 10 // both directions
 )
 
 var (
