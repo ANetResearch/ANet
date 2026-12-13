@@ -60,4 +60,4 @@ require (
 
 // The go-iroh fork (github.com/ANetResearch/go-iroh, branch anet): v0.6.1 with ANet's patches
 // (ANET.md in the fork lists them).
-replace github.com/tmc/go-iroh => github.com/ANetResearch/go-iroh v0.6.1-anet.1
+replace github.com/tmc/go-iroh => github.com/ANetResearch/go-iroh v0.6.1-anet.2
