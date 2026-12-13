@@ -266,28 +266,11 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 		if st == nil {
 			continue
 		}
+		m.mu.Lock()
 		due := !st.registered && !now.Before(st.retryAt) || st.registered && !now.Before(st.nextPost)
+		m.mu.Unlock()
 		if due {
-			err := m.postStandby(sb)
-			m.mu.Lock()
-			if err == nil {
-				if !st.registered {
-					// Subscribed from now on (review L-1).
-					safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
-				}
-				st.registered, st.failures, st.retryAt = true, 0, time.Time{}
-				st.nextPost = nextUTCDayRandom(now)
-			} else {
-				steps := m.p.timing.QueueSteps
-				d := jitter(steps[min(st.failures, len(steps)-1)], 0.25)
-				st.failures++
-				st.retryAt = now.Add(d)
-				if st.registered {
-					// A failed re-post is retried; the registration itself stays.
-					st.nextPost = st.retryAt
-				}
-			}
-			m.mu.Unlock()
+			_ = m.registerStandby(sb, st, now)
 		}
 		m.mu.Lock()
 		next := st.nextPost
@@ -300,6 +283,33 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 		}
 	}
 	return wait
+}
+
+// registerStandby posts the registration at sb and records the outcome in st.
+func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time) error {
+	m.postMu.Lock()
+	defer m.postMu.Unlock()
+	err := m.postStandby(sb)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		if !st.registered {
+			// Subscribed from now on (review L-1).
+			safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
+		}
+		st.registered, st.failures, st.retryAt = true, 0, time.Time{}
+		st.nextPost = nextUTCDayRandom(now)
+		return nil
+	}
+	steps := m.p.timing.QueueSteps
+	d := jitter(steps[min(st.failures, len(steps)-1)], 0.25)
+	st.failures++
+	st.retryAt = now.Add(d)
+	if st.registered {
+		// A failed re-post is retried; the registration itself stays.
+		st.nextPost = st.retryAt
+	}
+	return err
 }
 
 // postStandby sends POST /v4/mailbox/standby to one standby hub, signed for its roster AID.

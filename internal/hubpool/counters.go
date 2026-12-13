@@ -33,6 +33,7 @@ const (
 	cntKELFork            = "hub-kel-fork"         // two KELs of one hub fork
 	cntStandbyPosted      = "standby-posted"       // standby registrations accepted
 	cntStandbyFailed      = "standby-failed"       // standby registrations refused or failed
+	cntStandbyLeft        = "standby-left"         // standby mailboxes left (anet hub standby)
 	cntQueueDone          = "hubq-done"            // queued publications a hub accepted
 	cntQueueDropped       = "hubq-dropped"         // queued publications a hub refused for good
 	cntQueueRevokeRefused = "hubq-revoke-refused"  // a standby refused a revocation; it stays pending

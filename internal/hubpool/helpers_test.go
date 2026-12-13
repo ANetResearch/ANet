@@ -66,10 +66,21 @@ func newFakeID(t *testing.T, name, home, homeAID string) *fakeID {
 		material: nodesvc.StandbyMaterial{KEL: kel, Keys: []byte{0xa0}, Notice: []byte{0xa0}}}
 }
 
-func (f *fakeID) Name() string                    { return f.name }
-func (f *fakeID) AID() string                     { return f.c.AID() }
-func (f *fakeID) HomeHub() (string, string)       { return f.home, f.homeAID }
-func (f *fakeID) StandbyHubs() (bool, []string)   { return f.auto, f.urls }
+func (f *fakeID) Name() string              { return f.name }
+func (f *fakeID) AID() string               { return f.c.AID() }
+func (f *fakeID) HomeHub() (string, string) { return f.home, f.homeAID }
+func (f *fakeID) StandbyHubs() (bool, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.auto, append([]string(nil), f.urls...)
+}
+
+// setStandbys changes standby_hubs.
+func (f *fakeID) setStandbys(auto bool, urls ...string) {
+	f.mu.Lock()
+	f.auto, f.urls = auto, urls
+	f.mu.Unlock()
+}
 func (f *fakeID) Context() context.Context        { return f.ctx }
 func (f *fakeID) QueueDir() string                { return f.dir }
 func (f *fakeID) NoteTSStale(string, uint64) bool { return false }

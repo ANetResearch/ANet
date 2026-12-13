@@ -26,6 +26,11 @@ type member struct {
 	ctx              context.Context // the identity's context: its owner, its lifetime
 	cancel           context.CancelFunc
 
+	// chooseMu serialises the standby choice (the member's loop and anet hub standby), postMu
+	// the registrations.
+	chooseMu sync.Mutex
+	postMu   sync.Mutex
+
 	mu       sync.Mutex
 	standbys []standbyHub // the identity's standby hubs, in order
 	sbState  map[string]*standbyState
@@ -146,7 +151,10 @@ func (m *member) run() {
 // step does what is due and says how long until the next thing is due.
 func (m *member) step(now time.Time) time.Duration {
 	wait := time.Hour
-	if changed := m.chooseStandbys(now); changed {
+	m.chooseMu.Lock()
+	changed := m.chooseStandbys(now)
+	m.chooseMu.Unlock()
+	if changed {
 		m.p.reconcile()
 	}
 	if d := m.standbyStep(now); d < wait {

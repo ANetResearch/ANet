@@ -49,6 +49,8 @@ type Hub struct {
 	// StandbyPosts, KeyPosts, KELPushes and Revokes count the publication routes; RevokedIDs
 	// holds the revoked capability ids.
 	StandbyPosts, KeyPosts, KELPushes, Revokes int
+	// StandbyLeaves counts the leaves; IsStandby reports a standby row.
+	StandbyLeaves int
 	RevokedIDs                                 []string
 	// RevokeStatus, when set, answers /mailbox/revoke with it.
 	RevokeStatus int
@@ -251,6 +253,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /relay/status", h.hStatus)
 	mux.HandleFunc("GET /v4/hubs", h.hHubs)
 	mux.HandleFunc("POST /v4/mailbox/standby", h.hStandby)
+	mux.HandleFunc("POST /v4/mailbox/standby:leave", h.hStandbyLeave)
 	mux.HandleFunc("POST /agents/{aid}/keys", h.hKeys)
 	mux.HandleFunc("POST /agents/kel:push", h.hKELPush)
 	mux.HandleFunc("POST /mailbox/revoke", h.hRevoke)
@@ -483,6 +486,37 @@ func (h *Hub) hStandby(w http.ResponseWriter, r *http.Request) {
 	h.StandbyPosts++
 	h.mu.Unlock()
 	writeJSON(w, map[string]any{"status": "standby", "witness": "x", "exp": uint64(time.Now().Add(30 * 24 * time.Hour).UnixMilli())})
+}
+
+// hStandbyLeave deletes a standby row with its queued rows (3.3.6).
+func (h *Hub) hStandbyLeave(w http.ResponseWriter, r *http.Request) {
+	aidHdr := r.Header.Get(relayauth.HeaderAID)
+	h.mu.Lock()
+	kel, ok := h.standby[aidHdr]
+	h.mu.Unlock()
+	if !ok {
+		refuse(w, 404, "unknown_aid", 0)
+		return
+	}
+	aid, _, ok := h.auth(w, r, relayauth.ActionStandbyLeave, kel)
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	pending := len(h.rows[aid])
+	delete(h.standby, aid)
+	delete(h.rows, aid)
+	h.StandbyLeaves++
+	h.mu.Unlock()
+	writeJSON(w, map[string]any{"status": "left", "pending": pending})
+}
+
+// IsStandby reports whether aid holds a standby mailbox here.
+func (h *Hub) IsStandby(aid string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.standby[aid]
+	return ok
 }
 
 func (h *Hub) hKeys(w http.ResponseWriter, r *http.Request) {

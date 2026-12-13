@@ -322,3 +322,35 @@ type HubStatus struct {
 	Identities []string  `json:"identities,omitempty"` // names of the identities it carries
 	Roles      []string  `json:"roles,omitempty"`      // roster roles
 }
+
+// StandbyControl is the part of an identity's view that anet hub standby uses (3.5.5): the pool's
+// view implements it next to IdentityHubs.
+type StandbyControl interface {
+	// CheckStandby says why the hub at url cannot be one of this identity's standby hubs, nil
+	// when it can: a hub of the held roster with the role mailbox, other than the home hub and
+	// not excluded by node.json, while the home hub is itself a roster hub (3.3.2, 3.4.5).
+	CheckStandby(url string) error
+	// ApplyStandbys applies a changed standby_hubs at once: a hub that is no longer a standby is
+	// drained and left (POST /v4/mailbox/standby:leave), a new one is registered. It returns the
+	// outcome per hub.
+	ApplyStandbys(ctx context.Context) []StandbyChange
+	// Standbys lists this identity's standby hubs with their state and registration.
+	Standbys() []StandbyLine
+}
+
+// StandbyChange is the outcome of one registration or leave of ApplyStandbys.
+type StandbyChange struct {
+	URL     string `json:"url"`
+	AID     string `json:"aid,omitempty"`
+	Action  string `json:"action"`            // "registered" or "left"
+	Pending uint64 `json:"pending,omitempty"` // rows the hub deleted with the mailbox (left)
+	Error   string `json:"error,omitempty"`   // the action did not happen
+}
+
+// StandbyLine is one standby hub of an identity.
+type StandbyLine struct {
+	URL        string   `json:"url"`
+	AID        string   `json:"aid,omitempty"`
+	State      HubState `json:"state"`
+	Registered bool     `json:"registered"`
+}
