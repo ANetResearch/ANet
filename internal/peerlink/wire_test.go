@@ -26,6 +26,7 @@ type wireBench struct {
 	asked   atomic.Int64 // AdmittedPair calls
 	got     atomic.Int64 // pipeline calls
 	spool   string
+	clock   atomic.Int64 // unix nanoseconds of the bench's clock, fixed unless a test moves it
 }
 
 func newWireBench(t *testing.T) *wireBench {
@@ -40,9 +41,24 @@ func newWireBench(t *testing.T) *wireBench {
 		},
 		SpoolDir: func(string) string { return b.spool },
 	}
-	b.r = &responder{ctx: context.Background(), cfg: func() *Config { return cfg }, lim: b.lim, ctr: b.ctr, now: time.Now}
+	// The responder's clock (deadlines, the token bucket) is the bench's: a test does not depend on
+	// how long the host takes to run it (security review L-6). Deadlines are set from it, so it
+	// follows the wall clock unless a test fixes it.
+	b.r = &responder{ctx: context.Background(), cfg: func() *Config { return cfg }, lim: b.lim, ctr: b.ctr, now: b.now}
 	return b
 }
+
+// now is the bench's clock: the wall clock, or the fixed time a test set with fix.
+func (b *wireBench) now() time.Time {
+	if ns := b.clock.Load(); ns != 0 {
+		return time.Unix(0, ns)
+	}
+	return time.Now()
+}
+
+// fix stops the bench's clock an hour ahead of the wall clock: the bucket then refills only when
+// the test moves it, and the read deadlines set from it do not expire however slow the host is.
+func (b *wireBench) fix() { b.clock.Store(time.Now().Add(time.Hour).UnixNano()) }
 
 // deliver runs one delivery from `from` against the bench and returns what the initiator saw.
 func (b *wireBench) deliver(from EndpointID, to string, env []byte) ([]byte, bool, error) {
@@ -50,7 +66,7 @@ func (b *wireBench) deliver(from EndpointID, to string, env []byte) ([]byte, boo
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		b.r.serveStream(s, from, &connSlots{})
+		b.r.serveStream(s, from)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -127,7 +143,9 @@ func TestResponderBudgetsAfterAdmission(t *testing.T) {
 	if len(b.lim.buckets) != 0 || b.got.Load() != 0 {
 		t.Fatalf("a bucket was created for a pair that is not admitted (%d), or the pipeline ran", len(b.lim.buckets))
 	}
-	// Admitted: the bucket allows PairBurst deliveries at once, then busy.
+	// Admitted: the bucket allows PairBurst deliveries at once, then busy. The clock stands still,
+	// so the bucket does not refill during the loop.
+	b.fix()
 	b.admit = func(EndpointID, string) bool { return true }
 	busy := 0
 	for range PairBurst + 5 {
@@ -138,8 +156,8 @@ func TestResponderBudgetsAfterAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if busy < 4 || busy > 6 {
-		t.Fatalf("%d busy answers past the burst", busy)
+	if busy != 5 {
+		t.Fatalf("%d busy answers past the burst, want 5", busy)
 	}
 }
 
@@ -148,7 +166,7 @@ func TestResponderBadHeaderAndSize(t *testing.T) {
 	// A header that is not a LinkDeliver: bad, and AdmittedPair is never asked.
 	a, s := newMemStreamPair()
 	done := make(chan struct{})
-	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}, &connSlots{}) }()
+	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}) }()
 	frame, _ := peerwire.AppendFrame(nil, []byte{0xa1, 0x09, 0x01}) // {9: 1}
 	_, _ = a.Write(frame)
 	_ = a.CloseWrite()
@@ -163,7 +181,7 @@ func TestResponderBadHeaderAndSize(t *testing.T) {
 	// Fewer body bytes than declared: bad.
 	a, s = newMemStreamPair()
 	done = make(chan struct{})
-	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}, &connSlots{}) }()
+	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}) }()
 	hdr, _ := peerwire.DeliverHeader(aidB, 10)
 	_, _ = a.Write(hdr)
 	_, _ = a.Write([]byte("short"))
@@ -176,7 +194,7 @@ func TestResponderBadHeaderAndSize(t *testing.T) {
 	// Trailing bytes after the declared size: bad.
 	a, s = newMemStreamPair()
 	done = make(chan struct{})
-	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}, &connSlots{}) }()
+	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}) }()
 	hdr, _ = peerwire.DeliverHeader(aidB, 2)
 	_, _ = a.Write(hdr)
 	_, _ = a.Write([]byte("abc"))
@@ -190,19 +208,25 @@ func TestResponderBadHeaderAndSize(t *testing.T) {
 
 func TestResponderSlotsBusyBeforeHeader(t *testing.T) {
 	b := newWireBench(t)
-	b.lim.maxNodeSlots = 0
+	b.lim.maxEPSlots = 0
 	_, _, err := b.deliver(EndpointID{1}, aidB, []byte("x"))
 	if code, ok := AnswerCode(err); !ok || code != peerwire.CodeBusy {
 		t.Fatalf("%v", err)
 	}
 	if b.asked.Load() != 0 {
-		t.Fatal("admission asked although no slot was free")
+		t.Fatal("admission asked although no slot of the endpoint was free")
 	}
-	// The identity's slots and the byte budgets give busy only after admission.
+	// The node's slots, the identity's slots and the byte budgets give busy only after admission.
+	b.lim.maxEPSlots = StreamsPerEndpoint
+	b.lim.maxNodeSlots = 0
+	_, _, err = b.deliver(EndpointID{1}, aidB, []byte("x"))
+	if code, ok := AnswerCode(err); !ok || code != peerwire.CodeBusy || b.asked.Load() != 1 {
+		t.Fatalf("node slots: %v asked %d", err, b.asked.Load())
+	}
 	b.lim.maxNodeSlots = StreamsPerNode
 	b.lim.maxEPBytes = 3
 	_, _, err = b.deliver(EndpointID{1}, aidB, []byte("four"))
-	if code, ok := AnswerCode(err); !ok || code != peerwire.CodeBusy || b.asked.Load() != 1 {
+	if code, ok := AnswerCode(err); !ok || code != peerwire.CodeBusy || b.asked.Load() != 2 {
 		t.Fatalf("budget: %v asked %d", err, b.asked.Load())
 	}
 	if b.lim.epBytes[EndpointID{1}] != 0 || b.lim.nodeBytes != 0 {
@@ -248,7 +272,7 @@ func TestResponderHeaderTimeout(t *testing.T) {
 	a, s := newMemStreamPair()
 	done := make(chan struct{})
 	start := time.Now()
-	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}, &connSlots{}) }()
+	go func() { defer close(done); b.r.serveStream(s, EndpointID{1}) }()
 	_, _ = a.Write([]byte{0x00}) // half a frame length, then nothing
 	ans, err := peerwire.ReadAnswer(a)
 	<-done

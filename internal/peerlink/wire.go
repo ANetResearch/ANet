@@ -7,15 +7,16 @@ package peerlink
 //
 // Responder order, for every stream:
 //
-//  1. a connection slot and a node slot (StreamsPerConn, StreamsPerNode), else busy before the
-//     header is read;
+//  1. a stream slot of the remote endpoint (StreamsPerEndpoint, shared by its connections), else
+//     busy before the header is read;
 //  2. the header within HeaderTimeout, decoded strictly, else bad without reading the body;
 //  3. AdmittedPair(from, to), else unknown_to without reading the body (STOP_SENDING). The two
 //     cases "to is not a running hosted identity" and "to does not admit from" are one call of the
 //     node's AdmittedPair and therefore one code path: same code, no reason, same timing, the
 //     body never read (SR-3);
-//  4. only now (rev 3) the identity's stream slot, the pair's token bucket and the byte budgets,
-//     else busy without reading the body;
+//  4. only now (rev 3) the node's and the identity's stream slots, the pair's token bucket and the
+//     byte budgets, else busy without reading the body (the node slot moved here from step 1 so
+//     that the contacts of one identity cannot hold every node slot before the header, H-1);
 //  5. the body within BodyBase + size / BodyRate, spooled to the identity's data directory above
 //     SpoolAbove, followed by the end of the stream, else bad;
 //  6. the identity's receive pipeline within DecisionTimeout: ack (with the dack it made) or nack.
@@ -68,25 +69,20 @@ type responder struct {
 	now func() time.Time
 }
 
-// serveStream answers one stream from the authenticated remote endpoint from. cs is the
-// connection's slot counter. It returns when the answer is written or the stream failed.
-func (r *responder) serveStream(s stream, from EndpointID, cs *connSlots) {
+// serveStream answers one stream from the authenticated remote endpoint from. It returns when the
+// answer is written or the stream failed.
+func (r *responder) serveStream(s stream, from EndpointID) {
 	cfg := r.cfg()
 	if cfg == nil || cfg.AdmittedPair == nil || cfg.Inbound == nil {
 		r.refuse(s, peerwire.CodeBusy, reasonBusy)
 		return
 	}
-	// 1. Slots that do not depend on to.
-	if !cs.take() {
+	// 1. The endpoint's slots, the only limit that does not depend on to.
+	if !r.lim.endpointSlot(from) {
 		r.refuse(s, peerwire.CodeBusy, reasonBusy)
 		return
 	}
-	defer cs.release()
-	if !r.lim.nodeSlot() {
-		r.refuse(s, peerwire.CodeBusy, reasonBusy)
-		return
-	}
-	defer r.lim.releaseNodeSlot()
+	defer r.lim.releaseEndpointSlot(from)
 
 	// 2. The header.
 	_ = s.SetReadDeadline(r.now().Add(HeaderTimeout))

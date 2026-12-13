@@ -182,7 +182,7 @@ func (s *FakeStack) Deliver(ctx context.Context, to Locator, toAID string, env [
 	done := make(chan struct{})
 	safego.Go(r.ctxOr(ctx), "peerlink.fake-serve", func() {
 		defer close(done)
-		r.resp.serveStream(b, self, &connSlots{})
+		r.resp.serveStream(b, self)
 	})
 	dack, handed, err := deliverStream(ctx, a, toAID, env, time.Now())
 	if c := answerCounter(err); c != "" {

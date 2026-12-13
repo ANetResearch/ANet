@@ -56,15 +56,20 @@ const (
 	BodyRate = 64 << 10 // bytes per second
 	// DecisionTimeout bounds the receive pipeline's decision (module.Inbound.Receive).
 	DecisionTimeout = 10 * time.Second
-	// StreamsPerConn, StreamsPerNode and StreamsPerIdentity bound the streams being read
-	// (SR-14: the contacts of one identity cannot take every node-wide slot).
-	StreamsPerConn     = 16
+	// StreamsPerEndpoint, StreamsPerNode and StreamsPerIdentity bound the streams being read
+	// (SR-14: the contacts of one identity cannot take every node-wide slot). The endpoint's
+	// slots, shared by its connections, are the per-connection limit of 4.1.7 made per endpoint
+	// (security review H-1); the node's and the identity's are taken after AdmittedPair.
+	StreamsPerEndpoint = 16
 	StreamsPerNode     = 256
 	StreamsPerIdentity = 64
 	// MaxIncomingStreams is the QUIC limit of concurrent bidirectional streams per connection.
 	MaxIncomingStreams = 32
-	// BytesPerEndpoint and BytesPerNode bound the unprocessed body bytes (received, not decided).
+	// BytesPerEndpoint, BytesPerIdentity and BytesPerNode bound the unprocessed body bytes
+	// (declared, not decided); the identity's share keeps the contacts of one identity from
+	// holding the whole node budget (security review L-1).
 	BytesPerEndpoint = 128 << 20
+	BytesPerIdentity = 256 << 20
 	BytesPerNode     = 512 << 20
 	// SpoolAbove: bodies larger than this are spooled to the target identity's data directory.
 	SpoolAbove = 4 << 20
@@ -81,9 +86,14 @@ const (
 	// (4.4.2 step 3).
 	ConnectBudget = 3 * time.Second
 	RelayGrace    = 2 * time.Second
-	// MaxConns bounds the connections of a node (4.1.8); past it the least recently used idle
-	// connection is closed.
-	MaxConns = 256
+	// MaxConns bounds the connections of a node (4.1.8): past it the least recently used idle
+	// connection is closed, and a new connection is refused when none is idle.
+	// MaxConnsPerEndpoint bounds the connections to one remote endpoint ("one connection per
+	// remote endpoint ID", 4.1.8, with room for the second connection of two simultaneous dials):
+	// past it the endpoint's oldest idle connection is closed, else the new one is refused
+	// (security review H-1).
+	MaxConns            = 256
+	MaxConnsPerEndpoint = 2
 	// CodeRefused is the application close code of a connection AfterHandshake refuses (4.1.4);
 	// CodeIdle the code of an idle close (4.1.8).
 	CodeRefused = 0x10
@@ -191,6 +201,7 @@ const (
 	CtrTokenRefused     = "peer-token-refused"
 	CtrIdleClosed       = "peer-idle-closed"
 	CtrInboundUnknownTo = "peer-inbound-unknown_to"
+	CtrConnLimit        = "peer-conn-limit" // a connection refused at MaxConnsPerEndpoint or MaxConns
 )
 
 // counterNames are every node-level counter this package reports, so that Stats lists each one,
@@ -201,7 +212,7 @@ var counterNames = []string{
 	CtrAnswerBusy, CtrAnswerBad, CtrAnswerUnknownTo, CtrInboundBusy, CtrInboundBad, CtrInboundSpooled,
 	CtrRelayHomeUp, CtrRelayHomeReconn, CtrBytesDirectTx, CtrBytesDirectRx, CtrBytesRelayTx,
 	CtrBytesRelayRx, CtrTokenIssued, CtrTokenRedeemed, CtrTokenRefused, CtrIdleClosed,
-	CtrInboundUnknownTo,
+	CtrInboundUnknownTo, CtrConnLimit,
 }
 
 // counters is a fixed set of named counters.

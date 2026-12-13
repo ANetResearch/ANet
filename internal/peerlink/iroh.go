@@ -65,7 +65,6 @@ type Stack struct {
 type peerConn struct {
 	c     *iroh.Conn
 	id    EndpointID
-	slots connSlots
 
 	mu       sync.Mutex
 	active   int // streams open, both directions
@@ -410,32 +409,64 @@ func (s *Stack) endpoint() *iroh.Endpoint {
 	return s.ep
 }
 
-// register adds a connection, starts its stream and path watchers and enforces MaxConns.
+// register adds a connection and starts its stream and path watchers, within MaxConnsPerEndpoint
+// and MaxConns (4.1.8, security review H-1): past either bound the least recently used idle
+// connection (of the endpoint, then of the node) is closed, and when none is idle the new
+// connection is refused. It returns the connection to use for the endpoint: c's own, or for a
+// refused c the endpoint's existing one (nil when there is none).
 func (s *Stack) register(c *iroh.Conn) *peerConn {
 	pc := &peerConn{c: c, id: endpointOf(c.RemoteID()), last: s.o.clock()}
 	s.mu.Lock()
 	ctx := s.ctx
-	s.conns[pc] = struct{}{}
-	s.best[pc.id] = pc
-	var evict *peerConn
-	if len(s.conns) > MaxConns {
-		evict = s.lruIdleLocked(pc)
+	var evict []*peerConn
+	refuse := false
+	n := 0
+	for other := range s.conns {
+		if other.id == pc.id {
+			n++
+		}
+	}
+	if n >= MaxConnsPerEndpoint {
+		if old := s.lruIdleLocked(func(o *peerConn) bool { return o.id == pc.id }); old != nil {
+			evict = append(evict, old)
+		} else {
+			refuse = true
+		}
+	}
+	if !refuse && len(s.conns)+1-len(evict) > MaxConns {
+		if old := s.lruIdleLocked(func(o *peerConn) bool { return len(evict) == 0 || o != evict[0] }); old != nil {
+			evict = append(evict, old)
+		} else {
+			refuse = true
+		}
+	}
+	var keep *peerConn
+	if refuse {
+		keep = s.best[pc.id]
+	} else {
+		s.conns[pc] = struct{}{}
+		s.best[pc.id] = pc
 	}
 	s.mu.Unlock()
-	if evict != nil {
-		s.closeConn(evict, CodeIdle, "idle")
+	if refuse {
+		s.ctr.inc(CtrConnLimit)
+		_ = c.CloseWithError(CodeRefused, "busy")
+		return keep
+	}
+	for _, e := range evict {
+		s.closeConn(e, CodeIdle, "idle")
 	}
 	safego.Go(ctx, "peerlink.streams", func() { s.streamLoop(ctx, pc) })
 	safego.Go(ctx, "peerlink.paths", func() { s.pathLoop(ctx, pc) })
 	return pc
 }
 
-// lruIdleLocked is the least recently used idle connection other than keep.
-func (s *Stack) lruIdleLocked(keep *peerConn) *peerConn {
+// lruIdleLocked is the least recently used idle connection for which ok holds.
+func (s *Stack) lruIdleLocked(ok func(*peerConn) bool) *peerConn {
 	var lru *peerConn
 	var at time.Time
 	for pc := range s.conns {
-		if pc == keep {
+		if !ok(pc) {
 			continue
 		}
 		pc.mu.Lock()
@@ -502,7 +533,7 @@ func (s *Stack) streamLoop(ctx context.Context, pc *peerConn) {
 		safego.Go(ctx, "peerlink.serve", func() {
 			defer pc.streamEnd(s.o.clock())
 			cs := &countingStream{stream: st}
-			s.resp.serveStream(cs, pc.id, &pc.slots)
+			s.resp.serveStream(cs, pc.id)
 			s.countBytes(pc, cs.tx, cs.rx)
 		})
 	}
@@ -984,7 +1015,11 @@ func (s *Stack) dial(ctx context.Context, id EndpointID, relayURL string, direct
 		}
 		return nil, fmt.Errorf("%w: %v", ErrConnect, oneLine(err))
 	}
-	return s.register(c), nil
+	pc := s.register(c)
+	if pc == nil {
+		return nil, fmt.Errorf("%w: connection limit", ErrConnect)
+	}
+	return pc, nil
 }
 
 // connect dials addr and waits for the full handshake (handshake_first, F6).
