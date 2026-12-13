@@ -241,7 +241,13 @@ the token.
      - Hub pool and roster state.
    * - ``POST /node/peer``
      - ``{}``
-     - Endpoint ID, relay, connections and counters.
+     - Endpoint ID, relay, connections and counters, with the relay
+       admission token counters under ``peer.tokens``.
+   * - ``POST /node/peer/rotate``
+     - ``{}``
+     - ``anet node rotate-peer-key``: a new ``peer.key``, the endpoint
+       restarted; answers the new ``endpoint_id``. Refused with
+       ``peer_unavailable`` (409) while peer-to-peer is off.
    * - ``POST /node/shutdown``
      - ``{}``
      - Stops every identity, then the node.

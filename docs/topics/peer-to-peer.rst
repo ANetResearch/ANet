@@ -43,6 +43,15 @@ The newest locator from an identity replaces every earlier one, ordered by the t
 that carried it. After ``anet node rotate-peer-key``, an envelope sealed before the rotation cannot
 bring the old endpoint back.
 
+``anet node rotate-peer-key`` replaces the endpoint key in ``<home>/node/peer.key``, restarts the
+endpoint and withdraws the old endpoint at every relay that admitted it. Each hosted identity then
+sends, at once, a message of type ``anet.peercred/1`` (no content, only a fresh contact capability
+with the new locator) to every contact that holds an unexpired locator from it and has shown that it
+understands such capabilities; other contacts receive the new locator with the next ordinary
+message. The same message goes when the endpoint's relay or public addresses change, to the
+contacts whose locator names the old ones, at most once every ten minutes per identity. A message
+of this type is accepted only from a peer on the allow list or trust list.
+
 
 How a message chooses its path
 ------------------------------

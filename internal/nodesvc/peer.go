@@ -164,6 +164,20 @@ type TokenHub struct {
 // D3) asks it where to keep the endpoint admitted and under which confirmed key to request
 // tokens. The pool implements no token-key rule of its own: TokenKey is fedroster's
 // TokenKeyLog.Confirmed over the log it persists in hubs.json (3.4.3, rev 4 F-4).
+// PeerCredWatcher is implemented by a PeerIdentity that reissues its PeerCred when the node's
+// locator changes: rotated is true after anet node rotate-peer-key (4.2.3: anet.peercred/1 at once
+// to every holder in gate state yes), false when the relay or the direct addresses changed.
+type PeerCredWatcher interface {
+	PeerCredChanged(rotated bool)
+}
+
+// PeerTokenRotator is the token client's side of a rotation of the peer key: the old endpoint is
+// withdrawn at every hub that admitted it and the new one admitted (4.3.2). It keeps the old key
+// before it returns, so the caller calls it before it replaces peer.key.
+type PeerTokenRotator interface {
+	Rotate(newKey ed25519.PrivateKey)
+}
+
 // PeerSpoolDir is where, under an identity's data directory, the peer stack spools a large inbound
 // envelope (4.1.7), each in a file named PeerSpoolPrefix plus a random suffix that it removes when
 // the envelope is decided. A file left by a crashed process is removed when the identity attaches

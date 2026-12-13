@@ -167,3 +167,17 @@ func toSet(ids []nodesvc.EndpointID) map[nodesvc.EndpointID]bool {
 	}
 	return s
 }
+
+// each calls f for every attached identity, under that identity's owner (outside the lock): a
+// panic in one identity's code stops that identity alone.
+func (a *admission) each(what string, f func(p nodesvc.PeerIdentity)) {
+	a.mu.RLock()
+	list := make([]*admitted, 0, len(a.byName))
+	for _, e := range a.byName {
+		list = append(list, e)
+	}
+	a.mu.RUnlock()
+	for _, e := range list {
+		safego.Run(e.octx, what, func() { f(e.p) })
+	}
+}

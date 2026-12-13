@@ -63,6 +63,7 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("POST /node/identities/stop", n.hStop)
 	mux.HandleFunc("POST /node/hubs", n.hHubs)
 	mux.HandleFunc("POST /node/peer", n.hPeer)
+	mux.HandleFunc("POST /node/peer/rotate", n.hPeerRotate)
 	mux.HandleFunc("POST /node/shutdown", n.hShutdown)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A panic while serving the node's own routes is the node layer's (nodeOwner: the process
@@ -217,11 +218,29 @@ func (n *Node) hPeer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"peer": n.peerSummary()}
-	if n.peer != nil && n.peerStateNow() == "running" {
-		st := n.peer.Stats()
+	if p := n.peerNow(); p != nil && n.peerStateNow() == "running" {
+		st := p.Stats()
 		out["stats"] = st
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// hPeerRotate is anet node rotate-peer-key (3.5.5).
+func (n *Node) hPeerRotate(w http.ResponseWriter, r *http.Request) {
+	if err := decodeStrict(r, &empty{}); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	id, err := n.rotatePeerKey()
+	switch {
+	case errors.Is(err, ErrPeerOff), errors.Is(err, ErrNoPeerRestart):
+		writeError(w, http.StatusConflict, "peer_unavailable", err.Error())
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "rotate_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"endpoint_id": endpointText(id), "peer": n.peerSummary()})
 }
 
 func (n *Node) hShutdown(w http.ResponseWriter, r *http.Request) {

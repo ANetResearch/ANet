@@ -333,9 +333,9 @@ func stopNode(nl node.Layout) (ok bool, err error) {
 	return true, nil
 }
 
-// runNodeCommand is `anet node status|hubs [--refresh]|peer [--json]`.
+// runNodeCommand is `anet node status|hubs [--refresh]|peer [--json]|rotate-peer-key`.
 func runNodeCommand(layout daemon.Layout, rest []string) error {
-	const use = "anet node status|hubs [--refresh]|peer [--json]"
+	const use = "anet node status|hubs [--refresh]|peer [--json]|rotate-peer-key"
 	pos, flags := splitFlags(rest)
 	if len(pos) != 1 {
 		return usageError{use}
@@ -353,6 +353,8 @@ func runNodeCommand(layout daemon.Layout, rest []string) error {
 		err = c.Do("/node/hubs", map[string]bool{"refresh": flags["refresh"] == "true"}, &out)
 	case "peer":
 		err = c.Do("/node/peer", nil, &out)
+	case "rotate-peer-key":
+		err = c.Do("/node/peer/rotate", nil, &out)
 	default:
 		return usageError{use}
 	}
@@ -420,6 +422,9 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 		if e, _ := out["refresh_error"].(string); e != "" {
 			fmt.Fprintf(w, "refresh   %s\n", printable(e, 300))
 		}
+	case "rotate-peer-key":
+		fmt.Fprintf(w, "endpoint  %v\n", out["endpoint_id"])
+		fmt.Fprintln(w, "The peer key was replaced and the endpoint restarted. Contacts that hold this node's direct-delivery credential receive the new one now; the old endpoint is withdrawn at the relays.")
 	case "peer":
 		p, _ := out["peer"].(map[string]any)
 		fmt.Fprintf(w, "peer      enabled %v, %v\n", p["enabled"], p["state"])

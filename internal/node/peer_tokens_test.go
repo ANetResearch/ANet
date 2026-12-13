@@ -1,9 +1,15 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
@@ -41,7 +47,7 @@ func TestPeerStatusShowsTokenCounters(t *testing.T) {
 	var dir string
 	var key ed25519.PrivateKey
 	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: st,
-		PeerStarted: func(_ context.Context, d string, k ed25519.PrivateKey, _ nodesvc.HubPool) nodesvc.PeerTokens {
+		PeerStarted: func(_ context.Context, d string, k ed25519.PrivateKey, _ nodesvc.HubPool, _ bool) nodesvc.PeerTokens {
 			dir, key = d, k
 			return stubTokens{}
 		}})
@@ -55,5 +61,180 @@ func TestPeerStatusShowsTokenCounters(t *testing.T) {
 	}
 	if dir != l.Dir() || len(key) != ed25519.PrivateKeySize {
 		t.Fatalf("token client started with dir %q and a key of %d bytes", dir, len(key))
+	}
+}
+
+// rotStack is a peer stack that records its start key and closing.
+type rotStack struct {
+	stubPeerStack
+	key    ed25519.PrivateKey
+	closed atomic.Bool
+}
+
+func (s *rotStack) Start(ctx context.Context, cfg nodesvc.PeerConfig) error {
+	s.key = cfg.Key
+	return s.stubPeerStack.Start(ctx, cfg)
+}
+func (s *rotStack) Close() error { s.closed.Store(true); return nil }
+
+type rotTokens struct {
+	stubTokens
+	rotated chan ed25519.PrivateKey
+}
+
+func (r rotTokens) Rotate(k ed25519.PrivateKey) { r.rotated <- k }
+
+// anet node rotate-peer-key: a new peer.key, the old stack closed and a new one started with the
+// new key, the token client told before peer.key changes, and the endpoint ID in the status.
+func TestNodeRotatePeerKey(t *testing.T) {
+	l := testHome(t, "default")
+	first := &rotStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}}
+	var stacks []*rotStack
+	tok := rotTokens{rotated: make(chan ed25519.PrivateKey, 1)}
+	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: first,
+		NewPeer: func() nodesvc.PeerStack {
+			s := &rotStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}}
+			stacks = append(stacks, s)
+			return s
+		},
+		PeerStarted: func(context.Context, string, ed25519.PrivateKey, nodesvc.HubPool, bool) nodesvc.PeerTokens {
+			return tok
+		},
+	})
+	<-first.started
+	before, _ := os.ReadFile(l.PeerKeyPath())
+	oldID := tn.Status().Peer.Endpoint
+	id, err := tn.rotatePeerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(l.PeerKeyPath())
+	if bytes.Equal(before, after) {
+		t.Fatal("peer.key unchanged")
+	}
+	k, _, err := decodePeerKey(after)
+	if err != nil || !bytes.Equal(k.Public().(ed25519.PublicKey), id[:]) {
+		t.Fatalf("peer.key does not hold the new key: %v", err)
+	}
+	if !first.closed.Load() || len(stacks) != 1 || !bytes.Equal(stacks[0].key, k) {
+		t.Fatalf("restart: old closed %v, new stacks %d", first.closed.Load(), len(stacks))
+	}
+	select {
+	case rk := <-tok.rotated:
+		if !rk.Equal(k) {
+			t.Fatal("the token client got another key")
+		}
+	default:
+		t.Fatal("the token client was not told")
+	}
+	p := tn.Status().Peer
+	if p.State != "running" || p.Endpoint == oldID || p.Endpoint != endpointText(id) {
+		t.Fatalf("status after the rotation: %+v (was %s)", p, oldID)
+	}
+}
+
+// Without NewPeer, or with peer-to-peer off, the rotation is refused and nothing changes.
+func TestNodeRotatePeerKeyRefused(t *testing.T) {
+	l := testHome(t, "default")
+	st := &stubPeerStack{started: make(chan struct{})}
+	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: st})
+	<-st.started
+	before, _ := os.ReadFile(l.PeerKeyPath())
+	if _, err := tn.rotatePeerKey(); !errors.Is(err, ErrNoPeerRestart) {
+		t.Fatalf("without NewPeer: %v", err)
+	}
+	if after, _ := os.ReadFile(l.PeerKeyPath()); !bytes.Equal(before, after) {
+		t.Fatal("peer.key changed by a refused rotation")
+	}
+}
+
+// With peer.enabled false the token client starts in withdraw-only mode (review L-2).
+func TestPeerDisabledStartsWithdrawOnly(t *testing.T) {
+	l := testHome(t, "default")
+	if err := os.MkdirAll(l.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.ConfigPath(), []byte(`{"peer":{"enabled":false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan bool, 1)
+	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: &stubPeerStack{started: make(chan struct{})},
+		PeerStarted: func(_ context.Context, _ string, _ ed25519.PrivateKey, _ nodesvc.HubPool, enabled bool) nodesvc.PeerTokens {
+			got <- enabled
+			return stubTokens{}
+		}})
+	select {
+	case enabled := <-got:
+		if enabled {
+			t.Fatal("the token client was started as enabled with peer.enabled false")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no withdraw-only token client with peer.enabled false")
+	}
+	if s := tn.Status().Peer.State; s != "off" {
+		t.Fatalf("peer state %q", s)
+	}
+}
+
+// locStack is a running stack whose locator a test changes.
+type locStack struct {
+	stubPeerStack
+	mu  sync.Mutex
+	loc nodesvc.Locator
+}
+
+func (s *locStack) Local() (nodesvc.Locator, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loc, true
+}
+
+// watcher is an attached identity that records PeerCredChanged.
+type watcher struct {
+	changed chan bool
+}
+
+func (w *watcher) AID() string                        { return "bafyreiwatcher" }
+func (w *watcher) PeerAdmitted() []nodesvc.EndpointID { return nil }
+func (w *watcher) PeerReceive(context.Context, nodesvc.EndpointID, []byte) ([]byte, error) {
+	return nil, nil
+}
+func (w *watcher) PeerCredChanged(rotated bool) { w.changed <- rotated }
+
+// The locator watch tells the attached identities once for the first locator and then when the
+// relay or the direct addresses change.
+func TestLocatorWatchNotifies(t *testing.T) {
+	old := locatorEvery
+	locatorEvery = 20 * time.Millisecond
+	defer func() { locatorEvery = old }()
+	l := testHome(t, "default")
+	st := &locStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}, loc: nodesvc.Locator{Profile: 1, Relay: "https://a.test/"}}
+	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: st})
+	<-st.started
+	w := &watcher{changed: make(chan bool, 8)}
+	tn.adm.attach("watch", w, context.Background())
+	next := func(what string) bool {
+		t.Helper()
+		select {
+		case r := <-w.changed:
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no notice for %s", what)
+		}
+		return false
+	}
+	// The first locator may have been seen before the watcher attached; a change is always seen.
+	st.mu.Lock()
+	st.loc.Relay = "https://b.test/"
+	st.mu.Unlock()
+	if rotated := next("a relay change"); rotated {
+		t.Fatal("a relay change reported as a rotation")
+	}
+	for len(w.changed) > 0 {
+		<-w.changed
+	}
+	time.Sleep(100 * time.Millisecond)
+	if len(w.changed) != 0 {
+		t.Fatal("notified without a change")
 	}
 }

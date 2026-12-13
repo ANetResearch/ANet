@@ -131,6 +131,8 @@ type peerState struct {
 	// hubs is the hub pool's view of this identity (D2 sets it when the identity attaches to the
 	// pool, through setIdentityHubs); nil before, and then key 8 is the empty array.
 	hubs nodesvc.IdentityHubs
+	// send coalesces anet.peercred/1 (peercred_send.go).
+	send peerCredSendState
 }
 
 // setIdentityHubs records the pool's view of this identity (the seam D2's attachment fills).
@@ -340,7 +342,7 @@ func (d *Daemon) peerCredToIssue(db *sql.DB, to string, capExp, ts, now uint64) 
 	_ = db.QueryRow(`SELECT cred FROM issued WHERE peer = ?`, to).Scan(&last)
 	if old, err := seal.UnmarshalPeerCred(last); err == nil && len(last) > 0 &&
 		old.Exp >= now+peerCredRefreshMS && old.Exp <= capExp && old.Exp <= ts+seal.PeerCredMaxLifetimeMS &&
-		bytes.Equal(old.ID, fresh.ID) && old.Relay == fresh.Relay && (len(old.Direct) == 0 || sameDirect(old.Direct, fresh.Direct)) {
+		credNamesLocator(old, fresh) {
 		return old
 	}
 	fresh.Exp = min(ts+peerCredLifeMS, capExp)

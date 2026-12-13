@@ -66,8 +66,13 @@ type Options struct {
 	// PeerStarted, when set, is called once the peer endpoint runs, with the node's context, the
 	// node directory, the peer key and the hub pool: the anet binary starts the relay admission token
 	// client there (internal/peerlink, 4.3.2), which a build without peer-to-peer does not contain.
-	// It returns the token client for the node's status, nil when none runs.
-	PeerStarted func(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool) nodesvc.PeerTokens
+	// It returns the token client for the node's status, nil when none runs. enabled is false when
+	// node.json peer.enabled is false: the client then only withdraws the endpoint's admissions
+	// (4.3.2 "Node behaviour", security review L-2).
+	PeerStarted func(ctx context.Context, dir string, key ed25519.PrivateKey, hubs nodesvc.HubPool, enabled bool) nodesvc.PeerTokens
+	// NewPeer, when set, makes a fresh peer stack for a restart of the endpoint (anet node
+	// rotate-peer-key); without it the key cannot be rotated while the node runs.
+	NewPeer func() nodesvc.PeerStack
 	// Supervisor is the service manager that started this process ("systemd", "launchd",
 	// "schtasks"), "" when none did (anet up's fallback, anet daemon in a terminal).
 	Supervisor string
@@ -101,10 +106,12 @@ type Node struct {
 	started    time.Time
 	hubs       nodesvc.HubPool
 	peer       nodesvc.PeerStack
-	peerKey    ed25519.PrivateKey
-	tokens     atomic.Value    // nodesvc.PeerTokens, set once the token client runs
-	peerState  atomic.Value    // string: off, unavailable, failed, running (read by the services' goroutines)
-	ctx        context.Context // the node layer's goroutines belong to nodeOwner
+	peerKey    ed25519.PrivateKey // guarded by peerMu once the node runs
+	peerMu     sync.RWMutex       // peer and peerKey: replaced by a rotation of the peer key
+	rotateMu   sync.Mutex         // one rotation at a time
+	tokens     atomic.Value       // nodesvc.PeerTokens, set once the token client runs
+	peerState  atomic.Value       // string: off, unavailable, failed, running (read by the services' goroutines)
+	ctx        context.Context    // the node layer's goroutines belong to nodeOwner
 	cancel     context.CancelFunc
 	logger     *log.Logger
 	serviceEnv []string // ServiceEnvNames at the start
@@ -285,14 +292,15 @@ func (n *Node) run(ctx context.Context) (int, error) {
 		Dir: n.l.Dir(), Prefer: n.cfg.Hubs.Prefer, Exclude: n.cfg.Hubs.Exclude, Push: n.cfg.Push.Enabled,
 		UserAgent: "anet/" + version.V, Logf: n.logf,
 		Events: func(e nodesvc.HubEvent) {
-			if e.Kind == nodesvc.RelaysChanged && n.peer != nil && n.peerStateNow() == "running" {
-				n.peer.SetRelays(n.hubs.Relays(), homeRelay(n.hubs.Relays()))
+			if p := n.peerNow(); e.Kind == nodesvc.RelaysChanged && p != nil && n.peerStateNow() == "running" {
+				p.SetRelays(n.hubs.Relays(), homeRelay(n.hubs.Relays()))
 			}
 		},
 	}); err != nil {
 		n.logf("node: hub pool: %v", err)
 	}
 	n.startPeer()
+	safego.Go(n.ctx, "node.peer-locator", func() { n.watchLocator(n.ctx) })
 	if testHookRunning != nil {
 		testHookRunning(n)
 	}
@@ -405,8 +413,8 @@ func (n *Node) finish() int {
 	if err := n.hubs.Close(cctx); err != nil {
 		n.logf("node: hub pool close: %v", err)
 	}
-	if n.peer != nil && n.peerStateNow() == "running" {
-		_ = n.peer.Close()
+	if p := n.peerNow(); p != nil && n.peerStateNow() == "running" {
+		_ = p.Close()
 	}
 	sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer scancel()
