@@ -37,19 +37,17 @@ func TestBoundAddrs(t *testing.T) {
 // A node on an unspecified socket advertises its interface addresses that pass the address rules:
 // a private one only with peer.lan, never a documentation, loopback or link-local one.
 func TestLocalAdvertisesBoundAddrs(t *testing.T) {
-	old := hostAddrs
-	hostAddrs = func() []netip.Addr {
+	host := func() []netip.Addr {
 		var out []netip.Addr
 		for _, a := range []string{"127.0.0.1", "10.1.2.3", "192.0.2.7", "fe80::1", "2600:1::5"} {
 			out = append(out, netip.MustParseAddr(a))
 		}
 		return out
 	}
-	defer func() { hostAddrs = old }()
 
 	start := func(lan bool) *Stack {
 		_, k, _ := ed25519.GenerateKey(rand.Reader)
-		s := New()
+		s := New(withHostAddrs(host))
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
 		err := s.Start(ctx, nodesvc.PeerConfig{Key: k, LAN: lan,

@@ -24,6 +24,7 @@ package peerlink
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -276,6 +277,8 @@ type options struct {
 	rule  addrRule
 	now   func() time.Time
 	cache string // path of the path cache file ("" for none)
+	// hostAddrs lists the host's interface addresses (hostAddrs when nil; tests set it).
+	hostAddrs func() []netip.Addr
 }
 
 // Option changes a setting of New.
@@ -287,6 +290,9 @@ func WithPathCache(path string) Option { return func(o *options) { o.cache = pat
 // withLoopback lets loopback addresses pass the address rules. Tests only: a relay and two
 // endpoints on one host.
 func withLoopback() Option { return func(o *options) { o.rule.loopback = true } }
+
+// withHostAddrs replaces the host's interface addresses. Tests only.
+func withHostAddrs(f func() []netip.Addr) Option { return func(o *options) { o.hostAddrs = f } }
 
 func (o *options) clock() time.Time {
 	if o.now != nil {

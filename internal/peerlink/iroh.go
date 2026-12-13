@@ -809,7 +809,11 @@ func (s *Stack) Local() (Locator, bool) {
 	if st := ep.HomeRelayStatus().Current(); st != nil && st.IsConnected() {
 		l.Relay = s.configuredRelay(st.URL.String())
 	}
-	cands := append(boundAddrs(ep.LocalAddr(), hostAddrs()), ep.Addr().IPAddrs()...)
+	host := hostAddrs
+	if s.o.hostAddrs != nil {
+		host = s.o.hostAddrs
+	}
+	cands := append(boundAddrs(ep.LocalAddr(), host()), ep.Addr().IPAddrs()...)
 	if rep, ok := ep.NetReport(); ok && rep.GlobalV4.IsValid() && rep.MappingVariesByDestV4 != nil && *rep.MappingVariesByDestV4 {
 		cands = removeAddr(cands, rep.GlobalV4)
 	}
@@ -817,8 +821,8 @@ func (s *Stack) Local() (Locator, bool) {
 	return l, l.Relay != "" || len(l.Direct) > 0
 }
 
-// hostAddrs lists the host's unicast interface addresses (a variable for the tests).
-var hostAddrs = func() []netip.Addr {
+// hostAddrs lists the host's unicast interface addresses.
+func hostAddrs() []netip.Addr {
 	as, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil
