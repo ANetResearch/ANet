@@ -1124,4 +1124,13 @@ MUTS += [
   tests=[(D, 'TestNoteDeliveryReadsTheQueuedRow|TestRC5DeliveryEventAndProjection')],
   full=[D],
  ),
+ dict(
+  id='ENG-M-BLOB21', group='ENG-1a', repo='ANet',
+  desc='计数语句只按 id 匹配：任务 A 的过期引用改动任务 B 复用该 id 的项',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''`UPDATE ix_blob SET refs=refs+? WHERE id=? AND ix=? RETURNING refs`, d.n, id, d.ix''', '''`UPDATE ix_blob SET refs=refs+? WHERE id=? RETURNING refs`, d.n, id'''),
+  ],
+  tests=[(IX, 'TestAReusedIDNeverReachesAnotherTask')],
+  full=[IX],
+ ),
 ]
