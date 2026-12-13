@@ -2,6 +2,7 @@ package hubpool
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/ANetResearch/ANet/internal/hubpool/hubpooltest"
@@ -49,11 +50,16 @@ func TestPeerTokenHubsAndRosterRelays(t *testing.T) {
 			t.Fatalf("signers of %s: %d", h.API, len(h.Signers))
 		}
 	}
+	// hub2's key is confirmed once a second roster hub served its record.
 	hub2 := f.hubs["hub2.test"].HubAID()
-	want, ok := p.Confirmed(hub2, f.kid())
-	got, ok2 := p.TokenKey(hub2, f.kid())
-	if !ok || !ok2 || !bytes.Equal(got, want) {
-		t.Fatalf("TokenKey = %x %v, Confirmed = %x %v", got, ok2, want, ok)
+	eventually(t, "hub2's token key confirmed", func() bool {
+		_ = p.Refresh(context.Background())
+		_, ok := p.Confirmed(hub2, f.kid())
+		return ok
+	})
+	want, _ := p.Confirmed(hub2, f.kid())
+	if got, ok := p.TokenKey(hub2, f.kid()); !ok || len(got) == 0 || !bytes.Equal(got, want) {
+		t.Fatalf("TokenKey = %x %v, Confirmed = %x", got, ok, want)
 	}
 	if _, ok := p.TokenKey(hub2, f.kid()+3); ok {
 		t.Fatal("a token key for a week the log never saw")
