@@ -48,7 +48,7 @@
 #                      20000-32000. On the test hosts give one inside the test network's range: a
 #                      base in 47x60-47x76 (47460, 47160, …). 47x00-47x59 of each hundred belong to
 #                      the test network's nodes (scripts/testnet/topology.env: hub x01, daemons x11-19,
-#                      anetpeer x31-39, official x41-50, hub admin x51) and are refused, since a node
+#                      x31-39 reserved, official x41-50, hub admin x51) and are refused, since a node
 #                      that is down for a test leaves its port free. A port already in use aborts the
 #                      run; nothing is killed.
 #   JOINT_HUB_ADMIN    0 = do not start anet-hub-admin (started by default when the binary is there)

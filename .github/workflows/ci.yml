@@ -913,16 +913,16 @@ jobs:
         run: tail -n 60 /tmp/joint-shell/run/*.log || true
 
   # Every module end to end (A2A-DESIGN §16, §17 联调): cas, blackboard,
-  # org, p2p and evidence across restarts, over wire 2.
+  # org, the peer link and evidence across restarts, over wire 4.
   #
-  # On request only, and never gating. joint.sh is not yet self-contained:
-  # it expects its binaries prebuilt in $J and a hub already running, which
-  # this job provides, but also ANetLink's anetlinkd and ANetMock for the
-  # device section, which are not in this repository's reach — so the
-  # provider's anetlink module fails and most sections go red for a reason
-  # outside the diff. When the script builds and starts its own stack and
-  # can run without devices (an internal note §4.1), drop the `if` and
-  # the continue-on-error.
+  # joint.sh builds and starts its own stack (anet, anetfixture, anet-hub
+  # from HUB_SRC) and runs without the device chain (JOINT_DEVICES=0). The
+  # two nodes it peers use the runner's private address (node.json
+  # peer.lan). On request only, and not gating, while two things outside
+  # the diff remain: go.mod replaces go-iroh with a local path until the
+  # fork repository exists, and ANetHub has no 0.4.0 tag yet, so the hub is
+  # built from main (pin it to the tag once released). ANet and the hub
+  # build in one workspace so that both resolve one ANetCore.
   joint:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -930,26 +930,23 @@ jobs:
     env:
       CGO_ENABLED: "0"
       J: /tmp/joint
+      HUB_SRC: ${{ github.workspace }}/.hub
+      GOWORK: ${{ github.workspace }}/go.work
+      JOINT_DEVICES: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: ANetResearch/ANetHub
-          ref: v0.3.3   # pinned; see the note at the top
+          ref: main   # wire 4; pin to the 0.4.0 tag once released
           path: .hub
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: build the binaries joint.sh drives, start the hub
-        run: |
-          mkdir -p "$J/run"
-          go build -o "$J/anet" ./cmd/anet
-          go build -o "$J/anetfixture" ./tools/anetfixture
-          go build -C .hub -o "$J/anet-hub" ./cmd/anet-hub
-          cd "$J" && setsid ./anet-hub --addr 127.0.0.1:29088 --data run/hub >run/hub.log 2>&1 </dev/null &
-          sleep 2
+      - name: one workspace for ANet and the hub
+        run: go work init . .hub
       - name: every module end to end
         run: bash scripts/joint.sh
       - name: what the nodes logged, if it failed
         if: failure()
-        run: tail -n 60 "$J"/run/*.log "$J"/run/*/.anet/daemon.log || true
+        run: tail -n 60 "$J"/run/*.log "$J"/run/*/.anet/daemon.log "$J"/run/*/.anet/node/node.log || true
