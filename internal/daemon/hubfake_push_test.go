@@ -684,3 +684,23 @@ func TestStandbyMaterialNeedsANoticeAboutTheTip(t *testing.T) {
 		t.Fatal("a registration with a notice about another key event than the tip")
 	}
 }
+
+// Review N-4: after the home hub refused hub wire 4 the identity polls over wire 3 and tries the
+// pool again after a back-off; once the hub speaks wire 4 it is carried by push without a restart.
+func TestWire3FallbackReattachesToThePool(t *testing.T) {
+	first, check := poolReattachFirst, poolWire3Check
+	poolReattachFirst, poolWire3Check = 300*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { poolReattachFirst, poolWire3Check = first, check })
+	srv := newFakeHub(t) // wire 3 only at first
+	ctx := context.Background()
+	pool := startTestPool(t)
+	prov := buildPoolDaemon(t, srv.URL, pool)
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the relay loop polling", func() bool { return relayPollTriesFor(srv.URL, prov.AID()) > 0 })
+	ch := enableFakePush(t, srv) // the hub is upgraded
+	waitPool(t, "attached again and subscribed over push", func() bool {
+		return prov.poolView() != nil && ch.Subscribed(prov.AID())
+	})
+}

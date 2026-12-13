@@ -421,3 +421,24 @@ func (d *Daemon) reconcileCapsWithLists() (int64, error) {
 	}
 	return n, err
 }
+
+// liveRevocationsMax bounds the live revocations sent to a newly registered standby hub (32
+// requests of hubapi.MailboxRevokeMaxIDs).
+const liveRevocationsMax = 32 * hubapi.MailboxRevokeMaxIDs
+
+// LiveRevocations names the withdrawals a hub must still hold: the pool sends them to a standby
+// hub after its first accepted registration and after one that follows a gap, since the
+// registration carries none and pushRevocations publishes only new ones (review N-1).
+func (p *poolIdentity) LiveRevocations() ([][]byte, error) {
+	d := p.d
+	if !p.enter() {
+		return nil, errIdentityClosing
+	}
+	defer p.exit()
+	if d.ix == nil {
+		return nil, nil
+	}
+	return d.ix.LiveRevocations(d.nowMS(), liveRevocationsMax)
+}
+
+var _ nodesvc.RevocationLister = (*poolIdentity)(nil)

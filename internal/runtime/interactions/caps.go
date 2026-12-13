@@ -519,6 +519,35 @@ func (s *Store) MarkRevocationsPushed(capIDs [][]byte) (int64, error) {
 	return n, err
 }
 
+// LiveRevocations returns up to limit cap_ids revoked here that a hub still
+// holds at now: revoked within IssuedRevokedKeepMS (SSR-H10) and not yet
+// expired, earliest revocation first. A standby hub registered after a
+// revocation is sent them (connectivity v2 3.3.4).
+func (s *Store) LiveRevocations(now uint64, limit int) ([][]byte, error) {
+	if err := checkInts(now); err != nil || limit <= 0 {
+		return nil, err
+	}
+	since := int64(0)
+	if now > IssuedRevokedKeepMS {
+		since = int64(now - IssuedRevokedKeepMS)
+	}
+	rows, err := s.db.Query(`SELECT cap_id FROM caps_issued WHERE revoked_at IS NOT NULL AND revoked_at >= ? AND cap_exp >= ?
+		ORDER BY revoked_at, cap_id LIMIT ?`, since, int64(now), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var id []byte
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // RevocationsSince counts the revocations made at or after since (pushed
 // or not): what a hub that lost nothing holds, for SSR-D21.
 func (s *Store) RevocationsSince(since uint64) (int, error) {

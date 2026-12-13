@@ -6,16 +6,21 @@ package hubpool
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/ANetResearch/ANetCore/fedroster"
 	"github.com/ANetResearch/ANetCore/relayauth"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 var _ nodesvc.StandbyControl = (*identityView)(nil)
@@ -71,10 +76,22 @@ func (v *identityView) ApplyStandbys(ctx context.Context) []nodesvc.StandbyChang
 		m.p.reconcile()
 	}
 	var out []nodesvc.StandbyChange
+	for _, sb := range after {
+		m.cancelLeave(sb.key) // chosen again before an earlier leave succeeded
+	}
 	for _, sb := range before {
 		if !slices.Contains(after, sb) {
-			out = append(out, m.leave(ctx, sb))
+			ch := m.leave(ctx, sb)
+			if ch.Error != "" {
+				// Kept subscribed, and the leave retried until it succeeds (review R-4).
+				m.pendLeave(sb)
+				ch.Error += "; anet keeps receiving from it and tries again on its own"
+			}
+			out = append(out, ch)
 		}
+	}
+	if len(out) > 0 {
+		m.p.reconcile()
 	}
 	for _, sb := range after {
 		m.mu.Lock()
@@ -85,7 +102,7 @@ func (v *identityView) ApplyStandbys(ctx context.Context) []nodesvc.StandbyChang
 			continue
 		}
 		ch := nodesvc.StandbyChange{URL: sb.key, AID: sb.aid, Action: "registered"}
-		if err := m.registerStandby(sb, st, now); err != nil {
+		if err := m.registerStandby(sb, st, now, false); err != nil {
 			ch.Error = errText(err)
 		}
 		out = append(out, ch)
@@ -217,4 +234,149 @@ func errText(err error) string {
 		return fmt.Sprintf("the hub refused it (%d)", s)
 	}
 	return err.Error()
+}
+
+// ---- leaves that did not succeed (review R-4) ----
+
+// leavingFile is <data>/hubq/leaving.json: the standby hubs a leave is still owed to.
+const leavingFile = "leaving.json"
+
+// leavingHub is one standby hub a leave is owed to.
+type leavingHub struct {
+	sb       standbyHub
+	failures int
+	retryAt  time.Time
+	// draining: a retry runs; the subscription ends for it, as before the first leave.
+	draining bool
+}
+
+type leavingJSON struct {
+	V    int `json:"v"`
+	Hubs []struct {
+		Key string `json:"key"`
+		AID string `json:"aid"`
+	} `json:"hubs"`
+}
+
+// loadLeaving reads leaving.json once, at Attach.
+func (m *member) loadLeaving() {
+	b, err := os.ReadFile(filepath.Join(m.id.QueueDir(), leavingFile))
+	if err != nil {
+		return
+	}
+	var lj leavingJSON
+	if json.Unmarshal(b, &lj) != nil || lj.V != 1 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, h := range lj.Hubs {
+		k, err := hubKey(h.Key)
+		if err != nil || h.AID == "" {
+			continue
+		}
+		if m.owedLeaves == nil {
+			m.owedLeaves = map[string]*leavingHub{}
+		}
+		m.owedLeaves[k] = &leavingHub{sb: standbyHub{key: k, aid: h.AID}}
+	}
+}
+
+// saveLeavingLocked writes leaving.json (removed when nothing is owed).
+func (m *member) saveLeavingLocked() {
+	path := filepath.Join(m.id.QueueDir(), leavingFile)
+	if len(m.owedLeaves) == 0 {
+		_ = os.Remove(path)
+		return
+	}
+	lj := leavingJSON{V: 1}
+	for _, l := range m.owedLeaves {
+		lj.Hubs = append(lj.Hubs, struct {
+			Key string `json:"key"`
+			AID string `json:"aid"`
+		}{l.sb.key, l.sb.aid})
+	}
+	b, err := json.Marshal(lj)
+	if err != nil {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+		tmp := path + ".tmp"
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, path)
+		}
+	}
+}
+
+// pendLeave records that a leave of sb is owed: the hub stays subscribed and the leave is retried
+// with back-off (leaveStep).
+func (m *member) pendLeave(sb standbyHub) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.owedLeaves == nil {
+		m.owedLeaves = map[string]*leavingHub{}
+	}
+	l := m.owedLeaves[sb.key]
+	if l == nil {
+		l = &leavingHub{sb: sb}
+		m.owedLeaves[sb.key] = l
+	}
+	steps := m.p.timing.QueueSteps
+	l.retryAt = m.p.now().Add(jitter(steps[min(l.failures, len(steps)-1)], 0.25))
+	l.failures++
+	l.draining = false
+	m.saveLeavingLocked()
+}
+
+// cancelLeave forgets an owed leave of the hub at key (it is a standby again).
+func (m *member) cancelLeave(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.owedLeaves[key]; ok {
+		delete(m.owedLeaves, key)
+		m.saveLeavingLocked()
+	}
+}
+
+// leaveStep retries the owed leaves that are due and says how long until the next is due.
+func (m *member) leaveStep(now time.Time) time.Duration {
+	wait := time.Hour
+	m.mu.Lock()
+	var due []standbyHub
+	for k, l := range m.owedLeaves {
+		if slices.ContainsFunc(m.standbys, func(s standbyHub) bool { return s.key == k }) {
+			delete(m.owedLeaves, k) // a standby again
+			m.saveLeavingLocked()
+			continue
+		}
+		if !now.Before(l.retryAt) {
+			due = append(due, l.sb)
+			l.draining = true
+		} else if d := l.retryAt.Sub(now); d < wait {
+			wait = d
+		}
+	}
+	m.mu.Unlock()
+	if len(due) > 0 {
+		// The subscriptions end before the drain, as before the first leave.
+		m.p.reconcile()
+	}
+	for _, sb := range due {
+		ctx, cancel := context.WithTimeout(m.ctx, 2*time.Minute)
+		ch := m.leave(ctx, sb)
+		cancel()
+		if ch.Error != "" {
+			m.pendLeave(sb)
+		} else {
+			m.cancelLeave(sb.key)
+			m.p.logf("hubpool: %s: left the standby mailbox at %s", m.name, hostOf(sb.key))
+		}
+	}
+	if len(due) > 0 {
+		safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
+	}
+	if len(due) > 0 {
+		wait = min(wait, time.Second)
+	}
+	return wait
 }

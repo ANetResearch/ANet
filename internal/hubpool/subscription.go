@@ -30,6 +30,11 @@ type subscription struct {
 	rows      map[uint64]rowState
 	maxSeen   uint64
 	lastDrain time.Time
+	// A redo round (review R-2): the deferred rows when it began, which of them the hub offered
+	// again, and how many rounds in a row missed each. A deferred row two rounds miss is gone.
+	redoRows    map[uint64]bool
+	redoOffered map[uint64]bool
+	redoMissed  map[uint64]int
 }
 
 func newSubscription(h *hub, m *member, role string) *subscription {
@@ -67,7 +72,68 @@ func (s *subscription) offer(id uint64) bool {
 	}
 	s.rows[id] = rowPending
 	s.maxSeen = max(s.maxSeen, id)
+	if s.redoRows[id] {
+		s.redoOffered[id] = true
+	}
 	return true
+}
+
+// redoMissLimit is how many redo rounds in a row a deferred row may miss before it is forgotten.
+const redoMissLimit = 2
+
+// startRedo begins a redo round: the deferred rows now are the ones the hub should offer again.
+func (s *subscription) startRedo() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.redoRows, s.redoOffered = map[uint64]bool{}, map[uint64]bool{}
+	for id, st := range s.rows {
+		if st == rowDeferred {
+			s.redoRows[id] = true
+		}
+	}
+}
+
+// abandonRedo ends a redo round without a verdict.
+func (s *subscription) abandonRedo() {
+	s.mu.Lock()
+	s.redoRows, s.redoOffered = nil, nil
+	s.mu.Unlock()
+}
+
+// endRedo ends a redo round once the hub has had the time to offer everything after its start:
+// a poll page without more, or on the push channel the next redo, RedoEvery later (a hub that
+// holds no row after the redo's after sends no frame at all). A deferred row the round did not
+// offer again counts a miss; one that misses redoMissLimit rounds in a row is gone (a large row
+// the poll no longer returns, SR-23) and is forgotten, so that it holds neither the cursor, the
+// drained round nor the epoch keys (review R-2). It returns the forgotten ids, which the caller
+// releases.
+func (s *subscription) endRedo() []uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.redoRows == nil {
+		return nil
+	}
+	if s.redoMissed == nil {
+		s.redoMissed = map[uint64]int{}
+	}
+	var gone []uint64
+	for id := range s.redoRows {
+		if s.redoOffered[id] || s.rows[id] != rowDeferred {
+			delete(s.redoMissed, id)
+			continue
+		}
+		s.redoMissed[id]++
+		if s.redoMissed[id] >= redoMissLimit {
+			delete(s.redoMissed, id)
+			delete(s.rows, id)
+			gone = append(gone, id)
+		}
+	}
+	s.redoRows, s.redoOffered = nil, nil
+	if len(gone) > 0 {
+		s.recomputeLocked()
+	}
+	return gone
 }
 
 // decided records the pipeline's decision on row id.
@@ -112,6 +178,8 @@ func (s *subscription) connLost() {
 	// What was offered above the cursor is offered again; until then nothing above it counts
 	// as seen, so the cursor cannot pass a row that was never decided.
 	s.maxSeen = s.doneTo
+	// A redo round whose answer may have been lost gives no verdict.
+	s.redoRows, s.redoOffered = nil, nil
 }
 
 // recomputeLocked moves doneTo and the persisted cursor forward. Rows reach a subscription in

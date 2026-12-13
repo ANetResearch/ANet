@@ -52,6 +52,14 @@ type fakeID struct {
 	material   nodesvc.StandbyMaterial
 	// materialErr, when set, is StandbyMaterial's answer (no notice about the tip yet).
 	materialErr error
+	// live is LiveRevocations' answer.
+	live [][]byte
+}
+
+func (f *fakeID) LiveRevocations() ([][]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]byte(nil), f.live...), nil
 }
 
 func newFakeID(t *testing.T, name, home, homeAID string) *fakeID {

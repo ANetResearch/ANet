@@ -58,6 +58,8 @@ type Hub struct {
 	StandbyStatus int
 	// Polls counts the signed polls; WaitPolls those with wait_ms.
 	Polls, WaitPolls int
+	// KELsGate, when set, holds GET /hub/kels until it is closed.
+	KELsGate chan struct{}
 }
 
 // NewHub returns a hub with a fresh identity.
@@ -254,7 +256,19 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v4/hubs", h.hHubs)
 	mux.HandleFunc("POST /v4/mailbox/standby", h.hStandby)
 	mux.HandleFunc("POST /v4/mailbox/standby:leave", h.hStandbyLeave)
-	mux.HandleFunc("GET /hub/kels", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"hubs": []any{}}) })
+	mux.HandleFunc("GET /hub/kels", func(w http.ResponseWriter, r *http.Request) {
+		h.mu.Lock()
+		gate := h.KELsGate
+		h.mu.Unlock()
+		if gate != nil {
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		writeJSON(w, map[string]any{"hubs": []any{}})
+	})
 	mux.HandleFunc("GET /x402/issuance/head", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"seq": 1, "id": "head-1"})
 	})
@@ -490,6 +504,15 @@ func (h *Hub) hStandby(w http.ResponseWriter, r *http.Request) {
 	h.StandbyPosts++
 	h.mu.Unlock()
 	writeJSON(w, map[string]any{"status": "standby", "witness": "x", "exp": uint64(time.Now().Add(30 * 24 * time.Hour).UnixMilli())})
+}
+
+// DropStandby deletes aid's standby row as a hub that expired it would, and ends its push
+// subscription with unknown_aid (3.1.3).
+func (h *Hub) DropStandby(aid string) {
+	h.mu.Lock()
+	delete(h.standby, aid)
+	h.mu.Unlock()
+	h.Ch.EndSubscription(aid, "unknown_aid")
 }
 
 // hStandbyLeave deletes a standby row with its queued rows (3.3.6).

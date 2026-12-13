@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,21 @@ type queue struct {
 	items    []queueItem
 	failures int
 	retryAt  time.Time
+	// refusedRetryAt is when the revocations the hub refused are tried again; until then the
+	// items behind them are sent (review R-3).
+	refusedRetryAt time.Time
+}
+
+// nextItem is the index of the item to send now: the first one, passing over refused
+// revocations until their retry time; -1 when none is due.
+func (q *queue) nextItem(now time.Time) int {
+	for i, it := range q.items {
+		if it.Refused != "" && now.Before(q.refusedRetryAt) {
+			continue
+		}
+		return i
+	}
+	return -1
 }
 
 // maxQueueItems bounds a queue (revocations merge into one item, key sets and KELs replace).
@@ -135,7 +151,15 @@ func (m *member) publish(pub nodesvc.Publication) error {
 	now := m.p.now().UnixMilli()
 	var errs []error
 	m.mu.Lock()
-	for _, sb := range m.standbys {
+	targets := slices.Clone(m.standbys)
+	if pub.Kind == nodesvc.PublishRevocations {
+		// A hub a leave is still owed to stays subscribed, so it takes the revocations too
+		// (review R-4).
+		for _, l := range m.owedLeaves {
+			targets = append(targets, l.sb)
+		}
+	}
+	for _, sb := range targets {
 		q := m.queues[sb.aid]
 		if q == nil {
 			q = &queue{hubAID: sb.aid, path: m.queuePath(sb.aid)}
@@ -156,6 +180,24 @@ func (m *member) publish(pub nodesvc.Publication) error {
 	}
 	m.wakeStandby()
 	return errors.Join(errs...)
+}
+
+// publishTo queues pub for the one standby sb (publish queues for every standby).
+func (m *member) publishTo(sb standbyHub, pub nodesvc.Publication) error {
+	now := m.p.now().UnixMilli()
+	m.mu.Lock()
+	q := m.queues[sb.aid]
+	if q == nil {
+		q = &queue{hubAID: sb.aid, path: m.queuePath(sb.aid)}
+		m.queues[sb.aid] = q
+	}
+	q.hubKey = sb.key
+	err := q.add(pub, now)
+	q.retryAt = time.Time{}
+	err = errors.Join(err, q.saveLocked())
+	m.mu.Unlock()
+	m.wakeStandby()
+	return err
 }
 
 // add merges pub into the queue: a key set or a KEL replaces a queued one of its kind (only the
@@ -294,6 +336,9 @@ func (m *member) queueStep(now time.Time) time.Duration {
 	for _, sb := range m.standbys {
 		current[sb.aid] = sb.key
 	}
+	for k, l := range m.owedLeaves {
+		current[l.sb.aid] = k // still subscribed until the leave succeeds (review R-4)
+	}
 	var due []*queue
 	for aid, q := range m.queues {
 		key, ok := current[aid]
@@ -319,11 +364,17 @@ func (m *member) queueStep(now time.Time) time.Duration {
 	for _, q := range due {
 		for {
 			m.mu.Lock()
-			if len(q.items) == 0 {
+			i := q.nextItem(now)
+			if i < 0 {
+				if len(q.items) > 0 {
+					if d := q.refusedRetryAt.Sub(now); d < wait {
+						wait = max(d, 0)
+					}
+				}
 				m.mu.Unlock()
 				break
 			}
-			it := q.items[0]
+			it := q.items[i]
 			it.Body = append([]byte(nil), it.Body...)
 			it.CapIDs = append([][]byte(nil), it.CapIDs...)
 			m.mu.Unlock()
@@ -355,14 +406,19 @@ func (m *member) queueStep(now time.Time) time.Duration {
 				// A revocation stays pending until the standby confirms it (3.3.4, SR-11):
 				// its refusal keeps the step-0 refusal on, is recorded in the queue file for
 				// anet doctor, and is retried at the longest interval (review M-1).
-				if q.items[0].Refused == "" {
-					m.p.logf("hubpool: %s: %s refused a revocation (%d %s); envelopes it hands over under the revoked capabilities stay refused",
-						m.name, hostOf(q.hubKey), statusOf(err), reasonOf(err))
+				// The items behind it are sent meanwhile (review R-3).
+				if i < len(q.items) && q.items[i].Kind == it.Kind {
+					if q.items[i].Refused == "" {
+						m.p.logf("hubpool: %s: %s refused a revocation (%d %s); envelopes it hands over under the revoked capabilities stay refused",
+							m.name, hostOf(q.hubKey), statusOf(err), reasonOf(err))
+					}
+					q.items[i].Refused = strconv.Itoa(statusOf(err)) + " " + reasonOf(err)
+					_ = q.saveLocked()
 				}
-				q.items[0].Refused = strconv.Itoa(statusOf(err)) + " " + reasonOf(err)
-				_ = q.saveLocked()
 				m.p.cnt.inc(cntQueueRevokeRefused)
-				q.failures = len(steps) - 1
+				q.refusedRetryAt = now.Add(jitter(steps[len(steps)-1], 0.25))
+				m.mu.Unlock()
+				continue
 			}
 			d := jitter(steps[min(q.failures, len(steps)-1)], 0.25)
 			q.failures++

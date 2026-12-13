@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 var _ nodesvc.SharedFetch = (*identityView)(nil)
@@ -73,20 +74,9 @@ func (p *Pool) sharedGet(ctx context.Context, key, route string, maxAge time.Dur
 		s.flights[id] = f
 		s.mu.Unlock()
 		p.cnt.inc(cntSharedFetch)
-		cctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
-		rep, err := p.httpc.anonGet(cctx, key, route, nil)
-		cancel()
-		f.status, f.body, f.err = rep.Status, rep.Body, err
-		if err != nil && rep.Status != 0 {
-			f.err = nil // a refusal is an answer: the caller reads its status
-		}
-		s.mu.Lock()
-		delete(s.flights, id)
-		if f.err == nil && f.status == 200 {
-			s.kept[id] = sharedAnswer{at: p.now(), body: f.body}
-		}
-		s.mu.Unlock()
-		close(f.done)
+		// The fetch runs on its own, under the pool's context, and every caller (the first one
+		// too) waits on it with its own context: a caller's deadline is kept (review S-2).
+		safego.Go(p.ctx, "hubpool.shared", func() { p.sharedFetch(f, id, key, route) })
 	} else {
 		s.mu.Unlock()
 		p.cnt.inc(cntSharedHit)
@@ -97,4 +87,23 @@ func (p *Pool) sharedGet(ctx context.Context, key, route string, maxAge time.Dur
 	case <-ctx.Done():
 		return 0, nil, ctx.Err()
 	}
+}
+
+// sharedFetch makes the request of flight f and keeps a 200 answer.
+func (p *Pool) sharedFetch(f *sharedFlight, id, key, route string) {
+	s := &p.shared
+	cctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
+	rep, err := p.httpc.anonGet(cctx, key, route, nil)
+	cancel()
+	f.status, f.body, f.err = rep.Status, rep.Body, err
+	if err != nil && rep.Status != 0 {
+		f.err = nil // a refusal is an answer: the caller reads its status
+	}
+	s.mu.Lock()
+	delete(s.flights, id)
+	if f.err == nil && f.status == 200 {
+		s.kept[id] = sharedAnswer{at: p.now(), body: f.body}
+	}
+	s.mu.Unlock()
+	close(f.done)
 }

@@ -169,8 +169,10 @@ func (h *hub) longPollLoop(ctx context.Context, s *subscription) {
 		s.load(hubAID)
 		after := s.after()
 		now := h.p.now()
+		redoPage := false
 		if low := s.lowestDeferred(); low > 0 && now.Sub(lastRedo) >= h.p.timing.RedoEvery {
-			after, lastRedo = low-1, now
+			after, lastRedo, redoPage = low-1, now, true
+			s.startRedo()
 		}
 		askedAt := uint64(now.UnixMilli())
 		var resp hubapi.RelayPollResponse
@@ -240,6 +242,13 @@ func (h *hub) longPollLoop(ctx context.Context, s *subscription) {
 			// The rows stay in the mailbox; the next poll reads them again.
 			s.connLost()
 			continue
+		}
+		if redoPage {
+			if resp.More {
+				s.abandonRedo() // the round did not reach the end of the mailbox: no verdict
+			} else {
+				s.forgetGone()
+			}
 		}
 		if !resp.More {
 			s.drained(askedAt)

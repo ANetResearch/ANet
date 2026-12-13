@@ -451,6 +451,11 @@ func (c *pushConn) sendSub(cs *connSub) {
 		c.subFailed(cs, "", 0)
 		return
 	}
+	if cs.s.m.ctx.Err() != nil {
+		// The identity is closing (Detach is under way): nothing more is signed for it.
+		cs.state, cs.retryAt = csFailed, now.Add(time.Hour)
+		return
+	}
 	cs.s.load(c.hubAID)
 	sig, err := cs.s.m.id.Sign(nodesvc.SignRequest{Action: relayauth.ActionPush, HubAID: c.hubAID,
 		Method: http.MethodGet, PathAndQuery: PushPath, Body: body, HubURL: c.h.key, RosterPinned: c.h.inRoster()})
@@ -815,10 +820,15 @@ func (c *pushConn) housekeeping() error {
 					return err
 				}
 			}
-			if low := cs.s.lowestDeferred(); low > 0 && now.Sub(cs.lastRedo) >= p.timing.RedoEvery {
+			if cs.s.lowestDeferred() > 0 && now.Sub(cs.lastRedo) >= p.timing.RedoEvery {
 				cs.lastRedo = now
-				if err := c.send(redoFrame{T: "redo", AID: cs.aid, After: low - 1}); err != nil {
-					return err
+				// The previous round has had RedoEvery for its answer (review R-2).
+				cs.s.forgetGone()
+				if low := cs.s.lowestDeferred(); low > 0 {
+					cs.s.startRedo()
+					if err := c.send(redoFrame{T: "redo", AID: cs.aid, After: low - 1}); err != nil {
+						return err
+					}
 				}
 			}
 			if cs.backlog {
@@ -880,8 +890,26 @@ func (c *pushConn) decide(cs *connSub, d decision) {
 	}
 }
 
+// forgetGone ends a redo round of s and releases the deferred rows it found gone (review R-2).
+func (s *subscription) forgetGone() {
+	gone := s.endRedo()
+	if len(gone) == 0 {
+		return
+	}
+	s.h.p.cnt.add(cntDeferredGone, uint64(len(gone)))
+	hubAID := s.h.pinned()
+	for _, id := range gone {
+		s.m.id.Released(hubAID, id)
+	}
+}
+
 // startLongPoll serves an identity beyond the connection's subscriptions by long poll.
+// It starts none when one already runs for the subscription (a fallback after a refused sub, then
+// sub_limit): one loop per identity and hub (review R-1).
 func (c *pushConn) startLongPoll(cs *connSub) {
+	if cs.lpCancel != nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	cs.lpCancel = cancel
 	safego.Go(cs.s.m.ctx, "hubpool.longpoll", func() { c.h.longPollLoop(ctx, cs.s) })

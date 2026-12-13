@@ -365,3 +365,11 @@ type SharedFetch interface {
 	// old, else from one fetch that concurrent callers share. Only the 200 answers are kept.
 	SharedGet(ctx context.Context, route string, maxAge time.Duration) (status int, body []byte, err error)
 }
+
+// RevocationLister is implemented by a HubIdentity that names its live revocations: the
+// capability ids it withdrew whose capabilities have not expired. The pool sends them to a
+// standby after its first accepted registration and after one that follows a gap, since the
+// registration carries none (review N-1).
+type RevocationLister interface {
+	LiveRevocations() ([][]byte, error)
+}

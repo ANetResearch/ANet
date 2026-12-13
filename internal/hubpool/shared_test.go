@@ -2,9 +2,12 @@ package hubpool
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ANetResearch/ANet/internal/hubpool/hubpooltest"
 )
 
 // GET /hub/kels and GET /x402/issuance/head are fetched once per hub for every identity there
@@ -59,5 +62,34 @@ func TestSharedGetOncePerHub(t *testing.T) {
 	}
 	if p.cnt.get(cntSharedFetch) != 3 || p.cnt.get(cntSharedHit) < 3 {
 		t.Fatalf("counters %v", p.Counters())
+	}
+}
+
+// Review S-2: a caller waits for a shared fetch only as long as its own context allows, the first
+// caller too; the fetch goes on and its answer serves the callers after it.
+func TestSharedGetKeepsTheCallersDeadline(t *testing.T) {
+	h := newTestHub(t)
+	gate := make(chan struct{})
+	h.Locked(func(h *hubpooltest.Hub) { h.KELsGate = gate })
+	p := startPool(t, Options{}, true)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	v := attach(t, p, id).(*identityView)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, _, err := v.SharedGet(ctx, "/hub/kels", time.Minute); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SharedGet: %v, want the caller's deadline", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("the first caller returned after %s, past its deadline", d)
+	}
+	close(gate)
+	status, _, err := v.SharedGet(context.Background(), "/hub/kels", time.Minute)
+	if err != nil || status != 200 {
+		t.Fatalf("SharedGet after the gate: %d %v", status, err)
+	}
+	if p.cnt.get(cntSharedFetch) != 1 {
+		t.Fatalf("fetched %d times; the running fetch should have served the second caller", p.cnt.get(cntSharedFetch))
 	}
 }
