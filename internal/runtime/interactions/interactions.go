@@ -121,6 +121,9 @@ type Message struct {
 	// Metadata is the message's JSON metadata object, or empty.
 	Metadata  string
 	CreatedAt string
+
+	// bodyRef is the payload item of Body as read (blob.go).
+	bodyRef sql.NullInt64
 }
 
 // Attachment is one binary payload (image / media / archive) attached to a conversation message. The
@@ -137,6 +140,9 @@ type Attachment struct {
 	CID           string
 	Data          []byte // populated only by AttachmentData
 	CreatedAt     string
+
+	// dataRef is the payload item of Data as read (blob.go).
+	dataRef sql.NullInt64
 }
 
 // Interaction is one stored delegation record.
@@ -205,6 +211,10 @@ type Interaction struct {
 	// said about it, kept so a later reader — the A2A projection — can
 	// still say why a task was refused and when to retry.
 	ResultMeta string
+
+	// goalRef, docRef and resultRef are the payload items of Goal,
+	// RequestDoc and Result as read, until openIX reads them (blob.go).
+	goalRef, docRef, resultRef sql.NullInt64
 }
 
 // IsTerminal reports whether the interaction's state is terminal.
@@ -268,7 +278,7 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("interactions: open db: %w", err)
 	}
 	s := &Store{db: db}
-	if err := s.createSchema(); err != nil {
+	if err := s.createSchema(dir); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -301,15 +311,17 @@ const storeFile = "interactions.db"
 
 // SchemaVersion is the PRAGMA user_version of the store this version writes (core CORE-V4, amended
 // by connectivity v2 4.4.5). A new store gets it together with its whole schema, in one transaction
-// (createSchema). Version 4 keeps the outbox payloads in outbox_blob; a version-3 store (0.3.x) is
-// migrated to it at open, in one transaction (migrate3). A store with any other value below it was
-// written by an earlier anet and is refused. A 0.3.x binary refuses a version-4 store as newer
+// (createSchema). Version 5 holds every payload once, as an item of ix_blob (blob.go); version 4
+// (outbox payloads in outbox_blob) and version 3 (0.3.x) are migrated to it at open, in one
+// transaction (migrate). A store with any other value below it was written by an earlier anet and
+// is refused. A binary that knows only version 3 or 4 refuses a version-5 store as newer
 // (datadir_too_new); there is no downgrade.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
-// migratableVersion is the one earlier version that is migrated at open: the 0.3.x store, whose
-// outbox rows hold their payloads (connectivity v2 4.4.5 item 6).
-const migratableVersion = 3
+// migratable reports whether a store of version v is migrated at open: the 0.3.x store, whose
+// outbox rows hold their payloads (connectivity v2 4.4.5 item 6), and the version-4 store, whose
+// payloads are not items yet (item 13).
+func migratable(v int) bool { return v == 3 || v == 4 }
 
 // ErrOldStore is a store an earlier anet wrote: its user_version is below SchemaVersion (0 for v0.1
 // and v0.2, which set none). v0.3.0 does not convert one (core CORE-V4); the daemon refuses to start and
@@ -322,9 +334,14 @@ var ErrOldStore = errors.New("interactions: the store was written by an earlier 
 // CORE-V4).
 var ErrNewerStore = errors.New("interactions: the store was written by a newer anet, which this version cannot open")
 
+// ErrMigrationSpace is a store that must be migrated (version 3 or 4) on a disk with less free space
+// than twice its size: the write-ahead log holds the moved payloads until the migration commits
+// (connectivity v2 4.4.5 item 13). Open has written nothing; the message names the space needed.
+var ErrMigrationSpace = errors.New("interactions: not enough free disk space to migrate the store")
+
 // CheckStore says whether this version can open the store in dir, and writes nothing: nil when
 // there is no store yet, when the file holds no schema (a creation that never committed), for a
-// store of SchemaVersion and for a 0.3.x store (version 3, migrated at open); an error wrapping
+// store of SchemaVersion and for a store migrated at open (version 3 or 4); an error wrapping
 // ErrOldStore for a store an earlier anet wrote, ErrNewerStore for one a newer anet wrote. The daemon asks
 // before it starts (FS-S1), so a data directory it refuses is left exactly as it was: the file is
 // read with SQLite's immutable flag, which takes no lock and makes no -wal or -shm file.
@@ -365,12 +382,12 @@ func schemaState(e execer) (version, objects int, err error) {
 	return version, objects, err
 }
 
-// judgeSchema is nil for a store of SchemaVersion, for a 0.3.x store (migratableVersion) and for a
-// file with no schema yet, ErrNewerStore for a user_version above SchemaVersion, and ErrOldStore
-// for anything else.
+// judgeSchema is nil for a store of SchemaVersion, for a store migrated at open and for a file with
+// no schema yet, ErrNewerStore for a user_version above SchemaVersion, and ErrOldStore for anything
+// else.
 func judgeSchema(version, objects int) error {
 	switch {
-	case version == SchemaVersion || version == migratableVersion || (version == 0 && objects == 0):
+	case version == SchemaVersion || migratable(version) || (version == 0 && objects == 0):
 		return nil
 	case version > SchemaVersion:
 		return fmt.Errorf("%w (user_version %d, this version writes %d)", ErrNewerStore, version, SchemaVersion)
@@ -380,13 +397,14 @@ func judgeSchema(version, objects int) error {
 
 // schema is the v0.3.0 store, one part per file that owns the tables. createSchema runs every
 // statement in this order. A table or column a later change needs goes into its CREATE statement
-// here; nothing alters an existing store (core CORE-V4).
+// here; an existing store gets it only through a migration of its version (migrate).
 //
 // The receive path's tables (replay, peer_identity, peers.go) live in the same database as the
 // interactions so that the replay row and the business write commit in one transaction
 // (A2A-DESIGN §3.6 step 10); the approval queue, the refusals, the cancel tombstones and the
 // outbound queue live here for the same reason.
 var schema = [][]string{
+	blobSchema,
 	interactionSchema,
 	wire2Schema,
 	dekSchema,
@@ -402,9 +420,10 @@ var schema = [][]string{
 
 // createSchema gives a file with no schema the whole of schema and user_version SchemaVersion, in
 // one transaction: a store is complete or empty, so a creation cut short cannot leave a file the
-// next start would take for an earlier anet's store. A version-3 store is migrated (migrate3), also
-// in one transaction; a store of SchemaVersion is left as it is.
-func (s *Store) createSchema() error {
+// next start would take for an earlier anet's store. A version-3 or version-4 store is migrated
+// (migrate), also in one transaction, once the disk has room for it (checkMigrationSpace); a store
+// of SchemaVersion is left as it is.
+func (s *Store) createSchema(dir string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("interactions: begin: %w", err)
@@ -425,8 +444,11 @@ func (s *Store) createSchema() error {
 	if err := judgeSchema(version, objects); err != nil {
 		return err
 	}
-	if version == migratableVersion {
-		if err := migrate3(tx); err != nil {
+	if migratable(version) {
+		if err := checkMigrationSpace(dir); err != nil {
+			return err
+		}
+		if err := migrate(tx, version); err != nil {
 			return fmt.Errorf("interactions: migrate the store from version %d: %w", version, err)
 		}
 		if err := tx.Commit(); err != nil {
@@ -450,12 +472,46 @@ func (s *Store) createSchema() error {
 	return nil
 }
 
-// migrate3 converts a version-3 store to SchemaVersion in tx (connectivity v2 4.4.5 item 6): it
+// freeSpace reports the bytes free to this user on the file system of dir; ok is false where it
+// cannot be told. Tests replace it.
+var freeSpace = diskFree
+
+// checkMigrationSpace is nil when the disk of dir has at least twice the store's size free (the
+// database file and its write-ahead log), or when the free space cannot be told; otherwise an error
+// wrapping ErrMigrationSpace that names the space needed (connectivity v2 4.4.5 item 13).
+func checkMigrationSpace(dir string) error {
+	var size int64
+	for _, f := range []string{storeFile, storeFile + "-wal"} {
+		if st, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			size += st.Size()
+		}
+	}
+	need := uint64(2 * size)
+	free, ok, err := freeSpace(dir)
+	if err != nil || !ok || free >= need {
+		return nil
+	}
+	return fmt.Errorf("%w: the migration of %s to version %d needs %d bytes free (twice the store's size), and %d are",
+		ErrMigrationSpace, dir, SchemaVersion, need, free)
+}
+
+// migrate converts a store of version from (3 or 4) to SchemaVersion in tx: a version-3 store first
+// to version 4 (migrate3), then every store to version 5 (migrate4). The caller commits; a crash
+// before the commit leaves the store as it was, and the next open runs the migration again.
+func migrate(tx *sql.Tx, from int) error {
+	if from == 3 {
+		if err := migrate3(tx); err != nil {
+			return err
+		}
+	}
+	return migrate4(newWtx(tx))
+}
+
+// migrate3 converts a version-3 store to version 4 in tx (connectivity v2 4.4.5 item 6): it
 // creates outbox_blob, copies every row's body (part 1) and envelope (part 2) into it byte for byte
 // (the body stays data-key ciphertext under its label, so nothing is decrypted or encrypted again),
-// sets both columns to NULL and sets user_version. The caller commits; a crash before the commit
-// leaves the version-3 store as it was, and the next open runs the step again. secure_delete
-// overwrites the pages the columns freed.
+// sets both columns to NULL and sets user_version. secure_delete overwrites the pages the columns
+// freed.
 func migrate3(tx *sql.Tx) error {
 	steps := []string{
 		outboxBlobTable,
@@ -463,28 +519,259 @@ func migrate3(tx *sql.Tx) error {
 		fmt.Sprintf(`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) SELECT id, %d, body FROM outbox`, blobBody),
 		fmt.Sprintf(`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) SELECT id, %d, envelope FROM outbox`, blobEnvelope),
 		`UPDATE outbox SET body=NULL, envelope=NULL`,
-		fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion),
+		`PRAGMA user_version = 4`,
 	}
 	for i, q := range steps {
 		if _, err := tx.Exec(q); err != nil {
 			return err
 		}
-		if migrateStepDone != nil {
-			if err := migrateStepDone(i); err != nil {
-				return err
-			}
+		if err := stepDone(i); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// migrateStepDone, when set (tests), runs after each step of migrate3; an error aborts it.
+// stepDone runs the test hook after step i of a migration.
+func stepDone(i int) error {
+	if migrateStepDone != nil {
+		return migrateStepDone(i)
+	}
+	return nil
+}
+
+// The steps of migrate4, numbered after migrate3's for the test hook.
+const (
+	stepBlobTable = 10 + iota
+	stepRefColumns
+	stepMoveInteraction
+	stepMoveMessage
+	stepMoveAttachment
+	stepMovePending
+	stepMoveOutbox
+	stepVersion5
+)
+
+// refColumns are the columns schema 5 adds (connectivity v2 4.4.5 item 9): table and column.
+var refColumns = [][2]string{
+	{"interaction", "goal_ref"}, {"interaction", "request_doc_ref"}, {"interaction", "result_ref"},
+	{"message", "body_ref"}, {"attachment", "data_ref"}, {"outbox", "body_ref"},
+	{"pending", "delegate_ref"}, {"pending", "attachments_ref"}, {"pending", "followups_ref"},
+}
+
+// movedColumn is a column whose values become payload items: its label, its name and whether it
+// is NOT NULL (the empty value then stands for a value that moved or was empty).
+type movedColumn struct {
+	col     Column
+	name    string
+	notNull bool
+}
+
+// migrate4 converts a version-4 store to version 5 in w (connectivity v2 4.4.5 item 13): it creates
+// ix_blob, adds the _ref columns (which rewrites no row), and stores every value of every moved
+// column as an item: decrypted under its old label, identical values of a task one item, no
+// splicing; the reference is set and the old column cleared. A value whose data key is gone, or
+// that no longer opens under it, gets no item and a NULL reference: its content is unreadable
+// already. The outbox bodies move from part 1 of outbox_blob, which keeps only the envelopes.
+func migrate4(w *wtx) error {
+	w.migrating = true
+	if _, err := w.Exec(blobSchema[0]); err != nil {
+		return err
+	}
+	if err := stepDone(stepBlobTable); err != nil {
+		return err
+	}
+	for _, c := range refColumns {
+		if _, err := w.Exec(`ALTER TABLE ` + c[0] + ` ADD COLUMN ` + c[1] + ` INTEGER`); err != nil {
+			return err
+		}
+	}
+	if err := stepDone(stepRefColumns); err != nil {
+		return err
+	}
+	boxes := newMigrationBoxes(w)
+	for _, m := range []struct {
+		step       int
+		table, key string
+		ix         string
+		cols       []movedColumn
+	}{
+		{stepMoveInteraction, "interaction", "seq", "id", []movedColumn{
+			{ColGoal, "goal", true}, {ColRequestDoc, "request_doc", false}, {ColResult, "result", false}}},
+		{stepMoveMessage, "message", "seq", "interaction_id", []movedColumn{{ColMessageBody, "body", true}}},
+		{stepMoveAttachment, "attachment", "seq", "interaction_id", []movedColumn{{ColAttachmentData, "data", false}}},
+		{stepMovePending, "pending", "rowid", "ix", []movedColumn{
+			{ColPendingDelegate, "delegate", true}, {ColPendingAttachments, "attachments", true},
+			{ColPendingFollowups, "followups", true}}},
+	} {
+		if err := moveColumns(w, boxes, m.table, m.key, m.ix, m.cols); err != nil {
+			return fmt.Errorf("%s: %w", m.table, err)
+		}
+		if err := stepDone(m.step); err != nil {
+			return err
+		}
+	}
+	if err := moveOutboxBodies(w, boxes); err != nil {
+		return fmt.Errorf("outbox: %w", err)
+	}
+	if err := stepDone(stepMoveOutbox); err != nil {
+		return err
+	}
+	if _, err := w.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion)); err != nil {
+		return err
+	}
+	return stepDone(stepVersion5)
+}
+
+// migrationBoxes are the field ciphers a migration opens values with, nil for a task whose data key
+// is gone. It keeps a bounded number.
+type migrationBoxes struct {
+	w     *wtx
+	boxes map[string]*fieldBox
+}
+
+func newMigrationBoxes(w *wtx) *migrationBoxes {
+	return &migrationBoxes{w: w, boxes: map[string]*fieldBox{}}
+}
+
+func (m *migrationBoxes) of(ix string) (*fieldBox, error) {
+	if b, ok := m.boxes[ix]; ok {
+		return b, nil
+	}
+	b, err := boxOf(m.w, ix)
+	if errors.Is(err, ErrContentGone) {
+		b, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(m.boxes) >= 4096 {
+		clear(m.boxes)
+	}
+	m.boxes[ix] = b
+	return b, nil
+}
+
+// moveItem stores old, a value of column col of task b as it was stored, as an item, and returns
+// the item's id: 0 for a NULL or empty value, and for one that cannot be opened.
+func moveItem(w *wtx, b *fieldBox, col Column, old []byte) (int64, error) {
+	if b == nil || len(old) == 0 {
+		return 0, nil
+	}
+	pt, err := b.openField(col, old)
+	if err != nil {
+		return 0, nil
+	}
+	return w.putBlob(b, pt)
+}
+
+// moveColumns moves the columns cols of every row of table, one row at a time in key order.
+func moveColumns(w *wtx, boxes *migrationBoxes, table, key, ixCol string, cols []movedColumn) error {
+	keys, err := migrationKeys(w, `SELECT `+key+` FROM `+table+` ORDER BY `+key)
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(cols))
+	sets := make([]string, len(cols))
+	for i, c := range cols {
+		names[i] = c.name
+		sets[i] = c.name + `=?, ` + c.name + `_ref=?`
+	}
+	sel := `SELECT ` + ixCol + `, ` + strings.Join(names, ", ") + ` FROM ` + table + ` WHERE ` + key + `=?`
+	upd := `UPDATE ` + table + ` SET ` + strings.Join(sets, ", ") + ` WHERE ` + key + `=?`
+	for _, k := range keys {
+		var ix string
+		vals := make([][]byte, len(cols))
+		dest := []any{&ix}
+		for i := range vals {
+			dest = append(dest, &vals[i])
+		}
+		if err := w.QueryRow(sel, k).Scan(dest...); err != nil {
+			return err
+		}
+		b, err := boxes.of(ix)
+		if err != nil {
+			return err
+		}
+		args := make([]any, 0, 2*len(cols)+1)
+		for i, c := range cols {
+			id, err := moveItem(w, b, c.col, vals[i])
+			if err != nil {
+				return err
+			}
+			var mark any
+			if c.notNull || vals[i] != nil {
+				mark = []byte{}
+			}
+			args = append(args, mark, refArg(id))
+		}
+		if _, err := w.Exec(upd, append(args, k)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrationKeys reads the keys one query selects.
+func migrationKeys(w *wtx, q string) ([]int64, error) {
+	rows, err := w.Query(q)
+	if err != nil {
+		return nil, err
+	}
+	var keys []int64
+	for rows.Next() {
+		var k int64
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, closeRows(rows)
+}
+
+// moveOutboxBodies moves the outbox bodies from part 1 of outbox_blob to items.
+func moveOutboxBodies(w *wtx, boxes *migrationBoxes) error {
+	ids, err := migrationKeys(w, fmt.Sprintf(`SELECT row_id FROM outbox_blob WHERE part=%d ORDER BY row_id`, blobBody))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		var ix string
+		var stored []byte
+		err := w.QueryRow(`SELECT o.ix, p.data FROM outbox o JOIN outbox_blob p ON p.row_id=o.id AND p.part=?
+		   WHERE o.id=?`, blobBody, id).Scan(&ix, &stored)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		b, err := boxes.of(ix)
+		if err != nil {
+			return err
+		}
+		ref, err := moveItem(w, b, ColOutboxBody, stored)
+		if err != nil {
+			return err
+		}
+		if _, err := w.Exec(`UPDATE outbox SET body_ref=? WHERE id=?`, refArg(ref), id); err != nil {
+			return err
+		}
+	}
+	_, err = w.Exec(`DELETE FROM outbox_blob WHERE part=?`, blobBody)
+	return err
+}
+
+// migrateStepDone, when set (tests), runs after each step of a migration; an error aborts it.
 var migrateStepDone func(step int) error
 
 // interactionSchema is the interaction table, its conversation log and attachments. The content
 // columns — interaction goal, request_doc, result, result_meta and review; message body and
 // metadata; attachment name, mime and data — hold data-key ciphertext (dek.go, FS-L2), so they are
-// BLOBs, and no index or predicate names them (FS-L3).
+// BLOBs, and no index or predicate names them (FS-L3). From schema 5 the payloads among them (goal,
+// request_doc, result, body, data) are items of ix_blob named by their _ref columns (blob.go), and
+// the columns hold NULL or the empty value.
 var interactionSchema = []string{
 	`CREATE TABLE interaction (
 	   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -532,7 +819,13 @@ var interactionSchema = []string{
 	   -- the variant of delivery_unconfirmed and the arguments of its sentence
 	   -- (JSON), written in the abandonment's transaction; '' for every other task.
 	   reason_variant TEXT NOT NULL DEFAULT '',
-	   reason_arg TEXT NOT NULL DEFAULT ''
+	   reason_arg TEXT NOT NULL DEFAULT '',
+	   -- The payload items of goal, request_doc and result (blob.go,
+	   -- connectivity v2 4.4.5 item 9), NULL for none; the three columns
+	   -- above hold NULL or the empty value.
+	   goal_ref INTEGER,
+	   request_doc_ref INTEGER,
+	   result_ref INTEGER
 	 )`,
 	// The per-interaction conversation log.
 	`CREATE TABLE message (
@@ -556,7 +849,9 @@ var interactionSchema = []string{
 	   client_key BLOB,
 	   client_digest BLOB,
 	   -- 1 once the client's call ended before it was answered (CUX-D5).
-	   client_unanswered INTEGER NOT NULL DEFAULT 0
+	   client_unanswered INTEGER NOT NULL DEFAULT 0,
+	   -- The payload item of body (blob.go), NULL for an empty body.
+	   body_ref INTEGER
 	 )`,
 	`CREATE INDEX idx_msg_ix ON message(interaction_id, seq)`,
 	`CREATE UNIQUE INDEX idx_msg_dedupe ON message(interaction_id, msg_id) WHERE msg_id != ''`,
@@ -575,7 +870,9 @@ var interactionSchema = []string{
 	   size INTEGER NOT NULL DEFAULT 0,
 	   cid TEXT NOT NULL DEFAULT '',
 	   data BLOB,
-	   created_at TEXT NOT NULL
+	   created_at TEXT NOT NULL,
+	   -- The payload item of data (blob.go), NULL for none.
+	   data_ref INTEGER
 	 )`,
 	`CREATE INDEX idx_att_ix ON attachment(interaction_id, msg_seq, seq)`,
 
@@ -643,20 +940,30 @@ func (s *Store) Create(n New) error {
 }
 
 // create is Create inside an open transaction: the task's data key (FS-L1)
-// commits with its row.
-func create(e execer, n New, nowMS int64) error {
+// commits with its row, and so do the payload items of its goal and request
+// document (blob.go), the goal first: the TaskDoc that carries it
+// references it.
+func create(w *wtx, n New, nowMS int64) error {
 	if n.ID == "" || n.Role == "" || n.PeerAID == "" {
 		return fmt.Errorf("%w: id, role and peer required", ErrBadInput)
 	}
-	b, err := ensureDEK(e, n.ID, nowMS)
+	b, err := ensureDEK(w, n.ID, nowMS)
 	if err != nil {
 		return err
 	}
-	goal, err := b.putText(ColGoal, n.Goal)
+	// A repeated creation stores nothing, its payloads included.
+	var one int
+	switch err := w.QueryRow(`SELECT 1 FROM interaction WHERE id=?`, n.ID).Scan(&one); {
+	case err == nil:
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	goal, err := w.putBlob(b, []byte(n.Goal))
 	if err != nil {
 		return err
 	}
-	doc, err := b.put(ColRequestDoc, n.RequestDoc)
+	doc, err := w.putBlob(b, n.RequestDoc)
 	if err != nil {
 		return err
 	}
@@ -665,13 +972,14 @@ func create(e execer, n New, nowMS int64) error {
 	if n.IsCapability {
 		capFlag = 1
 	}
-	_, err = e.Exec(
-		`INSERT OR IGNORE INTO interaction(id,role,peer_aid,goal,state,state_at,state_seq,request_cid,request_doc,
-		   context_id,trust,is_capability,task_nonce,peer_kel,peer_keys,peer_rk,review_seed,review_rsalt,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		n.ID, string(n.Role), n.PeerAID, goal, string(StateSubmitted), nowMS, n.RequestCID, doc,
+	_, err = w.Exec(
+		`INSERT INTO interaction(id,role,peer_aid,goal,state,state_at,state_seq,request_cid,request_doc,
+		   context_id,trust,is_capability,task_nonce,peer_kel,peer_keys,peer_rk,review_seed,review_rsalt,created_at,updated_at,
+		   goal_ref,request_doc_ref)
+		 VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		n.ID, string(n.Role), n.PeerAID, []byte{}, string(StateSubmitted), nowMS, n.RequestCID, marker(n.RequestDoc),
 		n.ContextID, n.Trust, capFlag, n.TaskNonce, n.PeerKEL, n.PeerKeys, nilIfEmpty(n.PeerRK),
-		nilIfEmpty(n.ReviewSeed), nilIfEmpty(n.ReviewRSalt), now, now)
+		nilIfEmpty(n.ReviewSeed), nilIfEmpty(n.ReviewRSalt), now, now, refArg(goal), refArg(doc))
 	return err
 }
 
@@ -778,41 +1086,73 @@ func (s *Store) SetFailed(id string, detail []byte, cause Cause) error {
 	return s.Finish(id, Finish{State: StateFailed, Result: detail, Verified: VerificationUnknown}, cause)
 }
 
-// finish is Store.Finish against either the database handle or an open transaction.
-func finish(e execer, id string, f Finish, cause Cause, nowMS int64) error {
+// finish is Store.Finish inside an open transaction. The result is a payload
+// item (blob.go): a result write replaces the item the row named, and a
+// scrub releases the request document's too.
+func finish(w *wtx, id string, f Finish, cause Cause, nowMS int64) error {
 	if id == "" || !f.State.Valid() {
 		return fmt.Errorf("%w: id and a valid state required", ErrBadInput)
 	}
-	if err := checkCause(e, id, f.State.IsTerminal(), cause); err != nil {
+	if err := checkCause(w, id, f.State.IsTerminal(), cause); err != nil {
 		return err
 	}
-	result, meta, err := sealResult(e, id, f.Result, f.Meta)
+	b, err := rowBox(w, id)
+	if err != nil {
+		return err
+	}
+	cur, err := payloadRefs(w, id)
+	if err != nil {
+		return err
+	}
+	scrub := f.Scrub && f.State.IsTerminal()
+	var resultRef int64
+	resultMark := marker(f.Result)
+	if scrub {
+		resultMark = nil
+	} else if !cur.terminal {
+		// A terminal row is not written (ErrTerminal): nothing to store for it.
+		if resultRef, err = w.putBlob(b, f.Result); err != nil {
+			return err
+		}
+	}
+	meta, err := b.putText(ColResultMeta, string(f.Meta))
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	q := `UPDATE interaction SET state=?, state_at=?, state_seq=state_seq+1, result=?, result_cid=?, receipt=?,
+	q := `UPDATE interaction SET state=?, state_at=?, state_seq=state_seq+1, result=?, result_ref=?, result_cid=?, receipt=?,
 	        receipt_verified=?, result_meta=?, updated_at=?`
-	if f.Scrub && f.State.IsTerminal() {
-		result = nil
-		q += `, request_doc=NULL`
+	if scrub {
+		q += `, request_doc=NULL, request_doc_ref=NULL`
 	}
 	if f.State.IsTerminal() {
 		q += peerMaterialCleared
 	}
 	q += ` WHERE id=? AND state NOT IN ` + terminalSQL
-	res, err := e.Exec(q, string(f.State), nowMS, result, f.ResultCID, f.Receipt, string(f.Verified), meta, now, id)
+	res, err := w.Exec(q, string(f.State), nowMS, resultMark, refArg(resultRef), f.ResultCID, f.Receipt, string(f.Verified),
+		meta, now, id)
 	if err != nil {
 		return err
 	}
 	n, _ := res.RowsAffected()
+	switch {
+	case n > 0 && scrub:
+		err = w.releaseRefs(id, cur.result, cur.doc)
+	case n > 0:
+		err = w.releaseRefs(id, cur.result)
+	default:
+		err = w.releaseBlob(id, resultRef)
+	}
+	if err != nil {
+		return err
+	}
 	if f.State.IsTerminal() {
 		// Terminal now: this write moved it there, or it already was.
-		if err := closeIXKey(e, id, cause, nowMS); err != nil {
+		if err := closeIXKey(w, id, cause, nowMS); err != nil {
 			return err
 		}
 		// A paid task that ends here changes the peer capabilities (SS §4.3.8 item 3).
-		if err := endedSettled(e, id, n > 0, nowMS); err != nil {
+		if err := endedSettled(w, id, n > 0, nowMS); err != nil {
 			return err
 		}
 	}
@@ -837,23 +1177,25 @@ func releasePeerMaterial(e execer, ix string) error {
 	return err
 }
 
-// sealResult returns what the result and result_meta columns of
-// interaction id store for a result write: ErrNotFound without the
-// interaction, ErrContentGone without its data key.
-func sealResult(e execer, id string, result, meta []byte) (any, any, error) {
-	b, err := rowBox(e, id)
+// rowRefs is what a result write reads of an interaction first: whether it
+// is terminal, and the payload items its result and request document name.
+type rowRefs struct {
+	terminal    bool
+	receipt     bool // a receipt is stored
+	result, doc sql.NullInt64
+}
+
+func payloadRefs(e execer, id string) (rowRefs, error) {
+	var r rowRefs
+	var state string
+	var receipt int64
+	err := e.QueryRow(`SELECT state, COALESCE(length(receipt), 0), result_ref, request_doc_ref FROM interaction WHERE id=?`,
+		id).Scan(&state, &receipt, &r.result, &r.doc)
 	if err != nil {
-		return nil, nil, err
+		return r, notFound(err)
 	}
-	r, err := b.put(ColResult, result)
-	if err != nil {
-		return nil, nil, err
-	}
-	m, err := b.putText(ColResultMeta, string(meta))
-	if err != nil {
-		return nil, nil, err
-	}
-	return r, m, nil
+	r.terminal, r.receipt = State(state).IsTerminal(), receipt > 0
+	return r, nil
 }
 
 // SetLateResult stores a result that arrived for an interaction already in a
@@ -874,9 +1216,8 @@ func (s *Store) SetLateResult(id string, result []byte, resultCID string, receip
 	return wrote, err
 }
 
-// setLateResult is Store.SetLateResult against either the database handle
-// or an open transaction.
-func setLateResult(e execer, id string, result []byte, resultCID string, receipt []byte, verified Verification, cause Cause, nowMS int64) (bool, error) {
+// setLateResult is Store.SetLateResult inside an open transaction.
+func setLateResult(w *wtx, id string, result []byte, resultCID string, receipt []byte, verified Verification, cause Cause, nowMS int64) (bool, error) {
 	if id == "" {
 		return false, fmt.Errorf("%w: id required", ErrBadInput)
 	}
@@ -885,32 +1226,46 @@ func setLateResult(e execer, id string, result []byte, resultCID string, receipt
 	if cause != CausePeerEnded {
 		return false, fmt.Errorf("%w: a late result is the peer's end of the task (CausePeerEnded), not %q", ErrBadInput, cause)
 	}
-	if err := checkCause(e, id, true, cause); err != nil {
+	if err := checkCause(w, id, true, cause); err != nil {
 		return false, err
 	}
-	var state string
-	if err := e.QueryRow(`SELECT state FROM interaction WHERE id=?`, id).Scan(&state); err != nil {
-		return false, notFound(err)
+	cur, err := payloadRefs(w, id)
+	if err != nil {
+		return false, err
 	}
-	if !State(state).IsTerminal() {
+	if !cur.terminal {
 		return false, nil
 	}
 	// The row is there, so this is ErrContentGone when its data key is not.
-	stored, _, err := sealResult(e, id, result, nil)
+	b, err := rowBox(w, id)
 	if err != nil {
 		return false, err
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := e.Exec(`UPDATE interaction SET result=?, result_cid=?, receipt=?, receipt_verified=?, updated_at=?
-	   WHERE id=? AND state IN `+terminalSQL+` AND (receipt IS NULL OR length(receipt)=0)`,
-		stored, resultCID, receipt, string(verified), now, id)
-	if err != nil {
+	var n int64
+	if !cur.receipt {
+		ref, err := w.putBlob(b, result)
+		if err != nil {
+			return false, err
+		}
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		res, err := w.Exec(`UPDATE interaction SET result=?, result_ref=?, result_cid=?, receipt=?, receipt_verified=?, updated_at=?
+		   WHERE id=? AND state IN `+terminalSQL+` AND (receipt IS NULL OR length(receipt)=0)`,
+			marker(result), refArg(ref), resultCID, receipt, string(verified), now, id)
+		if err != nil {
+			return false, err
+		}
+		if n, _ = res.RowsAffected(); n > 0 {
+			err = w.releaseRefs(id, cur.result)
+		} else {
+			err = w.releaseBlob(id, ref)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	if err := closeIXKey(w, id, cause, nowMS); err != nil {
 		return false, err
 	}
-	if err := closeIXKey(e, id, cause, nowMS); err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
 
@@ -970,11 +1325,30 @@ func (s *Store) SetReview(id string, review []byte) error {
 // ixColumns is the shared SELECT column list for scanning an Interaction (keep in sync with scanRows).
 const ixColumns = `seq,id,role,peer_aid,goal,state,state_at,state_seq,request_cid,request_doc,result_cid,result,receipt,review,
 receipt_verified,end_req_by,end_acc_by,context_id,trust,is_capability,task_nonce,pay_state,pay_required,pay_auth_ids,
-pay_payload,pay_receipts,quote_expires_at,peer_kel,peer_keys,result_meta,peer_rk,pay_note,review_seed,review_rsalt,reason_variant,reason_arg,created_at,updated_at`
+pay_payload,pay_receipts,quote_expires_at,peer_kel,peer_keys,result_meta,peer_rk,pay_note,review_seed,review_rsalt,reason_variant,reason_arg,created_at,updated_at,
+goal_ref,request_doc_ref,result_ref`
 
 // Get returns one interaction by id.
 func (s *Store) Get(id string) (*Interaction, error) {
-	return getIX(s.db, id)
+	var ix *Interaction
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		ix, err = getIX(tx, id)
+		return err
+	})
+	return ix, err
+}
+
+// read runs fn in a read transaction: a row and the payload items it names
+// (blob.go) are read from one snapshot, so a write that commits in between
+// cannot free an item the row read names.
+func (s *Store) read(fn func(tx *sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(tx)
 }
 
 func getIX(e execer, id string) (*Interaction, error) {
@@ -1024,21 +1398,35 @@ func (s *Store) AddMessageID(interactionID, senderAID, kind, body, msgID string)
 
 // AddMessageRecord is AddMessageID with metadata.
 func (s *Store) AddMessageRecord(m MessageRecord) (seq int64, stored bool, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return addMessage(s.db, m)
+	err = s.Update(func(t *Tx) error {
+		seq, stored, err = addMessage(t.tx, m)
+		return err
+	})
+	return seq, stored, err
 }
 
-// addMessage is AddMessageRecord against either the database handle or an open transaction.
-func addMessage(e execer, m MessageRecord) (seq int64, stored bool, err error) {
+// addMessage is AddMessageRecord inside an open transaction. The body is a
+// payload item (blob.go), stored only for a message that is not a
+// redelivery.
+func addMessage(w *wtx, m MessageRecord) (seq int64, stored bool, err error) {
 	if m.InteractionID == "" || m.SenderAID == "" || m.Kind == "" {
 		return 0, false, fmt.Errorf("%w: interaction_id, sender and kind required", ErrBadInput)
 	}
-	b, err := rowBox(e, m.InteractionID)
+	b, err := rowBox(w, m.InteractionID)
 	if err != nil {
 		return 0, false, err
 	}
-	body, err := b.putText(ColMessageBody, m.Body)
+	if m.MsgID != "" {
+		var prior int64
+		switch err := w.QueryRow(`SELECT seq FROM message WHERE interaction_id=? AND msg_id=?`,
+			m.InteractionID, m.MsgID).Scan(&prior); {
+		case err == nil:
+			return prior, false, nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return 0, false, err
+		}
+	}
+	bodyRef, err := w.putBlob(b, []byte(m.Body))
 	if err != nil {
 		return 0, false, err
 	}
@@ -1055,10 +1443,10 @@ func addMessage(e execer, m MessageRecord) (seq int64, stored bool, err error) {
 		// The partial unique index makes this the whole of the dedupe: a
 		// second delivery of the same id inserts nothing and affects no
 		// rows, and there is no read-then-write to race with.
-		res, err := e.Exec(
-			`INSERT OR IGNORE INTO message(interaction_id,sender_aid,kind,body,created_at,msg_id,metadata,client_key,client_digest)
-			 VALUES(?,?,?,?,?,?,?,?,?)`,
-			m.InteractionID, m.SenderAID, m.Kind, body, now, m.MsgID, meta, ckey, cdigest)
+		res, err := w.Exec(
+			`INSERT OR IGNORE INTO message(interaction_id,sender_aid,kind,body,created_at,msg_id,metadata,client_key,client_digest,body_ref)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			m.InteractionID, m.SenderAID, m.Kind, []byte{}, now, m.MsgID, meta, ckey, cdigest, refArg(bodyRef))
 		if err != nil {
 			return 0, false, err
 		}
@@ -1067,33 +1455,34 @@ func addMessage(e execer, m MessageRecord) (seq int64, stored bool, err error) {
 			return 0, false, err
 		}
 		if n == 0 {
-			var prior int64
-			if err := e.QueryRow(
-				`SELECT seq FROM message WHERE interaction_id=? AND msg_id=?`,
-				m.InteractionID, m.MsgID).Scan(&prior); err != nil {
-				return 0, false, err
-			}
-			return prior, false, nil
+			// Looked for above, under the same write lock: not reached.
+			return 0, false, fmt.Errorf("interactions: message %s of %s was stored meanwhile", m.MsgID, m.InteractionID)
 		}
-		_, _ = e.Exec(`UPDATE interaction SET updated_at=? WHERE id=?`, now, m.InteractionID)
+		_, _ = w.Exec(`UPDATE interaction SET updated_at=? WHERE id=?`, now, m.InteractionID)
 		seq, err := res.LastInsertId()
 		return seq, true, err
 	}
-	res, err := e.Exec(
-		`INSERT INTO message(interaction_id,sender_aid,kind,body,created_at,metadata,client_key,client_digest)
-		 VALUES(?,?,?,?,?,?,?,?)`,
-		m.InteractionID, m.SenderAID, m.Kind, body, now, meta, ckey, cdigest)
+	res, err := w.Exec(
+		`INSERT INTO message(interaction_id,sender_aid,kind,body,created_at,metadata,client_key,client_digest,body_ref)
+		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		m.InteractionID, m.SenderAID, m.Kind, []byte{}, now, meta, ckey, cdigest, refArg(bodyRef))
 	if err != nil {
 		return 0, false, err
 	}
-	_, _ = e.Exec(`UPDATE interaction SET updated_at=? WHERE id=?`, now, m.InteractionID)
+	_, _ = w.Exec(`UPDATE interaction SET updated_at=? WHERE id=?`, now, m.InteractionID)
 	seq, err = res.LastInsertId()
 	return seq, true, err
 }
 
 // Messages returns an interaction's conversation log, oldest first.
 func (s *Store) Messages(interactionID string) ([]Message, error) {
-	return messagesOf(s.db, interactionID)
+	var out []Message
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		out, err = messagesOf(tx, interactionID)
+		return err
+	})
+	return out, err
 }
 
 // Messages is Store.Messages inside the transaction: what a write that
@@ -1112,8 +1501,7 @@ type logReader interface {
 
 func messagesOf(q logReader, interactionID string) ([]Message, error) {
 	rows, err := q.Query(
-		`SELECT seq,interaction_id,sender_aid,kind,body,msg_id,metadata,created_at FROM message
-		  WHERE interaction_id=? ORDER BY seq`,
+		`SELECT `+messageColumns+` FROM message WHERE interaction_id=? ORDER BY seq`,
 		interactionID)
 	if err != nil {
 		return nil, err
@@ -1121,7 +1509,7 @@ func messagesOf(q logReader, interactionID string) ([]Message, error) {
 	var out []Message
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.Seq, &m.InteractionID, &m.SenderAID, &m.Kind, &m.Body, &m.MsgID, &m.Metadata, &m.CreatedAt); err != nil {
+		if err := scanMessage(rows, &m); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1137,22 +1525,30 @@ func messagesOf(q logReader, interactionID string) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	r := newBlobReader(q, b)
 	for i := range out {
-		if err := openMessage(b, &out[i]); err != nil {
+		if err := openMessage(r, &out[i]); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
 }
 
+// messageColumns are the columns scanMessage reads, in its order.
+const messageColumns = `seq,interaction_id,sender_aid,kind,body,msg_id,metadata,created_at,body_ref`
+
+func scanMessage(sc scanner, m *Message) error {
+	return sc.Scan(&m.Seq, &m.InteractionID, &m.SenderAID, &m.Kind, &m.Body, &m.MsgID, &m.Metadata, &m.CreatedAt, &m.bodyRef)
+}
+
 // openMessage replaces the stored body and metadata of m with their
 // plaintext.
-func openMessage(b *fieldBox, m *Message) error {
+func openMessage(r *blobReader, m *Message) error {
 	var err error
-	if m.Body, err = b.getText(ColMessageBody, m.Body); err != nil {
+	if m.Body, err = r.readRefText(ColMessageBody, m.bodyRef, m.Body); err != nil {
 		return err
 	}
-	m.Metadata, err = b.getText(ColMessageMetadata, m.Metadata)
+	m.Metadata, err = r.b.getText(ColMessageMetadata, m.Metadata)
 	return err
 }
 
@@ -1170,9 +1566,7 @@ func (s *Store) AddAttachment(interactionID string, msgSeq int64, a Attachment) 
 	if interactionID == "" || a.CID == "" {
 		return fmt.Errorf("%w: interaction_id and attachment cid required", ErrBadInput)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return addAttachment(s.db, interactionID, msgSeq, a)
+	return s.Update(func(t *Tx) error { return addAttachment(t.tx, interactionID, msgSeq, a) })
 }
 
 // AddAttachment is Store.AddAttachment inside the transaction: a received
@@ -1185,8 +1579,9 @@ func (t *Tx) AddAttachment(interactionID string, msgSeq int64, a Attachment) err
 	return addAttachment(t.tx, interactionID, msgSeq, a)
 }
 
-func addAttachment(e execer, interactionID string, msgSeq int64, a Attachment) error {
-	b, err := rowBox(e, interactionID)
+// addAttachment stores an attachment; its bytes are a payload item (blob.go).
+func addAttachment(w *wtx, interactionID string, msgSeq int64, a Attachment) error {
+	b, err := rowBox(w, interactionID)
 	if err != nil {
 		return err
 	}
@@ -1198,14 +1593,14 @@ func addAttachment(e execer, interactionID string, msgSeq int64, a Attachment) e
 	if err != nil {
 		return err
 	}
-	data, err := b.put(ColAttachmentData, a.Data)
+	data, err := w.putBlob(b, a.Data)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err = e.Exec(
-		`INSERT INTO attachment(interaction_id,msg_seq,name,mime,size,cid,data,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		interactionID, msgSeq, name, mime, a.Size, a.CID, data, now)
+	_, err = w.Exec(
+		`INSERT INTO attachment(interaction_id,msg_seq,name,mime,size,cid,data,created_at,data_ref) VALUES(?,?,?,?,?,?,?,?,?)`,
+		interactionID, msgSeq, name, mime, a.Size, a.CID, marker(a.Data), now, refArg(data))
 	return err
 }
 
@@ -1253,38 +1648,43 @@ func attachmentsOf(q logReader, interactionID string) ([]Attachment, error) {
 	return out, nil
 }
 
-// openAttachment replaces the stored name, mime and data of a with their
+// openAttachment replaces the stored name and mime of a with their
 // plaintext.
 func openAttachment(b *fieldBox, a *Attachment) error {
 	var err error
 	if a.Name, err = b.getText(ColAttachmentName, a.Name); err != nil {
 		return err
 	}
-	if a.Mime, err = b.getText(ColAttachmentMime, a.Mime); err != nil {
-		return err
-	}
-	a.Data, err = b.get(ColAttachmentData, a.Data)
+	a.Mime, err = b.getText(ColAttachmentMime, a.Mime)
 	return err
 }
 
 // AttachmentData returns one attachment WITH its bytes, by interaction + content CID.
 func (s *Store) AttachmentData(interactionID, cid string) (*Attachment, error) {
-	row := s.db.QueryRow(
-		`SELECT seq,interaction_id,msg_seq,name,mime,size,cid,data,created_at FROM attachment WHERE interaction_id=? AND cid=? LIMIT 1`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	row := tx.QueryRow(
+		`SELECT seq,interaction_id,msg_seq,name,mime,size,cid,data,created_at,data_ref FROM attachment WHERE interaction_id=? AND cid=? LIMIT 1`,
 		interactionID, cid)
 	var a Attachment
-	err := row.Scan(&a.Seq, &a.InteractionID, &a.MsgSeq, &a.Name, &a.Mime, &a.Size, &a.CID, &a.Data, &a.CreatedAt)
+	err = row.Scan(&a.Seq, &a.InteractionID, &a.MsgSeq, &a.Name, &a.Mime, &a.Size, &a.CID, &a.Data, &a.CreatedAt, &a.dataRef)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	b, err := boxOf(s.db, interactionID)
+	b, err := boxOf(tx, interactionID)
 	if err != nil {
 		return nil, err
 	}
 	if err := openAttachment(b, &a); err != nil {
+		return nil, err
+	}
+	if a.Data, err = newBlobReader(tx, b).readRef(ColAttachmentData, a.dataRef, a.Data); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -1679,7 +2079,8 @@ func scanRows(sc scanner) (*Interaction, error) {
 		&ix.RequestCID, &ix.RequestDoc, &ix.ResultCID, &ix.Result, &ix.Receipt, &ix.Review,
 		&verified, &ix.EndReqBy, &ix.EndAccBy, &ix.ContextID, &ix.Trust, &capFlag, &ix.TaskNonce,
 		&ix.PayState, &ix.PayRequired, &authIDs, &ix.PayPayload, &ix.PayReceipts, &ix.QuoteExpiresAt,
-		&ix.PeerKEL, &ix.PeerKeys, &ix.ResultMeta, &ix.PeerRK, &ix.PayNote, &ix.ReviewSeed, &ix.ReviewRSalt, &ix.ReasonVariant, &ix.ReasonArg, &ix.CreatedAt, &ix.UpdatedAt); err != nil {
+		&ix.PeerKEL, &ix.PeerKeys, &ix.ResultMeta, &ix.PeerRK, &ix.PayNote, &ix.ReviewSeed, &ix.ReviewRSalt, &ix.ReasonVariant, &ix.ReasonArg, &ix.CreatedAt, &ix.UpdatedAt,
+		&ix.goalRef, &ix.docRef, &ix.resultRef); err != nil {
 		return nil, err
 	}
 	ix.Role = Role(role)

@@ -32,7 +32,7 @@ const (
 
 // CheckDataDirForStart is the check the daemon makes of its data directory
 // before it starts, and before it writes anything there: the identity file
-// (its type tag), the interactions store (user_version 4; 3 is migrated at open) and the key ring
+// (its type tag), the interactions store (user_version 5; 3 and 4 are migrated at open) and the key ring
 // (enc_keys.cbor v 2). A part an earlier anet wrote is refused with
 // identity_v02; a part a newer anet wrote with datadir_too_new, which wins
 // when the parts disagree, since moving away a directory that newer data is

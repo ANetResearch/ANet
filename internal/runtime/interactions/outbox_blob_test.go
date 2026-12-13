@@ -1,18 +1,16 @@
 package interactions_test
 
-// outbox_blob_test.go: the outbox payloads in outbox_blob (connectivity v2 4.4.5): written once
-// with their row or version, read through OutboxContent, deleted with the row, never rewritten by a
-// status or outcome update; and the one-transaction migration of a version-3 store.
+// outbox_blob_test.go: the outbox payloads (connectivity v2 4.4.5): the body a payload item of
+// ix_blob, the envelope part 2 of outbox_blob, each written once with its row or version, read
+// through OutboxContent, deleted with the row, never rewritten by a status or outcome update. The
+// migrations of version-3 and version-4 stores are migrate_test.go's.
 
 import (
 	"bytes"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
@@ -73,9 +71,10 @@ func sealEnvelope(t *testing.T, s *interactions.Store, id int64, ack string, env
 	return ver
 }
 
-// The body is part 1 (data-key ciphertext, so its plaintext is not in the file) and the envelope
-// part 2 of outbox_blob, both columns of the row stay NULL, a reseal replaces part 2, and the
-// row's deletion takes both parts, whose bytes secure_delete overwrites.
+// The body is a payload item (data-key ciphertext, so its plaintext is not in the file) named by
+// body_ref, the envelope part 2 of outbox_blob, both columns of the row stay NULL, a reseal
+// replaces part 2, and the row's deletion takes the part and the item, whose bytes secure_delete
+// overwrites.
 func TestOutboxPayloadsLiveInOutboxBlob(t *testing.T) {
 	dir := t.TempDir()
 	s, err := interactions.Open(dir)
@@ -86,8 +85,12 @@ func TestOutboxPayloadsLiveInOutboxBlob(t *testing.T) {
 	body := []byte("outbox-body-canary-0123456789abcdef")
 	id := enqueueOutbox(t, s, interactions.OutboxItem{IX: "ix", ToAID: "peer", Type: "anet.result/1", Body: body})
 	db := rawDB(t, dir)
-	if p := blobParts(t, db, id); len(p) != 1 || len(p[1]) == 0 || bytes.Contains(p[1], body) || !columnsNull(t, db, id) {
-		t.Fatalf("after the enqueue: parts %d, body in clear %v, columns NULL %v", len(p), bytes.Contains(p[1], body), columnsNull(t, db, id))
+	var item []byte
+	if err := db.QueryRow(`SELECT b.data FROM ix_blob b JOIN outbox o ON o.body_ref = b.id WHERE o.id=?`, id).Scan(&item); err != nil {
+		t.Fatalf("the body's item: %v", err)
+	}
+	if p := blobParts(t, db, id); len(p) != 0 || len(item) == 0 || bytes.Contains(item, body) || !columnsNull(t, db, id) {
+		t.Fatalf("after the enqueue: parts %d, body in clear %v, columns NULL %v", len(p), bytes.Contains(item, body), columnsNull(t, db, id))
 	}
 	if got, env, err := s.OutboxContent(id); err != nil || !bytes.Equal(got, body) || env != nil {
 		t.Fatalf("OutboxContent before sealing: %q %q %v", got, env, err)
@@ -96,7 +99,7 @@ func TestOutboxPayloadsLiveInOutboxBlob(t *testing.T) {
 	env2 := []byte("outbox-envelope-canary-two-0123456789")
 	sealEnvelope(t, s, id, "ack-one", env1)
 	sealEnvelope(t, s, id, "ack-two", env2)
-	if p := blobParts(t, db, id); len(p) != 2 || !bytes.Equal(p[2], env2) || !columnsNull(t, db, id) {
+	if p := blobParts(t, db, id); len(p) != 1 || !bytes.Equal(p[2], env2) || !columnsNull(t, db, id) {
 		t.Fatalf("after two sealings: %d parts, part 2 %q", len(p), p[2])
 	}
 	if got, env, err := s.OutboxContent(id); err != nil || !bytes.Equal(got, body) || !bytes.Equal(env, env2) {
@@ -120,9 +123,10 @@ func TestOutboxPayloadsLiveInOutboxBlob(t *testing.T) {
 	if err := s.Update(func(tx *interactions.Tx) error { _, err := tx.DeleteOutboxQueue("ix2", "peer"); return err }); err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM outbox_blob`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d parts left after the deletions (%v)", left, err)
+	var left, items int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM outbox_blob), (SELECT COUNT(*) FROM ix_blob)`).Scan(&left, &items); err != nil ||
+		left != 0 || items != 0 {
+		t.Fatalf("%d parts and %d items left after the deletions (%v)", left, items, err)
 	}
 	if err := s.CheckpointTruncate(); err != nil {
 		t.Fatal(err)
@@ -199,43 +203,6 @@ func TestAnOutboxUpdateWritesAtMost64KiB(t *testing.T) {
 	}
 }
 
-// v3Rows queues, in a fresh store, a row never attempted, one sealed and not handed, and one
-// handed and accepted, and returns their ids with their bodies and envelopes.
-type v3Row struct {
-	id        int64
-	body, env []byte
-}
-
-func writeV3Store(t *testing.T, dir string) []v3Row {
-	t.Helper()
-	s, err := interactions.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows []v3Row
-	for i, kind := range []string{"queued", "sealed", "handed"} {
-		body := []byte(fmt.Sprintf("body of the %s row %d", kind, i))
-		id := enqueueOutbox(t, s, interactions.OutboxItem{IX: "ix_" + kind, ToAID: "peer", Type: "anet.text/1", Body: body})
-		r := v3Row{id: id, body: body}
-		if kind != "queued" {
-			r.env = []byte("envelope of the " + kind + " row")
-			ver := sealEnvelope(t, s, id, "ack-"+kind, r.env)
-			if kind == "handed" {
-				endAttempt(t, s, id, interactions.OutboxEnd{At: 1767225600000, Handed: []uint64{ver},
-					Accepted: &interactions.OutboxAccepted{Ver: ver, Hub: "hub", ViaHub: "hub"}, Attempts: 1, NextAt: 1})
-			}
-		}
-		rows = append(rows, r)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := interactions.DowngradeToVersion3(dir); err != nil {
-		t.Fatal(err)
-	}
-	return rows
-}
-
 // userVersion reads dir's user_version through the write-ahead log.
 func userVersion(t *testing.T, dir string) int {
 	t.Helper()
@@ -246,128 +213,4 @@ func userVersion(t *testing.T, dir string) int {
 		t.Fatal(err)
 	}
 	return v
-}
-
-// checkMigrated checks dir's store after the migration: version 4, each row's payloads in
-// outbox_blob and NULL in its columns, the same content through OutboxContent, and each row still
-// delivered: sealed again, handed, accepted and deleted.
-func checkMigrated(t *testing.T, dir string, rows []v3Row) {
-	t.Helper()
-	s, err := interactions.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if v := userVersion(t, dir); v != interactions.SchemaVersion {
-		t.Fatalf("user_version %d after the migration", v)
-	}
-	db := rawDB(t, dir)
-	for _, r := range rows {
-		if !columnsNull(t, db, r.id) {
-			t.Errorf("row %d keeps a payload column", r.id)
-		}
-		body, env, err := s.OutboxContent(r.id)
-		if err != nil || !bytes.Equal(body, r.body) || !bytes.Equal(env, r.env) {
-			t.Fatalf("row %d after the migration: %q %q %v", r.id, body, env, err)
-		}
-		ver := sealEnvelope(t, s, r.id, "ack-after", append([]byte("resealed "), r.body...))
-		endAttempt(t, s, r.id, interactions.OutboxEnd{At: 1767229200000, Handed: []uint64{ver},
-			Accepted: &interactions.OutboxAccepted{Ver: ver, Hub: "hub", ViaHub: "hub"}, Attempts: 2, NextAt: 2})
-		if err := s.Update(func(tx *interactions.Tx) error {
-			ok, err := tx.DeleteOutboxRow(r.id)
-			if err == nil && !ok {
-				err = errors.New("gone")
-			}
-			return err
-		}); err != nil {
-			t.Fatalf("row %d: %v", r.id, err)
-		}
-	}
-	var left int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM outbox_blob`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("%d parts left (%v)", left, err)
-	}
-}
-
-// Connectivity v2 4.4.5 item 6: a version-3 store with a queued, a sealed and a handed row is
-// accepted by CheckStore, migrated at open in one transaction, and every row is delivered after.
-func TestMigrationFromVersion3(t *testing.T) {
-	dir := t.TempDir()
-	rows := writeV3Store(t, dir)
-	if v := userVersion(t, dir); v != 3 {
-		t.Fatalf("the downgraded store has user_version %d", v)
-	}
-	if err := interactions.CheckStore(dir); err != nil {
-		t.Fatalf("CheckStore refuses a version-3 store: %v", err)
-	}
-	checkMigrated(t, dir, rows)
-}
-
-// A migration that fails at any step leaves the version-3 store exactly as it was, and the next
-// open migrates it.
-func TestMigrationFailureRollsBack(t *testing.T) {
-	for step := range 5 {
-		t.Run(strconv.Itoa(step), func(t *testing.T) {
-			dir := t.TempDir()
-			rows := writeV3Store(t, dir)
-			restore := interactions.SetMigrateStepDone(func(i int) error {
-				if i == step {
-					return errors.New("cut short")
-				}
-				return nil
-			})
-			s, err := interactions.Open(dir)
-			restore()
-			if err == nil {
-				s.Close()
-				t.Fatal("the migration did not fail")
-			}
-			if v := userVersion(t, dir); v != 3 {
-				t.Fatalf("user_version %d after a failed migration", v)
-			}
-			db := rawDB(t, dir)
-			var tables int
-			if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name='outbox_blob'`).Scan(&tables); err != nil || tables != 0 {
-				t.Fatalf("outbox_blob after a failed migration: %d (%v)", tables, err)
-			}
-			if columnsNull(t, db, rows[2].id) {
-				t.Fatal("a failed migration cleared the payload columns")
-			}
-			db.Close()
-			checkMigrated(t, dir, rows)
-		})
-	}
-}
-
-// A process that dies in the middle of the migration (here: it exits between two steps, with the
-// transaction open) leaves the version-3 store, and the next open migrates it.
-func TestMigrationCrashRunsAgain(t *testing.T) {
-	if dir := os.Getenv("ANET_TEST_MIGRATE_CRASH_DIR"); dir != "" {
-		step, _ := strconv.Atoi(os.Getenv("ANET_TEST_MIGRATE_CRASH_STEP"))
-		interactions.SetMigrateStepDone(func(i int) error {
-			if i == step {
-				os.Exit(7) // no rollback, no close: as a crash
-			}
-			return nil
-		})
-		_, _ = interactions.Open(dir)
-		os.Exit(0)
-	}
-	for _, step := range []int{1, 2, 3, 4} {
-		t.Run(strconv.Itoa(step), func(t *testing.T) {
-			dir := t.TempDir()
-			rows := writeV3Store(t, dir)
-			cmd := exec.Command(os.Args[0], "-test.run=^TestMigrationCrashRunsAgain$")
-			cmd.Env = append(os.Environ(), "ANET_TEST_MIGRATE_CRASH_DIR="+dir, "ANET_TEST_MIGRATE_CRASH_STEP="+strconv.Itoa(step))
-			err := cmd.Run()
-			var ee *exec.ExitError
-			if !errors.As(err, &ee) || ee.ExitCode() != 7 {
-				t.Fatalf("the migrating process did not stop at step %d: %v", step, err)
-			}
-			if v := userVersion(t, dir); v != 3 {
-				t.Fatalf("user_version %d after the crash", v)
-			}
-			checkMigrated(t, dir, rows)
-		})
-	}
 }

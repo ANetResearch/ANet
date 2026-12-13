@@ -103,10 +103,121 @@ func (s *Store) CancelTombCount() (int, error) {
 	return n, err
 }
 
-// DowngradeToVersion3 turns the closed version-4 store in dir into the version-3 store 0.3.x
-// writes: each payload back in its outbox column, no outbox_blob, user_version 3. Version 3's
-// schema is version 4's without outbox_blob, so the result is what 0.3.x would have left.
+// DowngradeToVersion4 turns the closed store in dir (version 5) into the version-4 store: each
+// payload back in its column under its own label (the outbox body as part 1 of outbox_blob), no
+// _ref columns, no ix_blob, user_version 4. Version 4's schema is version 5's without them, so the
+// result is what a version-4 binary would have left.
+func DowngradeToVersion4(dir string) error {
+	db, err := sql.Open("sqlite", filepath.Join(dir, storeFile))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	type moved struct {
+		table, key, ix, name string
+		col                  Column
+	}
+	for _, m := range []moved{
+		{"interaction", "seq", "id", "goal", ColGoal},
+		{"interaction", "seq", "id", "request_doc", ColRequestDoc},
+		{"interaction", "seq", "id", "result", ColResult},
+		{"message", "seq", "interaction_id", "body", ColMessageBody},
+		{"attachment", "seq", "interaction_id", "data", ColAttachmentData},
+		{"pending", "rowid", "ix", "delegate", ColPendingDelegate},
+		{"pending", "rowid", "ix", "attachments", ColPendingAttachments},
+		{"pending", "rowid", "ix", "followups", ColPendingFollowups},
+		{"outbox", "id", "ix", "body", ColOutboxBody},
+	} {
+		if err := downgradeColumn(tx, m.table, m.key, m.ix, m.name, m.col); err != nil {
+			return fmt.Errorf("%s.%s: %w", m.table, m.name, err)
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`INSERT INTO outbox_blob(row_id,part,data) SELECT id, %d, body FROM outbox
+	   WHERE body IS NOT NULL`, blobBody)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE outbox SET body=NULL`); err != nil {
+		return err
+	}
+	for _, c := range refColumns {
+		if _, err := tx.Exec(`ALTER TABLE ` + c[0] + ` DROP COLUMN ` + c[1]); err != nil {
+			return err
+		}
+	}
+	for _, q := range []string{`DROP TABLE ix_blob`, `PRAGMA user_version = 4`} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// downgradeColumn writes every value of table.name that names an item back into the column,
+// sealed under col.
+func downgradeColumn(tx *sql.Tx, table, key, ixCol, name string, col Column) error {
+	rows, err := tx.Query(`SELECT ` + key + `, ` + ixCol + `, ` + name + `_ref FROM ` + table + ` WHERE ` + name + `_ref IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		key int64
+		ix  string
+		ref int64
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.key, &r.ix, &r.ref); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, r)
+	}
+	if err := closeRows(rows); err != nil {
+		return err
+	}
+	for _, r := range all {
+		b, err := boxOf(tx, r.ix)
+		if errors.Is(err, ErrContentGone) {
+			// A field under a key that is gone, as a version-4 store holds it.
+			gone := make([]byte, FieldOverhead+8)
+			gone[0] = fieldVersion
+			if _, err := tx.Exec(`UPDATE `+table+` SET `+name+`=? WHERE `+key+`=?`, gone, r.key); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		v, err := newBlobReader(tx, b).value(r.ref)
+		if err != nil {
+			return err
+		}
+		sealed, err := b.sealField(col, v)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE `+table+` SET `+name+`=? WHERE `+key+`=?`, sealed, r.key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DowngradeToVersion3 turns the closed store in dir (version 5) into the version-3 store 0.3.x
+// writes: DowngradeToVersion4, then each outbox payload back in its column, no outbox_blob,
+// user_version 3. Version 3's schema is version 4's without outbox_blob, so the result is what
+// 0.3.x would have left.
 func DowngradeToVersion3(dir string) error {
+	if err := DowngradeToVersion4(dir); err != nil {
+		return err
+	}
 	db, err := sql.Open("sqlite", filepath.Join(dir, storeFile))
 	if err != nil {
 		return err
@@ -130,10 +241,98 @@ func DowngradeToVersion3(dir string) error {
 	return tx.Commit()
 }
 
+// SetFreeSpace makes the migration's free-space check see free bytes and returns the function that
+// restores it.
+func SetFreeSpace(free uint64) (restore func()) {
+	old := freeSpace
+	freeSpace = func(string) (uint64, bool, error) { return free, true, nil }
+	return func() { freeSpace = old }
+}
+
+// The steps of a migration (SetMigrateStepDone): migrate3's are 0 to 4.
+const (
+	StepBlobTable = stepBlobTable
+	StepVersion5  = stepVersion5
+	LastStep3     = 4
+)
+
+// BlobDepth is how many segment lists deep item id is nested.
+func (s *Store) BlobDepth(ix string, id int64) (int, error) {
+	b, err := boxOf(s.db, ix)
+	if err != nil {
+		return 0, err
+	}
+	return depthOf(s.db, b, id, 0)
+}
+
 // SetMigrateStepDone runs fn after each step of the version-3 migration and returns the function
 // that restores the hook.
 func SetMigrateStepDone(fn func(step int) error) (restore func()) {
 	old := migrateStepDone
 	migrateStepDone = fn
 	return func() { migrateStepDone = old }
+}
+
+// ItemReferences counts the references to each payload item of task ix that the rows (their _ref
+// columns) and the items' segment lists hold.
+func (s *Store) ItemReferences(ix string) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	for _, q := range []string{
+		`SELECT goal_ref FROM interaction WHERE id=?`, `SELECT request_doc_ref FROM interaction WHERE id=?`,
+		`SELECT result_ref FROM interaction WHERE id=?`, `SELECT body_ref FROM message WHERE interaction_id=?`,
+		`SELECT data_ref FROM attachment WHERE interaction_id=?`, `SELECT body_ref FROM outbox WHERE ix=?`,
+		`SELECT delegate_ref FROM pending WHERE ix=?`, `SELECT attachments_ref FROM pending WHERE ix=?`,
+		`SELECT followups_ref FROM pending WHERE ix=?`,
+	} {
+		ids, err := s.refIDs(q, ix)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			out[id]++
+		}
+	}
+	items, err := s.refIDs(`SELECT id FROM ix_blob WHERE ix=?`, ix)
+	if err != nil || len(items) == 0 {
+		return out, err
+	}
+	b, err := boxOf(s.db, ix)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range items {
+		form, _, err := readForm(s.db, b, id)
+		if err != nil {
+			return nil, err
+		}
+		_, segs, err := decodeForm(form)
+		if err != nil {
+			return nil, err
+		}
+		for _, sg := range segs {
+			if sg.ref != 0 {
+				out[sg.ref]++
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) refIDs(q string, args ...any) ([]int64, error) {
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []int64
+	for rows.Next() {
+		var id sql.NullInt64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if id.Valid {
+			out = append(out, id.Int64)
+		}
+	}
+	return out, closeRows(rows)
 }

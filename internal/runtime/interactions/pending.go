@@ -73,10 +73,14 @@ type PendingItem struct {
 	// sealedAtts and sealedFollowups are the stored attachments and
 	// followups columns, as read, until openPending decrypts them.
 	sealedAtts, sealedFollowups string
+	// delegateRef, attsRef and followupsRef are the payload items of the
+	// delegation, attachments and followups as read (blob.go).
+	delegateRef, attsRef, followupsRef sql.NullInt64
 }
 
 // pendingSchema is the approval queue. delegate, attachments and followups
-// hold data-key ciphertext (dek.go, FS-L2).
+// are payload items (blob.go, schema 5): the columns hold the empty value,
+// the _ref columns the items.
 var pendingSchema = []string{
 	`CREATE TABLE pending (
 	   ix TEXT PRIMARY KEY,
@@ -94,7 +98,12 @@ var pendingSchema = []string{
 	   attachments BLOB NOT NULL DEFAULT X'',
 	   followups BLOB NOT NULL DEFAULT X'',
 	   msg_id TEXT NOT NULL DEFAULT '',
-	   peer_rk BLOB
+	   peer_rk BLOB,
+	   -- The payload items of delegate, attachments and followups
+	   -- (blob.go), NULL for none; the three columns hold the empty value.
+	   delegate_ref INTEGER,
+	   attachments_ref INTEGER,
+	   followups_ref INTEGER
 	 )`,
 	`CREATE INDEX idx_pending_from ON pending(from_aid)`,
 	`CREATE INDEX idx_pending_arrived ON pending(arrived_at)`,
@@ -102,12 +111,16 @@ var pendingSchema = []string{
 
 const pendingColumns = `ix,from_aid,arrived_at,msg_ts,key_state,capability,request_cid,bytes,delegate,kel,keys,context_id,attachments,followups,msg_id,peer_rk`
 
+// pendingRead is what scanPending reads: pendingColumns and the payload items.
+const pendingRead = pendingColumns + `,delegate_ref,attachments_ref,followups_ref`
+
 func scanPending(sc scanner) (*PendingItem, error) {
 	var p PendingItem
 	var ts, ks int64
 	var atts, fus string
 	if err := sc.Scan(&p.IX, &p.FromAID, &p.ArrivedAt, &ts, &ks, &p.Capability, &p.RequestCID, &p.Bytes,
-		&p.Delegate, &p.KEL, &p.Keys, &p.ContextID, &atts, &fus, &p.MsgID, &p.PeerRK); err != nil {
+		&p.Delegate, &p.KEL, &p.Keys, &p.ContextID, &atts, &fus, &p.MsgID, &p.PeerRK,
+		&p.delegateRef, &p.attsRef, &p.followupsRef); err != nil {
 		return nil, err
 	}
 	p.MsgTS, p.KeyState = uint64(ts), uint64(ks)
@@ -123,14 +136,15 @@ func openPending(e execer, p *PendingItem) error {
 	if err != nil {
 		return err
 	}
-	if p.Delegate, err = b.get(ColPendingDelegate, p.Delegate); err != nil {
+	r := newBlobReader(e, b)
+	if p.Delegate, err = r.readRef(ColPendingDelegate, p.delegateRef, p.Delegate); err != nil {
 		return err
 	}
-	atts, err := b.getText(ColPendingAttachments, p.sealedAtts)
+	atts, err := r.readRefText(ColPendingAttachments, p.attsRef, p.sealedAtts)
 	if err != nil {
 		return err
 	}
-	fus, err := b.getText(ColPendingFollowups, p.sealedFollowups)
+	fus, err := r.readRefText(ColPendingFollowups, p.followupsRef, p.sealedFollowups)
 	if err != nil {
 		return err
 	}
@@ -180,17 +194,19 @@ func (t *Tx) PutPending(p PendingItem, maxTotal, maxPerPeer int) error {
 	if err != nil {
 		return err
 	}
-	delegate, err := b.put(ColPendingDelegate, p.Delegate)
+	// Payload items (blob.go): the delegation references the parts named
+	// before it in the transaction (the TaskDoc it carries).
+	delegate, err := t.tx.putBlob(b, p.Delegate)
 	if err != nil {
 		return err
 	}
-	sealedAtts, err := b.putText(ColPendingAttachments, string(atts))
+	attsRef, err := t.tx.putBlob(b, atts)
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.Exec(`INSERT INTO pending(`+pendingColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = t.tx.Exec(`INSERT INTO pending(`+pendingColumns+`,delegate_ref,attachments_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		p.IX, p.FromAID, p.ArrivedAt, int64(p.MsgTS), int64(p.KeyState), p.Capability, p.RequestCID, p.Bytes,
-		delegate, p.KEL, p.Keys, p.ContextID, sealedAtts, []byte{}, p.MsgID, nilIfEmpty(p.PeerRK))
+		[]byte{}, p.KEL, p.Keys, p.ContextID, []byte{}, []byte{}, p.MsgID, nilIfEmpty(p.PeerRK), refArg(delegate), refArg(attsRef))
 	return err
 }
 
@@ -201,11 +217,16 @@ func (t *Tx) GetPending(ix string) (*PendingItem, error) {
 
 // GetPending returns one held item, or ErrNotFound.
 func (s *Store) GetPending(ix string) (*PendingItem, error) {
-	return getPending(s.db, ix)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return getPending(tx, ix)
 }
 
 func getPending(e execer, ix string) (*PendingItem, error) {
-	p, err := scanPending(e.QueryRow(`SELECT `+pendingColumns+` FROM pending WHERE ix=?`, ix))
+	p, err := scanPending(e.QueryRow(`SELECT `+pendingRead+` FROM pending WHERE ix=?`, ix))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -243,12 +264,15 @@ func (t *Tx) AppendPendingFollowup(ix string, f PendingFollowup, max int) error 
 	if err != nil {
 		return err
 	}
-	sealed, err := b.putText(ColPendingFollowups, string(plain))
+	// The list is a new item; the one it replaces loses this reference.
+	ref, err := t.tx.putBlob(b, plain)
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.Exec(`UPDATE pending SET followups=? WHERE ix=?`, sealed, ix)
-	return err
+	if _, err = t.tx.Exec(`UPDATE pending SET followups=?, followups_ref=? WHERE ix=?`, []byte{}, refArg(ref), ix); err != nil {
+		return err
+	}
+	return t.tx.releaseRefs(ix, p.followupsRef)
 }
 
 // DeletePending removes a held item inside the transaction and reports
@@ -256,15 +280,32 @@ func (t *Tx) AppendPendingFollowup(ix string, f PendingFollowup, max int) error 
 // stored still needs the key (ReleaseDEK); an approval uses TakePending,
 // which keeps the key for the interaction.
 func (t *Tx) DeletePending(ix string) (bool, error) {
-	res, err := t.tx.Exec(`DELETE FROM pending WHERE ix=?`, ix)
+	ok, err := deletePendingRow(t.tx, ix)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
 	if _, err := releaseDEK(t.tx, ix); err != nil {
 		return false, err
 	}
-	return n > 0, nil
+	return ok, nil
+}
+
+// deletePendingRow deletes held item ix and the references it holds to its
+// payload items (connectivity v2 4.4.5 item 12), and reports whether it was
+// there. An approval's interaction, created in the same transaction, takes
+// over the items it stores again (TakePending).
+func deletePendingRow(w *wtx, ix string) (bool, error) {
+	var d, a, f sql.NullInt64
+	switch err := w.QueryRow(`SELECT delegate_ref, attachments_ref, followups_ref FROM pending WHERE ix=?`, ix).Scan(&d, &a, &f); {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if _, err := w.Exec(`DELETE FROM pending WHERE ix=?`, ix); err != nil {
+		return false, err
+	}
+	return true, w.releaseRefs(ix, d, a, f)
 }
 
 // DeletePending removes a held item and reports whether it existed.
@@ -280,7 +321,7 @@ func (s *Store) DeletePending(ix string) (bool, error) {
 
 // ListPending returns every held item, oldest first.
 func (s *Store) ListPending() ([]*PendingItem, error) {
-	return s.queryPending(`SELECT ` + pendingColumns + ` FROM pending ORDER BY arrived_at, ix`)
+	return s.queryPending(`SELECT ` + pendingRead + ` FROM pending ORDER BY arrived_at, ix`)
 }
 
 // ExpiredPending returns the held items that arrived before cutoff (unix ms).
@@ -289,7 +330,7 @@ func (s *Store) ListPending() ([]*PendingItem, error) {
 // it, and an item left out here would never expire and would hold a place
 // in the queue for ever.
 func (s *Store) ExpiredPending(cutoff int64) ([]*PendingItem, error) {
-	return s.readPending(true, `SELECT `+pendingColumns+` FROM pending WHERE arrived_at < ? ORDER BY arrived_at`, cutoff)
+	return s.readPending(true, `SELECT `+pendingRead+` FROM pending WHERE arrived_at < ? ORDER BY arrived_at`, cutoff)
 }
 
 // queryPending reads the held items q selects. One whose data key is gone
@@ -301,7 +342,12 @@ func (s *Store) queryPending(q string, args ...any) ([]*PendingItem, error) {
 // readPending is queryPending; keyless keeps an item whose data key is gone,
 // its content left empty.
 func (s *Store) readPending(keyless bool, q string, args ...any) ([]*PendingItem, error) {
-	rows, err := s.db.Query(q, args...)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +365,7 @@ func (s *Store) readPending(keyless bool, q string, args ...any) ([]*PendingItem
 	}
 	out := items[:0]
 	for _, p := range items {
-		switch err := openPending(s.db, p); {
+		switch err := openPending(tx, p); {
 		case errors.Is(err, ErrContentGone) && keyless:
 			p.Delegate, p.Attachments, p.Followups, p.sealedAtts, p.sealedFollowups = nil, nil, nil, "", ""
 		case errors.Is(err, ErrContentGone):

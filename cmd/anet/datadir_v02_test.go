@@ -60,7 +60,7 @@ func writeEarlierStore(t *testing.T, l daemon.Layout) {
 }
 
 // core CORE-V4 (revision 5) through the binary: in a data directory a newer
-// anet wrote — its interactions.db has a user_version above 4 — `anet
+// anet wrote — its interactions.db has a user_version above 5 — `anet
 // daemon` and `anet up` print datadir_too_new, whose next step is to
 // upgrade and keep the directory, exit 1, and write nothing there.
 func TestAnetDaemonRefusesANewerDataDir(t *testing.T) {
@@ -71,7 +71,7 @@ func TestAnetDaemonRefusesANewerDataDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`PRAGMA user_version = 5`); err != nil {
+	if _, err := db.Exec(`PRAGMA user_version = 6`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

@@ -374,11 +374,17 @@ func (s *Store) pruneBatch(now int64, level ClockLevel, r Retention, cur *pruneC
 
 // deleteTasks deletes the tasks ids whole (FS-L8): the key a local end kept for one (CauseRetention),
 // their attachments, messages and rows, and then their data keys, except one a held delegation of the
-// same id still keeps its content under. It reports the rows deleted.
-func deleteTasks(e execer, ids []any) (Pruned, error) {
+// same id still keeps its content under, or a queued row. A task whose key goes loses every payload
+// item with it; one whose key stays loses the references the deleted rows held (connectivity v2
+// 4.4.5 item 12). It reports the rows deleted.
+func deleteTasks(w *wtx, ids []any) (Pruned, error) {
 	var n Pruned
 	in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
-	if _, err := deleteIXKeysOf(e, in, ids); err != nil {
+	if _, err := deleteIXKeysOf(w, in, ids); err != nil {
+		return n, err
+	}
+	refs, err := taskRefs(w, in, ids)
+	if err != nil {
 		return n, err
 	}
 	for _, d := range []struct {
@@ -389,7 +395,7 @@ func deleteTasks(e execer, ids []any) (Pruned, error) {
 		{`DELETE FROM message WHERE interaction_id IN ` + in, &n.Messages},
 		{`DELETE FROM interaction WHERE id IN ` + in, &n.Interactions},
 	} {
-		res, err := e.Exec(d.q, ids...)
+		res, err := w.Exec(d.q, ids...)
 		if err != nil {
 			return n, err
 		}
@@ -397,10 +403,57 @@ func deleteTasks(e execer, ids []any) (Pruned, error) {
 			return n, err
 		}
 	}
-	_, err := e.Exec(`DELETE FROM ix_dek WHERE ix IN `+in+`
+	if _, err := w.Exec(`DELETE FROM ix_dek WHERE ix IN `+in+`
 	   AND NOT EXISTS (SELECT 1 FROM pending p WHERE p.ix = ix_dek.ix)
-	   AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.ix = ix_dek.ix)`, ids...)
-	return n, err
+	   AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.ix = ix_dek.ix)`, ids...); err != nil {
+		return n, err
+	}
+	for _, id := range ids {
+		ix := id.(string)
+		var one int
+		switch err := w.QueryRow(`SELECT 1 FROM ix_dek WHERE ix=?`, ix).Scan(&one); {
+		case errors.Is(err, sql.ErrNoRows):
+			err = w.purgeBlobs(ix)
+		case err == nil:
+			err = w.releaseRefs(ix, refs[ix]...)
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// taskRefs reads the payload items the rows of the tasks ids reference, by task.
+func taskRefs(w *wtx, in string, ids []any) (map[string][]sql.NullInt64, error) {
+	out := map[string][]sql.NullInt64{}
+	for _, q := range []string{
+		`SELECT id, goal_ref FROM interaction WHERE id IN ` + in,
+		`SELECT id, request_doc_ref FROM interaction WHERE id IN ` + in,
+		`SELECT id, result_ref FROM interaction WHERE id IN ` + in,
+		`SELECT interaction_id, body_ref FROM message WHERE interaction_id IN ` + in,
+		`SELECT interaction_id, data_ref FROM attachment WHERE interaction_id IN ` + in,
+	} {
+		rows, err := w.Query(q, ids...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var ix string
+			var ref sql.NullInt64
+			if err := rows.Scan(&ix, &ref); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if ref.Valid {
+				out[ix] = append(out[ix], ref)
+			}
+		}
+		if err := closeRows(rows); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // CountNewlyDeletable is how many finished tasks the sweep at now would delete under the setting next
