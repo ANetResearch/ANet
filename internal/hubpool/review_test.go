@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -463,4 +464,53 @@ func TestRefusedSubscriptionFallsBackToLongPoll(t *testing.T) {
 	eventually(t, "subscribed once accepted", func() bool { return h.Ch.Subscribed(id.AID()) })
 	h.Enqueue(id.AID(), []byte("env-2"), nil, nil)
 	eventually(t, "delivered", func() bool { return len(id.mailIDs()) == 2 })
+}
+
+// (rev 5, 3.3.4) A standby answers kel:push with unknown_aid for an AID not registered there,
+// also when it took the extension: the queued KEL is done, not refused, and the registration is
+// posted again, once the witness has a notice about the new tip, to confirm the extension.
+func TestKELPushUnknownAIDIsDoneAndRegistrationReposted(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	for _, n := range f.names {
+		f.serve(n, f.names, "")
+	}
+	p := startPool(t, fastQueues(f.options()), true)
+	eventually(t, "a roster", func() bool { return p.Status().Roster != nil })
+	id := newFakeID(t, "default", "https://hub1.test", f.hubs["hub1.test"].HubAID())
+	f.hubs["hub1.test"].Register(id.c.KEL())
+	v := attach(t, p, id)
+	sb := f.hubs["hub2.test"]
+	eventually(t, "the standby", func() bool { return sb.Ch.Subscribed(id.AID()) })
+	posts := func() int {
+		var n int
+		sb.Locked(func(h *hubpooltest.Hub) { n = h.StandbyPosts })
+		return n
+	}
+	before := posts()
+	// The key event: until the witness gives a notice about the new tip no registration goes.
+	id.mu.Lock()
+	id.materialErr = errors.New("no notice about the tip yet")
+	id.mu.Unlock()
+	body, _ := json.Marshal(hubapi.KELPushRequest{AID: id.AID(), KEL: hubapi.B64(id.material.KEL)})
+	done, dropped := p.cnt.get(cntQueueDone), p.cnt.get(cntQueueDropped)
+	if err := v.Publish(nodesvc.Publication{Kind: nodesvc.PublishKEL, Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the KEL push done", func() bool { return p.cnt.get(cntQueueDone) > done })
+	if p.cnt.get(cntQueueDropped) != dropped {
+		t.Fatal("unknown_aid from kel:push was counted as a refusal")
+	}
+	sb.Locked(func(h *hubpooltest.Hub) {
+		if h.KELPushes == 0 {
+			t.Fatal("no KEL push reached the standby")
+		}
+	})
+	time.Sleep(150 * time.Millisecond)
+	if posts() != before {
+		t.Fatal("a registration went without a notice about the new tip")
+	}
+	id.mu.Lock()
+	id.materialErr = nil
+	id.mu.Unlock()
+	eventually(t, "the registration re-posted", func() bool { return posts() > before && p.cnt.get(cntStandbyRepost) >= 1 })
 }

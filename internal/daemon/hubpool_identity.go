@@ -274,7 +274,13 @@ func (p *poolIdentity) StandbyMaterial() (nodesvc.StandbyMaterial, error) {
 	if len(ks) == 0 {
 		return nodesvc.StandbyMaterial{}, errors.New("anet: key ring has no signed set")
 	}
-	kel, err := identity.MarshalKEL(d.self.Accepted())
+	accepted := d.self.Accepted()
+	if len(accepted) == 0 || n.Body.Seq != uint64(len(accepted)-1) {
+		// After a key event the registration waits for the witness's notice about the new tip
+		// (3.3.6 check 4a; rev 5, 3.3.4): the pool posts it again when that notice arrives.
+		return nodesvc.StandbyMaterial{}, errors.New("anet: the witness has not yet given a notice about the current key event")
+	}
+	kel, err := identity.MarshalKEL(accepted)
 	if err != nil {
 		return nodesvc.StandbyMaterial{}, err
 	}
