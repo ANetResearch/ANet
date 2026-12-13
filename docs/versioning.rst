@@ -21,19 +21,18 @@ A release is made of four components, each with its own number.
    :widths: 26 20 54
 
    * - Component
-     - Release 0.3
+     - Release 0.4
      - Content
    * - ANetCore
-     - v0.16.2
-     - The protocol and cryptography kernel (Go module). ``ANet`` requires this version in its
-       ``go.mod``. ANetHub 0.3.3 is built with v0.16.1, which differs from v0.16.2 only in the
-       entries of the wire registry that ``anet`` 0.3.9 added.
+     - v0.17.4
+     - The protocol and cryptography kernel (Go module). ``ANet`` and ANetHub require this version
+       in their ``go.mod``.
    * - ``anet``
-     - 0.3.9
-     - The node program: daemon, command line, MCP server and local interfaces.
+     - 0.4.0
+     - The node program: node process, daemon, command line, MCP server and local interfaces.
    * - ANetHub
-     - 0.3.3
-     - The hub and the operator console.
+     - 0.4.0
+     - The hub, its edge listener and relay, and the operator console.
    * - ANetLink
      - 0.2.0
      - The bridge to local devices and services. It speaks the C1 interface, version 1.

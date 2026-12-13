@@ -9,10 +9,7 @@
 // by one (rule 7): a party whose persisted key state has a lower epoch discards it at start
 // (fedroster.StartKeyState).
 //
-// Until the owner has generated the production key, Keys is empty: such a binary accepts no
-// roster, keeps every identity on its home hub and registers no standby mailbox (the behaviour
-// of 3.4.2 after the expiry grace). Tests and lab builds supply their own keys through the hub
-// pool's options.
+// Tests and lab builds supply their own keys through the hub pool's options.
 package fedkeys
 
 import "crypto/ed25519"
@@ -20,8 +17,14 @@ import "crypto/ed25519"
 // Epoch is the key epoch of this binary (3.4.2 rule 7).
 const Epoch uint64 = 1
 
-// keys are the compiled federation public keys, at most fedroster.MaxCompiledKeys.
-var keys = [][]byte{}
+// keys are the compiled federation public keys, at most fedroster.MaxCompiledKeys. The federation
+// key was generated on the owner's Mac on 2026-12-13; its public key is
+// chiKW_AgFJeL3FJeaChmuP2CBCqLQis__9_PGrOAEqU (base64url), SHA-256
+// 17785c3decb8734ac0f5faf5732c4d4882ebeb5f4effbef9a9857926c7e0f354.
+var keys = [][]byte{{
+	0x72, 0x18, 0x8a, 0x5b, 0xf0, 0x20, 0x14, 0x97, 0x8b, 0xdc, 0x52, 0x5e, 0x68, 0x28, 0x66, 0xb8,
+	0xfd, 0x82, 0x04, 0x2a, 0x8b, 0x42, 0x2b, 0x3f, 0xff, 0xdf, 0xcf, 0x1a, 0xb3, 0x80, 0x12, 0xa5,
+}}
 
 // Keys returns the compiled federation public keys (a fresh slice).
 func Keys() []ed25519.PublicKey {

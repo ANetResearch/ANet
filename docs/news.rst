@@ -8,6 +8,57 @@ Release notes
    :depth: 2
 
 
+.. _news-0.4.0:
+
+ANet 0.4.0
+----------
+
+ANet 0.4.0 introduces connectivity v2. It consists of ``anet`` 0.4.0, ANetHub 0.4.0 and
+ANetCore v0.17.4, with go-iroh v0.6.1-anet.2 for the peer-to-peer endpoint; ANetLink v0.2.0 is
+unchanged. Both public hubs run 0.4.0. The data directory is converted at the first start and
+cannot be used by 0.3 afterwards. See :ref:`upgrading-040`.
+
+One node process for every identity
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+One ``anet`` process per account and anet home now runs every enabled identity of that home.
+Each identity keeps its data directory, keys, store, control API, token and logs; the node adds
+the hub connections, the peer-to-peer endpoint and a control API of its own
+(``<home>/node/node.json``, ``anet node``). The first start migrates a 0.3.9 home. See
+:ref:`topics-node`.
+
+Hub connections, roster and standby mailboxes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* Mail, acknowledgements and delivery status arrive over WebSockets to each hub (push and watch)
+  instead of polling; long polling remains the fallback. Requests that serve every identity are
+  made once per hub.
+* The node reads the hub roster, signed by the offline federation key compiled into the binary,
+  from two hubs, and keeps the key state in ``<home>/node/hubs.json``.
+* Each identity registers a standby mailbox on another roster hub (``standby_hubs``, ``"auto"``
+  by default; ``[]`` turns it off), which takes its mail while the home hub cannot be reached.
+  ``anet hub standby`` manages the list.
+
+See :ref:`topics-hub-pool`.
+
+Direct delivery between nodes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A node delivers an envelope to a contact's node directly over QUIC when it can, first through a
+relay of its hubs and then on a direct path when the networks allow it; the hub mailbox remains
+the path of last resort. Peer-to-peer delivery is on by default. The locator travels only inside a
+contact capability given to peers on the allow or trust list, and relay admission uses anonymous
+tokens. ``anet node peer`` shows the endpoint and ``anet node rotate-peer-key`` replaces its key.
+See :ref:`topics-peer-to-peer`.
+
+Storage
+~~~~~~~
+
+Each payload of a task is stored once, encrypted under the task's data key, and the rows that
+carry it refer to it; the store's ``user_version`` is 5. The conversion at the first start needs
+free disk space of at least twice the size of the store.
+
+
 .. _news-0.3.9:
 
 ANet 0.3.9

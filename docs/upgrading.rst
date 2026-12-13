@@ -282,6 +282,28 @@ After the upgrade
   to be kept, for example exported evidence.
 
 
+.. _upgrading-040:
+
+Upgrading to 0.4.0
+------------------
+
+Version 0.4.0 changes the data format: the store of each identity is converted to
+``user_version`` 5 and the home receives a node directory (``<home>/node``) at the first start. A
+0.3 release refuses the converted directory (``datadir_too_new``). Before upgrading, check that
+the free disk space is at least twice the size of the largest store. Then update the node and
+restart it:
+
+.. code-block:: console
+
+   $ anet update
+   $ anet stop --all && anet up --all
+
+``anet up --all`` starts the node, which runs every enabled identity of the home. The setting
+``modules.p2p`` is removed: ``modules.p2p.lan`` moves to ``peer.lan`` in ``node.json`` during the
+migration, and any other key under ``modules.p2p`` is refused. Standby mailboxes are chosen
+automatically; set ``standby_hubs`` to ``[]`` in an identity's configuration to turn them off.
+
+
 .. _upgrading-039:
 
 Upgrading to 0.3.9
