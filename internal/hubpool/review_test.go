@@ -390,3 +390,20 @@ func mustKey(t *testing.T, u string) string {
 	}
 	return k
 }
+
+// Review L-8: a large row the poll does not return is deferred, never acknowledged.
+func TestLargeRowNotReturnedIsDeferred(t *testing.T) {
+	h := newTestHub(t)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	p := startPool(t, Options{}, true)
+	attach(t, p, id)
+	eventually(t, "a subscription", func() bool { return h.Ch.Subscribed(id.AID()) })
+	acks := h.Ch.Count(func(c *hubChannels) int { return c.Acks })
+	h.Ch.SendRaw(`{"t":"mail","aid":"` + id.AID() + `","items":[{"id":77,"at":1,"size":5000000}],"more":false}`)
+	eventually(t, "the announced row looked for", func() bool { return p.cnt.get(cntPushLargeGone) == 1 })
+	eventually(t, "the row deferred", func() bool { return h.Ch.Count(func(c *hubChannels) int { return c.Defers }) >= 1 })
+	if n := h.Ch.Count(func(c *hubChannels) int { return c.Acks }); n != acks {
+		t.Fatal("a row the poll did not return was acknowledged")
+	}
+}

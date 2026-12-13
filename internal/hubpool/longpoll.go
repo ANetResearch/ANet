@@ -86,9 +86,10 @@ func outerCapID(env []byte) []byte {
 }
 
 // fetchLarge fetches a row announced without its envelope by the signed poll
-// {"after_id": id-1, "limit": 1} and runs the pipeline on it. A returned row whose id is not the
-// announced one is discarded: the announced row is gone (SR-23), and its id is acknowledged so
-// that it leaves the flow-control window. A failed fetch defers the row.
+// {"after_id": id-1, "limit": 1} and runs the pipeline on it. When the poll does not return the
+// announced row, the row is deferred, not acknowledged (review L-8): an acknowledgement would let
+// the hub delete a row this node never saw; a row that is really gone (SR-23) is not offered
+// again. A failed fetch defers the row as well.
 func (h *hub) fetchLarge(ctx context.Context, s *subscription, it mailItem) decision {
 	h.p.cnt.inc(cntPushLarge)
 	cctx, cancel := context.WithTimeout(ctx, h.p.timing.LargeFetch)
@@ -105,7 +106,7 @@ func (h *hub) fetchLarge(ctx context.Context, s *subscription, it mailItem) deci
 	}
 	if len(resp.Messages) == 0 || resp.Messages[0].ID != int64(it.ID) {
 		h.p.cnt.inc(cntPushLargeGone)
-		return decision{id: it.ID, ack: true, item: ackItem{ID: it.ID}}
+		return decision{id: it.ID}
 	}
 	m := resp.Messages[0]
 	env, err := hubapi.DecodeB64(m.Envelope, -1)
