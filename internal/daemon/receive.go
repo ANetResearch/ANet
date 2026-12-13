@@ -279,6 +279,9 @@ type rxPath struct {
 	// issued is the capability this node issued that a direct delivery came
 	// under, as step 0 checked it (nil: none).
 	issued *interactions.IssuedCap
+	// outer is the envelope's outer as step 0 parsed it (nil: not parsed),
+	// so that step 1 does not parse a 4 MiB envelope a second time.
+	outer *seal.SealedEnvelope
 	// ack, when set, is called once step 10 has committed the envelope's
 	// business writes and replay row, before the side effects that follow
 	// the commit (running a capability, sending an answer), with the tok(1)
@@ -301,9 +304,12 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 	// steps after it need before the inner opens: whether the envelope is
 	// one-shot (outer key 8), and which capability of this node's it came
 	// under.
-	outer, err := seal.ParseOuter(env)
-	if err != nil {
-		return d.unopened(path, err)
+	outer := path.outer
+	if outer == nil {
+		var err error
+		if outer, err = seal.ParseOuter(env); err != nil {
+			return d.unopened(path, err)
+		}
 	}
 	oneShot := outer.Exp != nil
 	// Step 1a (the hub path) or step 0 (direct): the capability this node

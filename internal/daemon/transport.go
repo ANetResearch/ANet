@@ -143,6 +143,7 @@ func (d *Daemon) rxStep0(env []byte, path *rxPath) bool {
 	now := d.nowMS()
 	var key rxBucketKey
 	if outer, err := seal.ParseOuter(env); err == nil {
+		path.outer = outer
 		path.issued, key, _ = d.capUnder(outer, env, now)
 	}
 	return d.caps.rx.allow(key, now)
