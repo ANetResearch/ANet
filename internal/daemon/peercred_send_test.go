@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestPeerCredMsgOnRotation(t *testing.T) {
 	if got := prov.peerCredTargets(prov.nowMS()); len(got) != 1 || got[0] != req.AID() {
 		t.Fatalf("targets after the rotation: %v", got)
 	}
-	prov.broadcastPeerCred(ctx)
+	prov.broadcastPeerCred(ctx, true)
 	if n := counter(prov, cntPeerCredMsgSent); n != 1 {
 		t.Fatalf("anet.peercred/1 sent %d times (failed %d)", n, counter(prov, cntPeerCredMsgFailed))
 	}
@@ -99,5 +100,80 @@ func TestPeerCredChangeCoalesced(t *testing.T) {
 	s.mu.Unlock()
 	if !rot.After(first) {
 		t.Fatal("a rotation waited for the window")
+	}
+}
+
+// Review R-2: without a rotation anet.peercred/1 goes only to a holder that could no longer reach
+// the node with its PeerCred (another relay, or no relay and other direct addresses), at most once
+// per peerCredHolderEvery to each holder; a change of the direct addresses alone, with a relay,
+// sends nothing; a rotation sends regardless of the holder limit.
+func TestPeerCredChangeSendsOnlyForReachability(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	ctx := context.Background()
+	st := withStack(prov, endpointOf(1), relayTest, "8.8.8.8:4000")
+	allowPeers(t, prov, req.AID())
+	allowPeers(t, req, prov.AID())
+	now := prov.nowMS()
+	setGate(t, prov, req.AID(), gateYes, now)
+	g, _ := issueNow(t, prov, req.AID(), decContactPeer(now), now)
+	receiveGrant(t, req, prov, g, now)
+	tp := transportPart{req}
+	sent := func() uint64 { return counter(prov, cntPeerCredMsgSent) }
+
+	st.loc.Direct = []netip.AddrPort{netip.MustParseAddrPort("9.9.9.9:4000")} // direct only, with a relay
+	if got := prov.peerCredTargets(prov.nowMS()); len(got) != 0 {
+		t.Fatalf("a change of the direct addresses alone makes targets: %v", got)
+	}
+	st.loc.Relay = "https://relay2.test/"
+	prov.broadcastPeerCred(ctx, false)
+	if sent() != 1 {
+		t.Fatalf("a relay change sent %d", sent())
+	}
+	if err := req.pollOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if loc, ok := tp.PeerCred(prov.AID()); !ok || loc.Relay != "https://relay2.test/" {
+		t.Fatalf("the holder has %q %v", loc.Relay, ok)
+	}
+	st.loc.Relay = "https://relay3.test/" // within the holder's limit: nothing
+	if got := prov.peerCredTargets(prov.nowMS()); len(got) != 1 {
+		t.Fatalf("targets after another relay change: %v", got)
+	}
+	prov.broadcastPeerCred(ctx, false)
+	if sent() != 1 {
+		t.Fatal("a holder got a second change send within peerCredHolderEvery")
+	}
+	s := &prov.peer.send
+	s.mu.Lock()
+	s.sentTo[req.AID()] = time.Now().Add(-peerCredHolderEvery)
+	s.mu.Unlock()
+	prov.broadcastPeerCred(ctx, false)
+	if sent() != 2 {
+		t.Fatal("no send once the holder's limit passed")
+	}
+	st.loc.ID = endpointOf(2) // a rotation: at once, whatever the limit
+	prov.broadcastPeerCred(ctx, true)
+	if sent() != 3 {
+		t.Fatal("a rotation was held back by the holder limit")
+	}
+	if err := req.pollOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Without a relay the direct addresses are the only path: their change counts.
+	direct := func(a string) [][]byte {
+		b, err := seal.EncodeDirect(netip.MustParseAddrPort(a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [][]byte{b}
+	}
+	old := &seal.PeerCred{ID: idBytes(endpointOf(2)), Direct: direct("9.9.9.9:4000")}
+	fresh := &seal.PeerCred{ID: idBytes(endpointOf(2)), Direct: direct("9.9.9.9:4001")}
+	if credReaches(old, fresh) {
+		t.Fatal("without a relay, other direct addresses still count as reaching")
+	}
+	old.Relay, fresh.Relay = relayTest, relayTest
+	if !credReaches(old, fresh) {
+		t.Fatal("with the same relay, other direct addresses count as not reaching")
 	}
 }

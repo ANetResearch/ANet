@@ -48,9 +48,13 @@ endpoint and withdraws the old endpoint at every relay that admitted it. Each ho
 sends, at once, a message of type ``anet.peercred/1`` (no content, only a fresh contact capability
 with the new locator) to every contact that holds an unexpired locator from it and has shown that it
 understands such capabilities; other contacts receive the new locator with the next ordinary
-message. The same message goes when the endpoint's relay or public addresses change, to the
-contacts whose locator names the old ones, at most once every ten minutes per identity. A message
-of this type is accepted only from a peer on the allow list or trust list.
+message. The same message also goes, without a rotation, to the contacts that could no longer
+reach the endpoint with the locator they hold: when the endpoint's relay changes, or, for an
+endpoint without a relay, when its public addresses change. A change of the public addresses alone
+reaches contacts with the next ordinary message, since a contact that dials through the relay
+learns the current addresses there. Such a message goes at most once an hour per identity, changes
+within the hour being combined into one, and at most once a day to each contact. A message of this
+type is accepted only from a peer on the allow list or trust list.
 
 
 How a message chooses its path
