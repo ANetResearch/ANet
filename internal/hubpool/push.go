@@ -881,7 +881,12 @@ func (c *pushConn) decide(cs *connSub, d decision) {
 }
 
 // startLongPoll serves an identity beyond the connection's subscriptions by long poll.
+// It starts none when one already runs for the subscription (a fallback after a refused sub, then
+// sub_limit): one loop per identity and hub (review R-1).
 func (c *pushConn) startLongPoll(cs *connSub) {
+	if cs.lpCancel != nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	cs.lpCancel = cancel
 	safego.Go(cs.s.m.ctx, "hubpool.longpoll", func() { c.h.longPollLoop(ctx, cs.s) })
