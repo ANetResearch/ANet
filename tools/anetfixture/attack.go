@@ -5,7 +5,8 @@ package main
 //
 //	anetfixture seal       --home DIR --hub URL [--recipient-hub URL] --to AID [--type message|delegate] [--ix ID] [--text T]
 //	                       [--as AID] [--kel self|claimed] [--no-msg-id] [--metadata JSON]
-//	anetfixture relay-send --to AID --envelope B64|@FILE [--home DIR --hub URL [--recipient-home HUBAID]] [--p2p ADDR]
+//	anetfixture relay-send --to AID --envelope B64|@FILE [--home DIR --hub URL [--recipient-home HUBAID]]
+//	                       [--peer-key FILE --peer-at ENDPOINT@IP:PORT]
 //
 // seal builds a sealed envelope exactly as a daemon would (seal.Seal, the
 // recipient's key set from the hub, verified), except that it lets the
@@ -19,15 +20,23 @@ package main
 // relay-send delivers envelope bytes, sealed by anyone, on the paths a
 // daemon uses: POST /relay/send as a first contact of --home (a session it
 // opens with its relayauth v2 signature, the send under the session's MAC),
-// and the peer wire of an anetpeer process. Given both it hands the same bytes to
-// both at the same moment, which is SI-10's "one envelope over p2p and the
-// hub is processed once". An envelope captured earlier (anetpeer --tee-dir)
-// is a replay; the hub has no way to refuse it and is not asked to.
+// and the peer link (connectivity v2 4.1): a go-iroh connection made with the
+// node peer key in --peer-key (a node's peer.key) to the endpoint and direct
+// address in --peer-at, with the same responder a node runs. The receiving
+// node admits the connection only when one of its identities admits that
+// endpoint, so the key of a stranger's node is refused before any envelope is
+// read, and the key of a contact's node reaches the receive pipeline, which
+// judges the envelope as it judges one from the hub. Given both paths it hands
+// the same bytes to both at the same moment, which is SI-10's "one envelope
+// over p2p and the hub is processed once". The same envelope sent again is a
+// replay; the hub has no way to refuse it and is not asked to.
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -35,8 +44,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -48,12 +57,15 @@ import (
 	"github.com/ANetResearch/ANetCore/delegation"
 	"github.com/ANetResearch/ANetCore/evidence"
 	"github.com/ANetResearch/ANetCore/identity"
+	"github.com/ANetResearch/ANetCore/peerwire"
 	"github.com/ANetResearch/ANetCore/relayauth"
 	"github.com/ANetResearch/ANetCore/seal"
 	"github.com/ANetResearch/ANetCore/tsir"
 
 	"github.com/ANetResearch/ANet/internal/daemon"
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/peerlink"
 )
 
 // fixtureLifetimeMS is exp - ts of what seal builds. Shorter than a
@@ -430,10 +442,15 @@ type hubOutcome struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// p2pOutcome is what the receiving anetpeer answered to one delivery: OK
-// once its daemon acknowledged the envelope.
+// p2pOutcome is what the receiving node answered to one delivery over the
+// peer link: OK for an ack, which it gives once its receive pipeline decided
+// (accepted, a duplicate or refused); Code is the LinkAnswer code otherwise
+// (nack, busy, bad, unknown_to), and Error says why nothing was answered
+// (the connection was refused, no route).
 type p2pOutcome struct {
 	OK    bool   `json:"ok"`
+	DAck  bool   `json:"dack,omitempty"`
+	Code  uint64 `json:"code,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -558,65 +575,66 @@ func postRelay(c *identity.Controller, hub, hubAID, to, recipientHome string, en
 	return out
 }
 
-// peerFrame is the anetpeer peer-wire frame (tools/anetpeer, frame v3), the
-// fields a delivery uses. The envelope is base64url without padding.
-type peerFrame struct {
-	Op       string `json:"op"`
-	V        int    `json:"v"`
-	ID       string `json:"id,omitempty"`
-	To       string `json:"to,omitempty"`
-	Envelope string `json:"envelope,omitempty"`
-	Error    string `json:"error,omitempty"`
-}
-
-// peerWireVersion is the frame version anetpeer accepts.
-const peerWireVersion = 3
-
-// peerAddr splits an anetpeer address the way anetpeer does: tcp://host:port
-// or host:port is TCP, unix://path or anything with a slash a Unix socket.
-func peerAddr(a string) (network, addr string) {
-	switch {
-	case strings.HasPrefix(a, "tcp://"):
-		return "tcp", strings.TrimPrefix(a, "tcp://")
-	case strings.HasPrefix(a, "unix://"):
-		return "unix", strings.TrimPrefix(a, "unix://")
-	case strings.Contains(a, "/"):
-		return "unix", a
-	case strings.Contains(a, ":"):
-		return "tcp", a
-	default:
-		return "unix", a
+// parsePeerAt reads ENDPOINT@IP:PORT: the endpoint ID as anet node peer prints it (base32,
+// lower case, no padding) and one direct address of that node.
+func parsePeerAt(at string) (nodesvc.Locator, error) {
+	id, addr, ok := strings.Cut(at, "@")
+	if !ok {
+		return nodesvc.Locator{}, fmt.Errorf("--peer-at %q: want ENDPOINT@IP:PORT", at)
 	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(id))
+	if err != nil || len(raw) != len(nodesvc.EndpointID{}) {
+		return nodesvc.Locator{}, fmt.Errorf("--peer-at: %q is not an endpoint ID", id)
+	}
+	ap, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return nodesvc.Locator{}, fmt.Errorf("--peer-at: %v", err)
+	}
+	l := nodesvc.Locator{Profile: 1, Direct: []netip.AddrPort{ap}}
+	copy(l.ID[:], raw)
+	return l, nil
 }
 
-// deliverP2P hands the envelope to the anetpeer listening at addr, as
-// another peer would, and waits for its answer. That process hands it to
-// its daemon and answers only once the daemon acknowledged it (or refused
-// it for good), so OK means the receiving pipeline has decided.
-func deliverP2P(addr, to string, env []byte) *p2pOutcome {
-	network, a := peerAddr(addr)
-	c, err := net.DialTimeout(network, a, 8*time.Second)
+// readPeerKey reads a node's peer.key (ANetCore peerwire, strict).
+func readPeerKey(path string) (ed25519.PrivateKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := peerwire.UnmarshalPeerKeyFile(b)
+	if err != nil {
+		return nil, err
+	}
+	return f.PrivateKey(), nil
+}
+
+// deliverPeer hands the envelope over the peer link, as the node whose key it holds would: a
+// fresh endpoint with that key and the private ranges allowed (the joint run's nodes share one
+// host), one delivery, then the endpoint closes. A variable so that the unit test can stand in.
+var deliverPeer = func(key ed25519.PrivateKey, to nodesvc.Locator, toAID string, env []byte) *p2pOutcome {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	st := peerlink.New()
+	err := st.Start(ctx, nodesvc.PeerConfig{Key: key, LAN: true,
+		AdmittedConn: func(nodesvc.EndpointID) bool { return false }, // it receives nothing
+		AdmittedPair: func(nodesvc.EndpointID, string) bool { return false },
+		Inbound: func(context.Context, nodesvc.EndpointID, string, []byte) ([]byte, error) {
+			return nil, errors.New("not receiving")
+		},
+		Events: func(nodesvc.PeerEvent) {},
+	})
 	if err != nil {
 		return &p2pOutcome{Error: err.Error()}
 	}
-	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
-	f := peerFrame{Op: "send", V: peerWireVersion, ID: randomID("fixture-"), To: to,
-		Envelope: base64.RawURLEncoding.EncodeToString(env)}
-	if err := json.NewEncoder(c).Encode(f); err != nil {
+	defer st.Close()
+	dack, _, err := st.Deliver(ctx, to, toAID, env)
+	if err != nil {
+		if code, ok := peerlink.AnswerCode(err); ok {
+			return &p2pOutcome{Code: code, Error: err.Error()}
+		}
 		return &p2pOutcome{Error: err.Error()}
 	}
-	var reply peerFrame
-	if err := json.NewDecoder(c).Decode(&reply); err != nil {
-		return &p2pOutcome{Error: err.Error()}
-	}
-	if reply.Error != "" {
-		return &p2pOutcome{Error: reply.Error}
-	}
-	if reply.Op != "send" || reply.V != peerWireVersion {
-		return &p2pOutcome{Error: fmt.Sprintf("the peer answered op %q of frame version %d", reply.Op, reply.V)}
-	}
-	return &p2pOutcome{OK: true}
+	return &p2pOutcome{OK: true, DAck: len(dack) > 0}
 }
 
 // errPathFailed makes the exit status say a path did not take the envelope;
@@ -626,7 +644,7 @@ var errPathFailed = errors.New("a delivery path did not take the envelope (see t
 // cmdRelaySend delivers one envelope and prints what each path answered as
 // one JSON line: {"hub":{"code":200,"status":"queued","id":7},"p2p":{"ok":true}}.
 //
-// With both --hub and --p2p the two deliveries are prepared first and then
+// With both --hub and --peer-key the two deliveries are prepared first and then
 // released together, so the receiving daemon sees the same bytes from two
 // transports as close to the same moment as two processes can arrange.
 // The hub copy still waits in the mailbox until the next poll; the exact
@@ -636,7 +654,8 @@ func cmdRelaySend(args []string) error {
 	fs := flag.NewFlagSet("relay-send", flag.ExitOnError)
 	home := fs.String("home", "", "daemon data dir of the hub sender (opens the first-contact session; must be registered at --hub)")
 	hub := fs.String("hub", "", "hub URL: POST /relay/send there")
-	p2p := fs.String("p2p", "", "anetpeer peer address (socket path or tcp://host:port): deliver there too")
+	peerKey := fs.String("peer-key", "", "a node's peer.key: deliver over the peer link too, as that node's endpoint")
+	peerAt := fs.String("peer-at", "", "ENDPOINT@IP:PORT of the receiving node (anet node peer --json: endpoint_id, direct)")
 	to := fs.String("to", "", "recipient AID")
 	recipientHome := fs.String("recipient-home", "", "AID of the recipient's home hub when it is not --hub (X-ANet-Home)")
 	envArg := fs.String("envelope", "", "the envelope, standard base64, or @FILE holding it")
@@ -646,12 +665,25 @@ func cmdRelaySend(args []string) error {
 	if *to == "" {
 		return fmt.Errorf("--to is required")
 	}
-	if *hub == "" && *p2p == "" {
-		return fmt.Errorf("--hub, --p2p or both: there is no path to deliver on")
+	if *hub == "" && *peerKey == "" {
+		return fmt.Errorf("--hub, --peer-key or both: there is no path to deliver on")
+	}
+	if (*peerKey == "") != (*peerAt == "") {
+		return fmt.Errorf("--peer-key and --peer-at go together")
 	}
 	env, err := readEnvelope(*envArg)
 	if err != nil {
 		return err
+	}
+	var pkey ed25519.PrivateKey
+	var ploc nodesvc.Locator
+	if *peerKey != "" {
+		if pkey, err = readPeerKey(*peerKey); err != nil {
+			return err
+		}
+		if ploc, err = parsePeerAt(*peerAt); err != nil {
+			return err
+		}
 	}
 	var c *identity.Controller
 	var hubAID string
@@ -678,12 +710,12 @@ func cmdRelaySend(args []string) error {
 			out.Hub = postRelay(c, *hub, hubAID, *to, *recipientHome, env)
 		}()
 	}
-	if *p2p != "" {
+	if pkey != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-release
-			out.P2P = deliverP2P(*p2p, *to, env)
+			out.P2P = deliverPeer(pkey, ploc, *to, env)
 		}()
 	}
 	close(release)
