@@ -22,9 +22,15 @@ func (d *Daemon) nodeStatusMembers(ctx context.Context, out map[string]any) {
 	out["hubs"] = d.statusHubs()
 }
 
-// statusHubs lists this identity's mailbox hubs. Until the node's hub pool carries the identity
-// (internal/hubpool), that is its home hub, polled by the 0.3.9 relay loop of this package.
+// statusHubs lists this identity's mailbox hubs: the hub pool's view while it carries the
+// identity (home and standby hubs with state and transport), else the home hub, polled by the
+// 0.3.9 relay loop of this package.
 func (d *Daemon) statusHubs() []nodesvc.IdentityHub {
+	if v := d.poolView(); v != nil {
+		if hs := v.Hubs(); len(hs) > 0 {
+			return hs
+		}
+	}
 	hubs := []nodesvc.IdentityHub{}
 	if u := d.config().HubURL; u != "" {
 		hubs = append(hubs, nodesvc.IdentityHub{URL: u, Role: "home", State: nodesvc.HubUnknown, Transport: "poll"})

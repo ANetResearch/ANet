@@ -85,6 +85,10 @@ type statusResult struct {
 // task shows (ENG-D1, DLV-W-21c). Versions whose queries fail for an hour
 // count as unknown (ENG-D5, verViews).
 func (d *Daemon) queryOutbox(ctx context.Context, row *interactions.OutboxRow, stored []interactions.OutboxVer, hub string) bool {
+	if d.watchOutbox(row, stored, hub) {
+		// The hub's watch channel carries the status now (hubpool_watch.go).
+		return false
+	}
 	now := d.nowMS()
 	views := d.verViews(row.ID, stored, hub, now)
 	keys := ackKeysOf(stored)
@@ -257,4 +261,15 @@ func decodeStatusAnswer(body []byte, vers []interactions.OutboxVer, keys []seal.
 		}
 	}
 	return res, invalid, false, nil
+}
+
+// setCheckAt moves row id's next status check to at (unix ms): the watch of a handed version
+// (hubpool_watch.go) holds the schedule while it is open and releases it when it ends.
+func (d *Daemon) setCheckAt(id int64, checkN int, at uint64) {
+	err := d.ix.Update(func(tx *interactions.Tx) error {
+		return tx.NoteOutboxCheck(id, interactions.OutboxCheck{CheckAt: int64(at), CheckN: checkN})
+	})
+	if err != nil && !errors.Is(err, interactions.ErrNotFound) {
+		d.countErr(cntDAckStatusError, err)
+	}
 }

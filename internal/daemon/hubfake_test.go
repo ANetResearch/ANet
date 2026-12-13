@@ -67,6 +67,7 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/hubpool/hubpooltest"
 )
 
 // fakeHubAgent is one registered agent's row in the fake registry.
@@ -179,6 +180,11 @@ type fakeHub struct {
 	// /relay/send answers recipient_quiet from, so a fake without it makes
 	// the whole liveness contract invisible on this side.
 	lastSeen map[string]time.Time
+
+	// push is the push and watch channels of hub wire 4 (hubfake_push_test.go), nil when the
+	// fake has none; with them it also takes requests that declare wire 4, as a hub of
+	// ANetHub 0.4 takes wire 3 and 4.
+	push *hubpooltest.Channels
 
 	// wire is the X-ANet-Wire version this hub states (default 2). Setting
 	// it to 1 makes the fake answer like a pre-wire-2 hub.
@@ -621,6 +627,8 @@ func relayPollTriesFor(url, aid string) int {
 
 func (h *fakeHub) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+hubapi.PushPath, h.hPush)
+	mux.HandleFunc("GET "+hubapi.WatchPath, h.hWatch)
 	mux.HandleFunc("POST /register", h.hRegister)
 	mux.HandleFunc("POST /agents/{aid}/deregister", h.hDeregister)
 	mux.HandleFunc("POST /agents/{aid}/visibility", h.hVisibility)
@@ -659,7 +667,7 @@ func (h *fakeHub) handler() http.Handler {
 			rec.body = body
 		}
 		h.mu.Lock()
-		wire, cookie := h.wire, h.setCookie
+		wire, cookie, wire4 := h.wire, h.setCookie, h.push != nil
 		if h.dateFn != nil {
 			w.Header().Set("Date", h.dateFn().UTC().Format(http.TimeFormat))
 		}
@@ -675,6 +683,7 @@ func (h *fakeHub) handler() http.Handler {
 		relay := strings.HasPrefix(r.URL.Path, "/relay/")
 		declared, err := strconv.Atoi(r.Header.Get(hubapi.WireVersionHeader))
 		switch {
+		case wire4 && declared == 4:
 		case wire >= 3 && err == nil && declared > wire:
 			fakeHubRefuse(w, http.StatusBadRequest, "wire_too_new", nil)
 			return
@@ -1891,6 +1900,7 @@ func (h *fakeHub) hRelaySend(w http.ResponseWriter, r *http.Request) {
 		id: h.nextID, toAID: outer.To, payload: env, rid: rid, digest: digest,
 		createdAt: time.Now().UTC().Format(time.RFC3339Nano),
 	})
+	h.notifyPushLocked(outer.To)
 	answer(hubapi.RelayQueued, rid)
 }
 

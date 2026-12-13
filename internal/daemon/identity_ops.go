@@ -47,6 +47,7 @@ import (
 	"github.com/ANetResearch/ANet/internal/a2ashape"
 	"github.com/ANetResearch/ANet/internal/evtypes"
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
 )
 
@@ -1402,6 +1403,11 @@ func (d *Daemon) pushKELTo(ctx context.Context, hubURL string, seq uint64) bool 
 	if err := d.hubPost(ctx, hubURL, hubapi.KELPushPath, hubapi.KELPushRequest{AID: d.AID(), KEL: hubapi.B64(kel)}, &out); err != nil {
 		d.logOnce("kel-push:"+hubURL, "anet: push the key history to %s: %v (anet keeps trying)", hubURL, err)
 		return false
+	}
+	if strings.TrimRight(hubURL, "/") == strings.TrimRight(d.config().HubURL, "/") {
+		if b, err := json.Marshal(hubapi.KELPushRequest{AID: d.AID(), KEL: hubapi.B64(kel)}); err == nil {
+			d.poolPublish(nodesvc.Publication{Kind: nodesvc.PublishKEL, Body: b})
+		}
 	}
 	return out.AID == d.AID() && out.Seq >= seq
 }

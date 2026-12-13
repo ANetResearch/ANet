@@ -1575,6 +1575,7 @@ func (d *Daemon) commitRx(m *rxMsg, fn func(*interactions.Tx) error) rxResult {
 			if _, err := tx.PutHeldGrant(*m.grant); err != nil {
 				return err
 			}
+			d.noteHeldMbox(*m.grant) // Grant key 8 (hubpool_send.go)
 		}
 		// A message from the peer of a task this node asked for confirms
 		// its delegation, in the same transaction (ENG §4.7 item 2,

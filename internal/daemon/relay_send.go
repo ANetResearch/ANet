@@ -37,6 +37,9 @@ import (
 // was queued at when that is another (ViaHub, an AID), and whether the
 // recipient has stopped collecting its mail.
 type relaySendResult struct {
+	// Hub is the hub the envelope was handed to (the pool may choose another than the home
+	// hub, 3.3.4); the status of the version is asked there.
+	Hub    string
 	Status string
 	RID    [hubapi.RIDLen]byte
 	HasRID bool
@@ -55,8 +58,7 @@ type relaySendResult struct {
 // session is errSessionUnavailable. Any other refusal is a *hubError of
 // path /relay/send.
 func (d *Daemon) relaySendV3(ctx context.Context, env []byte, choice AccessChoice) (res relaySendResult, handed bool, err error) {
-	hub := strings.TrimRight(d.config().HubURL, "/")
-	if hub == "" {
+	if strings.TrimRight(d.config().HubURL, "/") == "" {
 		return res, false, errors.New("anet: no hub configured")
 	}
 	access, outer, err := outerAccess(env)
@@ -67,9 +69,19 @@ func (d *Daemon) relaySendV3(ctx context.Context, env []byte, choice AccessChoic
 	if !choice.Send || choice.Kind != kind {
 		return res, false, fmt.Errorf("anet: the envelope goes under access kind %d, not the kind %d chosen", kind, choice.Kind)
 	}
+	// The hub this attempt goes through (3.3.4 step 1).
+	hub, err := d.sendHub(kind)
+	if err != nil {
+		return res, false, err
+	}
 	home := choice.Home
+	var mbox []string
 	if kind == seal.AccessKindSession {
 		home = d.kindZeroHome(outer.To, choice.HintHome)
+	} else {
+		// X-ANet-Home: the recipient's home, or a standby of Grant key 8 (3.3.4 step 3).
+		mbox = d.mboxOf(choice.Cap, outer.To)
+		home = d.homeHint(outer.To, home, mbox)
 	}
 	if !identity.ValidAID(home) {
 		// A hint that is not an AID would be refused whole (400); without
@@ -106,6 +118,7 @@ func (d *Daemon) relaySendV3(ctx context.Context, env []byte, choice AccessChoic
 		tctx, got := hubapi.TraceHanded(req.Context())
 		rep := d.hubExchange(req.WithContext(tctx), hub, hubapi.RelaySendPath, int(kind))
 		handed = handed || got()
+		d.reportSend(hub, rep.Status)
 		if rep.Status == 0 {
 			if rep.Local {
 				return res, handed, rep.Err
@@ -116,9 +129,13 @@ func (d *Daemon) relaySendV3(ctx context.Context, env []byte, choice AccessChoic
 			return res, handed, we
 		}
 		if rep.Status == http.StatusOK {
-			return parseRelaySendAnswer(rep.Body), handed, nil
+			d.noteSendOutcome(outer.To, mbox, true, "")
+			out := parseRelaySendAnswer(rep.Body)
+			out.Hub = hub
+			return out, handed, nil
 		}
 		herr := newHubError(hubapi.RelaySendPath, rep)
+		d.noteSendOutcome(outer.To, mbox, false, herr.reason)
 		if sess != nil && attempt == 0 && rep.Status == http.StatusUnauthorized && herr.reason == "session_invalid" {
 			// The hub restarted, or dropped the session: once more under a
 			// new one (SSR-D27).

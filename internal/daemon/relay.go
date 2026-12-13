@@ -487,7 +487,7 @@ func (d *Daemon) startRelayLoop(hubURL string) {
 	loopCtx, cancel := context.WithCancel(d.ctx)
 	d.relayStop = cancel
 	d.mu.Unlock()
-	d.goBackground(func() { d.relayLoop(loopCtx) })
+	d.goBackground(func() { d.receiveLoop(loopCtx, hubURL) })
 }
 
 func (d *Daemon) relayLoop(ctx context.Context) {
@@ -528,6 +528,11 @@ func (d *Daemon) relayLoop(ctx context.Context) {
 // intentionally swallowed (freshness is best-effort; the background loop retries).
 func (d *Daemon) pollFresh(ctx context.Context) {
 	if d.config().HubURL == "" || !d.joinRegistered() {
+		return
+	}
+	if d.poolView() != nil {
+		// The node's hub pool delivers as rows arrive (push or long poll): a poll here would
+		// only race it for the same rows.
 		return
 	}
 	if !d.pollMu.TryLock() {
@@ -692,7 +697,16 @@ func (d *Daemon) drainInputs() (uint64, kidSet) {
 	if hub == "" {
 		return math.MaxUint64, nil
 	}
-	keys := map[string]bool{strings.TrimRight(hub, "/"): true}
+	keys := map[string]bool{}
+	if pk := d.poolDrainKeys(); pk != nil {
+		// The pool serves the mailboxes: every mailbox hub of the identity, home and standbys,
+		// must have drained (3.3.4).
+		for _, k := range pk {
+			keys[k] = true
+		}
+	} else {
+		keys[strings.TrimRight(hub, "/")] = true
+	}
 	for _, old := range d.drainingHubs() {
 		keys[strings.TrimRight(old, "/")] = true
 	}

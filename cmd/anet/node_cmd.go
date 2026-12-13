@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/daemon"
+	"github.com/ANetResearch/ANet/internal/hubpool"
 	"github.com/ANetResearch/ANet/internal/node"
 )
 
@@ -85,6 +86,9 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	defer stop()
 	code, err := node.Run(ctx, node.Options{
 		Layout: nl, Requested: []string{name}, All: flags["all"] == "true", Supervisor: sup,
+		// The hub pool (connectivity v2 3.3): push connections to the identities' mailbox hubs,
+		// the roster under the compiled federation keys, standby mailboxes.
+		Hubs: hubpool.New(hubpool.Options{}),
 		// The banner (AID, control address) is for a terminal: under a service manager it would
 		// go to the journal (security review F-9).
 		Ready: func(n *node.Node) {
@@ -393,6 +397,16 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 			fmt.Fprintln(w, "hubs      each identity polls its home hub itself (no hub pool in this build)")
 		}
 		hubs, _ := pool["hubs"].([]any)
+		if a, _ := pool["available"].(bool); a {
+			if r, ok := pool["roster"].(map[string]any); ok {
+				fmt.Fprintf(w, "roster    seq %v, %v hubs, valid %v\n", r["seq"], r["hubs"], r["valid"])
+			} else {
+				fmt.Fprintln(w, "roster    none held")
+			}
+			if len(hubs) == 0 {
+				fmt.Fprintln(w, "hubs      no hub connection (no running identity has a hub)")
+			}
+		}
 		for _, x := range hubs {
 			m, _ := x.(map[string]any)
 			fmt.Fprintf(w, "hub       %v  %v  %v\n", m["url"], m["state"], m["transport"])

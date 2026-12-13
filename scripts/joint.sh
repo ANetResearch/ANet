@@ -960,8 +960,10 @@ if [ "$CANARY" != 0 ]; then
   fi
 fi
 
-# The hub, on an empty data directory.
-( cd "$RUN" && exec setsid "$BIN/anet-hub" --addr "$HUB_ADDR" --data "$RUN/hub" ) >"$RUN/hub.log" 2>&1 </dev/null 9>&- &
+# The hub, on an empty data directory. Its public URL is the authority the push channel accepts in
+# a subscription (connectivity v2 3.1.3): nodes that reach it at another address (section C's tap)
+# are refused the subscription and fetch their mail by long poll.
+( cd "$RUN" && exec setsid "$BIN/anet-hub" --addr "$HUB_ADDR" --data "$RUN/hub" --public-url "$HUB_URL" ) >"$RUN/hub.log" 2>&1 </dev/null 9>&- &
 for _ in $(seq 1 40); do curl -sf -m 2 "$HUB_URL/healthz" >/dev/null 2>&1 && break; sleep 0.25; done
 "$BIN/anet-hub" --data "$RUN/hub" admission open >/dev/null 2>&1
 curl -sf -m 5 "$HUB_URL/healthz" >/dev/null && ok "hub up on an empty data directory" \
@@ -1441,6 +1443,71 @@ if wait_up "$RC" 30; then
 else
   no "the requester will not restart: $(tail -3 "$REQ/.anet/daemon.log" 2>/dev/null)"
 fi
+
+hd "P1  push delivery — the hub connection is a push subscription (connectivity v2 3.1)"
+# The node's hub pool holds one WebSocket per hub (/v4/push, subprotocol anet.push.v4) and the hub
+# sends each envelope as soon as it accepts it; anet status --json lists each mailbox hub of an
+# identity with its role, state and transport. The stranger has no peer transport, so its calls and
+# the provider's answers to it cross the hub both ways.
+home_hub(){ ctl "$1" /status '{}' | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {}
+h = [x for x in ((d.get("hubs") if isinstance(d, dict) else None) or []) if x.get("role") == "home"]
+print("%s %s" % (h[0].get("transport", ""), h[0].get("state", "")) if h else "")'; }
+for n in prov str; do
+  T=""
+  for ((i = 0; i < 40; i++)); do T=$(home_hub "$n"); [ "$T" = "push up" ] && break; sleep 0.5; done
+  [ "$T" = "push up" ] && ok "$n: the home hub is up over push" \
+    || no "$n: the home hub is '${T:-not listed}', expected 'push up'"
+done
+peer_allow "$PROV/.anet" "$STR_AID"
+T0=$(date +%s%N)
+PIX=$(delegate_cap str org.info '{}')
+PEFF=$(result_of str "${PIX:-none}" 40)
+T1=$(date +%s%N)
+[ "$(printf '%s' "$PEFF" | jget status)" = OK ] \
+  && ok "a call through the hub ran in $(( (T1 - T0) / 1000000 )) ms, delivered both ways over push" \
+  || no "the call through the hub did not run: $(printf '%s' "$PEFF" | head -c 200)"
+
+hd "P2  delivery status over the watch channel (connectivity v2 3.2)"
+# Two seconds after the hand-over the sender's node opens /v4/watch for the message, on the
+# anonymous side, and the hub reports done with the recipient's delivery token; the sender's
+# status schedule waits for it and answers got. The receive counter dack-confirmed-watch counts
+# confirmations that came this way, watch-fallback the watches that ended in /relay/status.
+rx_of(){ ctl "$1" /status '{}' | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {}
+r = d.get("receive") if isinstance(d, dict) else None
+print((r or {}).get(sys.argv[1], 0))' "$2"; }
+W0=$(rx_of str dack-confirmed-watch); FB0=$(rx_of str watch-fallback)
+WIX=$(delegate_cap str org.info '{}')
+WEFF=$(result_of str "${WIX:-none}" 40)
+[ "$(printf '%s' "$WEFF" | jget status)" = OK ] || no "the watched call did not run: $(printf '%s' "$WEFF" | head -c 200)"
+# A call answered before the first status check is confirmed by its answer and needs no watch; the
+# calls of sections 6, 7 and P1 crossed the hub too, so the count over the run is what is checked.
+W1=$W0
+for ((i = 0; i < 20; i++)); do W1=$(rx_of str dack-confirmed-watch); [ "${W1:-0}" -gt "${W0:-0}" ] && break; sleep 0.5; done
+[ "${W1:-0}" -gt 0 ] && ok "the stranger learned $W1 deliveries over a watch in this run (the last call: $W0 → $W1)" \
+  || no "no delivery was confirmed over a watch in this run (dack-confirmed-watch $W1)"
+FB1=$(rx_of str watch-fallback)
+[ "${FB1:-0}" = "${FB0:-0}" ] && ok "no watch fell back to /relay/status" \
+  || note "watches that fell back to /relay/status: $FB0 → $FB1"
+python3 - "$PROV/.anet/peers.allow" "$STR_AID" <<'PY'
+import sys
+p, aid = sys.argv[1], sys.argv[2]
+lines = [l for l in open(p).read().splitlines() if l.strip() != aid]
+open(p, "w").write("".join(l + "\n" for l in lines))
+PY
+# Hub failover (standby mailboxes, sending through another hub, X-ANet-Home in turn) needs a roster,
+# whose hubs are https DNS names on port 443; loopback hubs cannot be roster hubs. It is covered by
+# the hub pool's tests against fake roster hubs and by the failover targets of the NAT lab.
+note "hub failover: needs roster hubs (https names on port 443); covered by internal/hubpool tests and the lab targets"
 
 if [ "$CANARY" != 0 ] && [ "$CANARY_RAN" = 1 ]; then
   hd "C′  SI-1 canary, searched again at the end of the run"

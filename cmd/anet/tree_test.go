@@ -36,6 +36,8 @@ var commandTree = []string{
 	"runner", "turn-mcp",
 	// 0.4.0 (connectivity v2, 3.5.5): the node process.
 	"node",
+	// 0.4.0 (connectivity v2, 3.5.5): standby hubs.
+	"hub",
 }
 
 // pendingCommands are the ux §4.2 commands this binary does not have yet, each with the work package

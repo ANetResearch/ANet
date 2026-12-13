@@ -264,6 +264,13 @@ type Daemon struct {
 	// nor lose one of the two (redteam F9).
 	cfgWrite  sync.Mutex
 	relayStop context.CancelFunc // cancels the currently-running relay poll loop, if any
+	// poolHubs is the node's hub pool as this identity sees it while attached in place of the
+	// relay poll loop (hubpool_identity.go); nil otherwise.
+	poolHubs nodesvc.IdentityHubs
+	// failover is the send-side state of 3.3.4 (hubpool_send.go).
+	failover failoverState
+	// watches are the outbox's open watch connections (hubpool_watch.go).
+	watches outboxWatches
 
 	// turnWake wakes whatever answers owed turns (TurnHost.Wake) the instant an inbound delegate/message
 	// lands (via the relay poll), instead of waiting for its next scan. Buffered (cap 1) so bursts

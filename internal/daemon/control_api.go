@@ -307,6 +307,7 @@ func (d *Daemon) ControlHandler(token string) http.Handler {
 	api.HandleFunc("POST /identity/deactivate", d.hIdentityDeactivate)
 	api.HandleFunc("POST /hub-register", d.hHubRegister)
 	api.HandleFunc("POST /hub-leave", d.hHubLeave)
+	api.HandleFunc("POST /hub-standby", d.hHubStandby)
 	api.HandleFunc("POST /accept", d.hAccept)
 	api.HandleFunc("POST /autoreply", d.moduleRoute("autoreply", "POST /autoreply"))
 	api.HandleFunc("POST /autoreply-test", d.moduleRoute("autoreply", "POST /autoreply-test"))

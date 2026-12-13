@@ -944,6 +944,7 @@ var knownFlags = map[string][]string{
 	"status":       {"json"},
 	"hub-register": {"name", "caps", "recovery-file", "new-recovery", "passphrase-later"}, // --token, --token-file, --accept-delegations: cli_removed (removed.go)
 	"hub-leave":    {},
+	"hub":          {"json"},
 	"peers":        {"json"},
 	"inbound":      {"cache-seconds"},
 	"pay":          {"option", "reject"},
@@ -1091,6 +1092,9 @@ func runClient(layout daemon.Layout, cmd string, rest []string, explicit bool) e
 		// joining one that has not admitted this node (LEC AD-8). Leaving
 		// the witness hub is refused: switching hubs is a key rotation.
 		return runHubLeave(c, rest)
+	case "hub":
+		// anet hub standby (connectivity v2 3.5.5): config.json standby_hubs, applied at once.
+		return runHubCommand(c, rest)
 	case "peers":
 		return runPeers(c, rest)
 	case "inbound":

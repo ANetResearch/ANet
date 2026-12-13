@@ -110,6 +110,10 @@ type HubIdentity interface {
 	// Sign signs one hub request with the identity's current KEL key and its per-hub RC1 clock.
 	// It refuses while the identity's key state does not allow signing (KEL D-1, deactivated).
 	Sign(req SignRequest) (Signature, error)
+	// NoteTSStale tells the identity that the hub with AID hubAID refused a signature as
+	// ts_stale and named floor (RC1): its clock for that hub moves above floor unless the floor
+	// is beyond what other hubs accept (false: do not retry).
+	NoteTSStale(hubAID string, floor uint64) bool
 	// Mail runs the identity's receive pipeline on one mailbox row (3.1.5, at the row's
 	// AcceptedAt) and returns the decision: ack (accepted or refused for good, with handle and
 	// dack when the pipeline gives them) or defer (refused for now). An item without Env is
@@ -119,12 +123,37 @@ type HubIdentity interface {
 	Cursor(hubAID string) uint64
 	// SetCursor moves the cursor forward (never back) and persists it.
 	SetCursor(hubAID string, after uint64) error
-	// Notice hands the identity a witness notice from its home hub (KEL D-50, 3.1.5); notices
-	// from standby hubs are not passed on.
-	Notice(hubAID string, notice []byte)
+	// Notice hands the identity a witness notice from its home hub (KEL D-50, 3.1.5): the
+	// NoticeWire bytes, or noticeErr (quarantine, not_admitted, not_witness) when the hub gave
+	// none. Notices from standby hubs are not passed on.
+	Notice(hubAID string, notice []byte, noticeErr string)
 	// Drained records a drained round at hub hubAID as of asOf (unix ms), for the epoch-key
 	// deletion rule (FS-K9 to FS-K11, 3.3.4).
 	Drained(hubAID string, asOf uint64)
+	// Held records that the row id at hub hubAID was deferred (kid is the outer kid of its
+	// envelope, nil when unknown), and Released that it is gone or acknowledged: the epoch-key
+	// deletion rule keeps every key a mailbox holds an envelope for (FS-K10).
+	Held(hubAID string, id uint64, kid []byte)
+	Released(hubAID string, id uint64)
+
+	// Context is the identity's context: it carries the identity's safego owner, so that the
+	// pool's work for this identity (its receive pipeline, its standby registrations) runs under
+	// it (SR-14), and it ends when the identity stops.
+	Context() context.Context
+	// QueueDir is the directory of the identity's per-hub persistent queues (<data>/hubq, 3.3.4).
+	QueueDir() string
+	// StandbyMaterial is what POST /v4/mailbox/standby carries (3.3.6): the identity's KEL, its
+	// current signed key set, its newest witness notice from the home hub and the key set's
+	// prev_seq. It fails while the identity has no notice or no key set.
+	StandbyMaterial() (StandbyMaterial, error)
+}
+
+// StandbyMaterial is the body of a standby registration (3.3.6), as raw bytes.
+type StandbyMaterial struct {
+	KEL     []byte // MarshalKEL of the identity's key history
+	Keys    []byte // the current SignedEncKeySet
+	Notice  []byte // NoticeWire from the home hub, at most NoticeMaxAge old
+	PrevSeq uint64
 }
 
 // MailItem is one mailbox row as a hub offered it (push frame `mail` item, or a long-poll row).
@@ -153,11 +182,101 @@ type MailDecision struct {
 	DAck    []byte // 80 bytes or nil
 }
 
-// IdentityHubs is the pool as one attached identity's daemon sees it. D2 adds what the outbox
-// needs (send-hub choice of 3.3.4, watches of 3.2, the shared HTTP clients).
+// IdentityHubs is the pool as one attached identity's daemon sees it: its mailbox hubs, the
+// send-hub choice of 3.3.4, the watches of 3.2 and the publications to its standby hubs.
 type IdentityHubs interface {
 	// Hubs lists this identity's mailbox hubs with role and state (anet status --json "hubs").
 	Hubs() []IdentityHub
+	// SendHub is the hub a send goes through now (3.3.4 step 1): the home hub when it is up or
+	// degraded; else the identity's standby hubs in order, node.json hubs.prefer, then any other
+	// roster mailbox hub that is up. A first contact (kind 0) needs a session at the home hub and
+	// is given only the home (ok false while the home is down: it waits).
+	SendHub(firstContact bool) (SendHub, bool)
+	// HubDown reports whether this node sees the hub with AID hubAID down (3.3.4 step 3).
+	HubDown(hubAID string) bool
+	// Report feeds the outcome of one HTTPS exchange the daemon had with a hub of the pool into
+	// that hub's health state (3.3.4).
+	Report(hubURL string, ok bool)
+	// Watch opens a watch connection for one handed row (3.2). It fails when no watch can be
+	// opened (the caller then uses POST /relay/status on its schedule).
+	Watch(ctx context.Context, req WatchRequest) (Watch, error)
+	// Publish queues a publication for every standby hub of the identity (3.3.4, SR-11): it is
+	// retried until each hub accepts it. The home hub is published to by the daemon itself.
+	Publish(p Publication) error
+	// RevocationPending reports whether a revocation of capID has not yet been confirmed by the
+	// standby hub with AID hubAID: an envelope from that hub under that capability is refused at
+	// step 0 (counter cap-revoked-pending-standby).
+	RevocationPending(hubAID string, capID []byte) bool
+}
+
+// SendHub is a hub a send may go through.
+type SendHub struct {
+	URL  string
+	AID  string
+	Role string // "home", "standby", "prefer" or "other"
+}
+
+// PublicationKind names a Publication.
+type PublicationKind uint8
+
+const (
+	// PublishKeys: POST /agents/{aid}/keys with Body the KeysPublishRequest JSON.
+	PublishKeys PublicationKind = iota + 1
+	// PublishKEL: POST /agents/kel:push with Body the KELPushRequest JSON.
+	PublishKEL
+	// PublishRevocations: POST /mailbox/revoke; CapIDs are the withdrawn capability ids.
+	PublishRevocations
+)
+
+// Publication is one publication that changes what a hub accepts for the identity.
+type Publication struct {
+	Kind   PublicationKind
+	Body   []byte   // PublishKeys, PublishKEL
+	CapIDs [][]byte // PublishRevocations
+}
+
+// WatchRequest opens a watch (3.2): the versions of one row handed to the hub at Hub (its API
+// URL), all queued at ViaHub ("" for that hub itself). Deadline is when the node closes the watch
+// in any case: 15 minutes after the hand-over.
+type WatchRequest struct {
+	Hub      string
+	Items    []WatchItem
+	ViaHub   string
+	Deadline time.Time
+}
+
+// WatchItem is one version: rid and handle, base64url without padding.
+type WatchItem struct {
+	RID    string
+	Handle string
+}
+
+// WatchStatusItem is one item of a status frame: state queued, done (with DAck) or unknown.
+type WatchStatusItem struct {
+	RID   string
+	State string
+	DAck  string
+}
+
+// WatchEnd says how a watch ended.
+type WatchEnd struct {
+	// Code is the WebSocket close code (0 when the connection failed without one).
+	Code int
+	// Fallback: the hub refused the watch or closed it early (4503, an error); the node uses
+	// POST /relay/status on its schedule.
+	Fallback bool
+}
+
+// Watch is one open watch connection.
+type Watch interface {
+	// Status delivers each status frame; it is closed when the watch ends.
+	Status() <-chan []WatchStatusItem
+	// Got confirms done items the node has processed (got frame).
+	Got(rids []string)
+	// Close closes the watch (code 1000). Idempotent.
+	Close()
+	// End is how the watch ended, valid once Status is closed.
+	End() WatchEnd
 }
 
 // IdentityHub is one mailbox hub of one identity.
@@ -167,7 +286,8 @@ type IdentityHub struct {
 	Role  string   `json:"role"` // "home" or "standby"
 	State HubState `json:"state"`
 	// Transport is how mail arrives from this hub: "push", "longpoll", "poll" (the 0.3.9 loop of
-	// internal/daemon) or "none".
+	// internal/daemon), "wire3" (the hub refused hub wire 4; the identity's daemon polls it over
+	// wire 3) or "none".
 	Transport string `json:"transport"`
 }
 
@@ -201,4 +321,36 @@ type HubStatus struct {
 	Transport  string    `json:"transport"`
 	Identities []string  `json:"identities,omitempty"` // names of the identities it carries
 	Roles      []string  `json:"roles,omitempty"`      // roster roles
+}
+
+// StandbyControl is the part of an identity's view that anet hub standby uses (3.5.5): the pool's
+// view implements it next to IdentityHubs.
+type StandbyControl interface {
+	// CheckStandby says why the hub at url cannot be one of this identity's standby hubs, nil
+	// when it can: a hub of the held roster with the role mailbox, other than the home hub and
+	// not excluded by node.json, while the home hub is itself a roster hub (3.3.2, 3.4.5).
+	CheckStandby(url string) error
+	// ApplyStandbys applies a changed standby_hubs at once: a hub that is no longer a standby is
+	// drained and left (POST /v4/mailbox/standby:leave), a new one is registered. It returns the
+	// outcome per hub.
+	ApplyStandbys(ctx context.Context) []StandbyChange
+	// Standbys lists this identity's standby hubs with their state and registration.
+	Standbys() []StandbyLine
+}
+
+// StandbyChange is the outcome of one registration or leave of ApplyStandbys.
+type StandbyChange struct {
+	URL     string `json:"url"`
+	AID     string `json:"aid,omitempty"`
+	Action  string `json:"action"`            // "registered" or "left"
+	Pending uint64 `json:"pending,omitempty"` // rows the hub deleted with the mailbox (left)
+	Error   string `json:"error,omitempty"`   // the action did not happen
+}
+
+// StandbyLine is one standby hub of an identity.
+type StandbyLine struct {
+	URL        string   `json:"url"`
+	AID        string   `json:"aid,omitempty"`
+	State      HubState `json:"state"`
+	Registered bool     `json:"registered"`
 }

@@ -81,6 +81,13 @@ var Routes = []Route{
 	// ledger, redemptions, liability-proof, visibility, deregister.
 	{"GET", "/agents/{self}/*", SideSigned},
 	{"POST", "/agents/{self}/*", SideSigned},
+	// Hub wire 4 (connectivity v2): the push connection carries every
+	// identity's signed sub frames (3.1.2); a standby registration and its
+	// leave name the identity (3.3.6); a token request is signed (4.3.2).
+	{"GET", PushPath, SideSigned},
+	{"POST", StandbyPath, SideSigned},
+	{"POST", StandbyLeavePath, SideSigned},
+	{"POST", PeerTokensPath, SideSigned},
 
 	// Both: a first contact names its sender to its hub, a capability
 	// does not.
@@ -102,7 +109,32 @@ var Routes = []Route{
 	// A directory bucket: how this node learns another agent's KEL, key
 	// set, card and notice without naming it (SSR-D14, SSR-D15).
 	{"POST", DirectoryBucketPath, SideAnonymous},
+	// Hub wire 4 (connectivity v2): a watch is the anonymous status query of
+	// one row (3.2); the roster, the records and the relay list name nobody
+	// (3.4.4); a token is redeemed and an endpoint withdrawn without an AID,
+	// by the token and a proof of possession (4.3.2, D11).
+	{"GET", WatchPath, SideAnonymous},
+	{"GET", HubsPath, SideAnonymous},
+	{"GET", HubRecordPath, SideAnonymous},
+	{"GET", RelaysPath, SideAnonymous},
+	{"POST", PeerAdmitPath, SideAnonymous},
+	{"POST", PeerWithdrawPath, SideAnonymous},
 }
+
+// The hub wire-4 routes a node calls (connectivity v2, registry release
+// 0.4.0). The /fed/v4/* routes are hub to hub and no node sends them.
+const (
+	PushPath         = "/v4/push"
+	WatchPath        = "/v4/watch"
+	StandbyPath      = "/v4/mailbox/standby"
+	StandbyLeavePath = "/v4/mailbox/standby:leave"
+	HubsPath         = "/v4/hubs"
+	HubRecordPath    = "/v4/hub/record"
+	RelaysPath       = "/v4/relays"
+	PeerTokensPath   = "/v4/peer/tokens"
+	PeerAdmitPath    = "/v4/peer/admit"
+	PeerWithdrawPath = "/v4/peer/withdraw"
+)
 
 // SideOf is the side of one hub request: method, and target as the
 // request line carries it (escaped path, optionally a query). self is this

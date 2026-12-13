@@ -375,7 +375,7 @@ func (d *Daemon) attemptRowLocked(ctx context.Context, id int64, noBackoff bool)
 			return err
 		}
 		now := d.nowMS()
-		hub := d.configuredHub()
+		hub := d.outboxHub()
 		rv, vv := rowView(row), d.verViews(id, vers, hub, now)
 		if noBackoff {
 			rv.NextAt = 0
@@ -709,6 +709,9 @@ rounds:
 		switch ans.kind {
 		case ansAccepted:
 			acc := &interactions.OutboxAccepted{Ver: ver, Hub: hub, ViaHub: res.ViaHub}
+			if res.Hub != "" {
+				acc.Hub = res.Hub // the hub the pool sent through (3.3.4)
+			}
 			if res.HasRID {
 				acc.RID = bytes.Clone(res.RID[:])
 				a.lastErr = ""

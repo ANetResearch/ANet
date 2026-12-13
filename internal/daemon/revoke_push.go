@@ -41,6 +41,7 @@ import (
 	"github.com/ANetResearch/ANetCore/seal"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 	"github.com/ANetResearch/ANet/internal/runtime/interactions"
 )
 
@@ -165,6 +166,9 @@ func (d *Daemon) pushRevocations(ctx context.Context, hub string) error {
 		for i, id := range ids {
 			req.CapIDs[i] = hubapi.B64(id)
 		}
+		// The standby hubs take the withdrawals too; until each confirms, an envelope it hands
+		// over under one of them is refused at step 0 (3.3.4, SR-11).
+		d.poolPublish(nodesvc.Publication{Kind: nodesvc.PublishRevocations, CapIDs: ids})
 		d.caps.push.mu.Lock()
 		d.caps.push.requests++
 		d.caps.push.mu.Unlock()
