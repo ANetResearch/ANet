@@ -1,7 +1,8 @@
 package peerlink
 
 // localfile_test.go: paths.cbor and admit.cbor against their ANetCore registry entries
-// (PeerPathFile, PeerPath, PeerAdmitFile, PeerAdmission; wire/registry.json v0.17.2) and the read
+// (PeerPathFile, PeerPath, PeerAdmitFile, PeerAdmission; wire/registry.json v0.17.3; tokenplan.cbor's
+// PeerTokenPlanFile is checked in tokenplan_test.go) and the read
 // rules of connectivity v2 4.3.2 "Node files" and 4.4.2 step 5: sorted unique entries on write,
 // rtt_ms always written and optional on read, a damaged file reads as empty, a damaged entry is
 // ignored, a duplicate takes the later entry, mode 0600.

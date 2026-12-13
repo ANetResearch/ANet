@@ -18,6 +18,15 @@ package peerlink
 //
 // Keys 6 and 7 are present together or not at all.
 //
+// The file keeps no past time (SR-5, registry PeerTokenPlanFile, ANetCore v0.17.3): a backup copy
+// holding the time of a past signed issuance request beside the endpoint key could be joined with
+// a hub's records to link an identity to the endpoint. issue_at is written as 0 once the issuance
+// of planned_kid has been made or refused, and once it has passed (a request still due after a
+// restart is then sent at once, as it would have been); redeem_after as 0 once it has passed; keys
+// 6 and 7 are omitted once the re-admission they planned has been made or its time has passed (a
+// restart draws it anew within the window). The client rewrites the file at the end of every step
+// that changes what it would hold.
+//
 // A hub without an entry after a restart (a new hub, a damaged file) gets its earliest redemption
 // drawn again from the start: never earlier than a uniformly random 10 to 60 minutes after it.
 //
@@ -136,6 +145,7 @@ func (c *TokenClient) loadPlanLocked() {
 	if err != nil {
 		return
 	}
+	c.planOut = b
 	for hub, e := range decodePlan(b) {
 		st := &hubTokens{issuedKID: e.issuedKID, plannedKID: e.plannedKID, issueAt: fromMS(e.issueAt),
 			redeemAfter: fromMS(e.redeemAfter)}
@@ -146,22 +156,40 @@ func (c *TokenClient) loadPlanLocked() {
 	}
 }
 
-// savePlanLocked writes tokenplan.cbor from the hub states and admissions.
+// savePlanLocked writes tokenplan.cbor from the hub states and admissions when that changes the
+// file, keeping no past time (see the file comment).
 func (c *TokenClient) savePlanLocked() {
-	if c.cfg.Dir == "" {
+	if c.cfg.Dir == "" || c.started.IsZero() {
 		return
+	}
+	now := c.now()
+	future := func(t time.Time) uint64 {
+		if !t.After(now) {
+			return 0
+		}
+		return ms(t)
 	}
 	entries := map[string]planEntry{}
 	for hub, st := range c.hubs {
-		e := planEntry{issuedKID: st.issuedKID, plannedKID: st.plannedKID, issueAt: ms(st.issueAt), redeemAfter: ms(st.redeemAfter)}
-		if a := c.admit[hub]; a != nil && !a.readmit.IsZero() {
+		e := planEntry{issuedKID: st.issuedKID, plannedKID: st.plannedKID, issueAt: future(st.issueAt),
+			redeemAfter: future(st.redeemAfter)}
+		if st.issuedKID != 0 && st.issuedKID == st.plannedKID {
+			e.issueAt = 0 // the week's issuance is made or refused
+		}
+		if a := c.admit[hub]; a != nil && a.readmit.After(now) {
 			e.readmit, e.readmitExp, e.hasReadmit = ms(a.readmit), a.Exp, true
 		}
 		entries[hub] = e
 	}
 	b, err := encodePlan(entries)
+	if err == nil && bytes.Equal(b, c.planOut) {
+		return
+	}
 	if err == nil {
 		err = writeFileAtomic(c.planPath(), b)
+	}
+	if err == nil {
+		c.planOut = b
 	}
 	if err != nil {
 		c.logf("node: tokenplan.cbor: %v", err)

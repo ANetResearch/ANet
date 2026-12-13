@@ -90,7 +90,9 @@ becomes available within an hour of the first start of 0.4.0. Tokens are kept in
 ``<home>/node/tokens.cbor``, admissions in ``<home>/node/admit.cbor`` and the client's timing state
 (the week of the last request, the drawn request and re-admission times, the earliest redemption)
 in ``<home>/node/tokenplan.cbor``, so a restart neither repeats the weekly request nor redeems
-early. After ``anet node rotate-peer-key`` the previous endpoint key is kept as
+early. The timing file holds only weeks, admission expiry times and times still to come: a request
+time is cleared once the request is made, and every other time once it has passed, so that a copy
+of the file cannot date a past request to a hub. After ``anet node rotate-peer-key`` the previous endpoint key is kept as
 ``<home>/node/peer.key.withdraw-<id>`` until every hub has withdrawn its admission. All these files
 are readable by the owner only.
 

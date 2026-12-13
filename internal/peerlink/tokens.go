@@ -122,6 +122,7 @@ type TokenClient struct {
 	kick    chan struct{}
 	loaded  bool
 	started time.Time // when the files were loaded (a hub without a plan entry redeems 10-60 min after)
+	planOut []byte    // tokenplan.cbor as last read or written (savePlanLocked writes only a change)
 	lastErr string
 }
 
@@ -298,6 +299,13 @@ func (c *TokenClient) Stock(hub string) int {
 // Step does what is due now at every hub. Exported for the node's tests and for Run.
 func (c *TokenClient) Step(ctx context.Context) {
 	c.load()
+	// tokenplan.cbor keeps no past time (SR-5): whatever this step did, and whatever time passed
+	// since the last one, the file is rewritten at its end when that drops a time.
+	defer func() {
+		c.mu.Lock()
+		c.savePlanLocked()
+		c.mu.Unlock()
+	}()
 	c.withdrawOld(ctx)
 	c.mu.Lock()
 	off := c.off
