@@ -275,7 +275,7 @@ MUTS = [
   id='c35-1', group='C35', repo='ANet',
   desc='finish: 终态行也可被改写(取消后 SetResult 改变状态)',
   edits=[
-   ('internal/runtime/interactions/interactions.go', '\tq += ` WHERE id=? AND state NOT IN ` + terminalSQL\n\tres, err := e.Exec(q, string(f.State)', '\tq += ` WHERE id=?`\n\tres, err := e.Exec(q, string(f.State)'),
+   ('internal/runtime/interactions/interactions.go', '\tq += ` WHERE id=? AND state NOT IN ` + terminalSQL\n\tres, err := w.Exec(q, string(f.State)', '\tq += ` WHERE id=?`\n\tres, err := w.Exec(q, string(f.State)'),
   ],
   tests=[('ANet:./internal/runtime/interactions', 'TestStateWritesAreGuarded|TestTerminalStates'), ('ANet:./internal/daemon', 'TestACanceledTaskGetsNoReceipt|TestAFailureStatusRacingAResultDoesNotUndoIt')],
   full=['ANet:./internal/runtime/interactions', 'ANet:./internal/daemon'],

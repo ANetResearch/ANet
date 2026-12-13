@@ -936,7 +936,7 @@ MUTS += [
   edits=[
    ('internal/runtime/interactions/interactions.go', '''		`UPDATE outbox SET body=NULL, envelope=NULL`,''', '''		`UPDATE outbox SET kind=kind`,'''),
   ],
-  tests=[(IX, 'TestMigrationFromVersion3')],
+  tests=[(IX, 'TestMigrationToVersion5')],
   full=[IX],
  ),
  dict(
@@ -945,7 +945,130 @@ MUTS += [
   edits=[
    ('internal/runtime/interactions/interactions.go', '''SELECT id, %d, envelope FROM outbox`, blobEnvelope),''', '''SELECT id, %d, envelope FROM outbox WHERE 0`, blobEnvelope),'''),
   ],
-  tests=[(IX, 'TestMigrationFromVersion3')],
+  tests=[(IX, 'TestMigrationToVersion5')],
   full=[IX],
+ ),
+ # ---- connectivity v2 4.4.5 items 8-14: payload items in ix_blob (schema 5)
+ dict(
+  id='ENG-M-BLOB4', group='ENG-1a', repo='ANet',
+  desc='载荷项不按摘要去重：同一字节再存一份',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''b.ix, d).Scan(&id); {''', '''b.ix, d[:0]).Scan(&id); {'''),
+  ],
+  tests=[(IX, 'TestALargeGoalIsStoredOnce|TestEachSideHoldsThePayloadOnce')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB5', group='ENG-1a', repo='ANet',
+  desc='不拼接：含已存项的值整份再存（TaskDoc、出站正文各一份）',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''	if len(cands) == 0 {
+		return nil
+	}''', '''	if len(cands) >= 0 {
+		return nil
+	}'''),
+  ],
+  tests=[(IX, 'TestEachSideHoldsThePayloadOnce')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB6', group='ENG-1a', repo='ANet',
+  desc='引用数降到 0 的项不删除',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''	if refs <= 0 {
+		w.blobs.zero[id] = ix
+	}''', '''	if refs < 0 {
+		w.blobs.zero[id] = ix
+	}'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB7', group='ENG-1a', repo='ANet',
+  desc='读取不核对摘要：换了内容的项照样返回',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''		if !hmac.Equal(r.b.blobDigest(v), digest) {''', '''		if false && !hmac.Equal(r.b.blobDigest(v), digest) {'''),
+  ],
+  tests=[(IX, 'TestAReadRefusesAnItemThatDoesNotMatch')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB8', group='ENG-1a', repo='ANet',
+  desc='删除数据钥时不删该任务的载荷项',
+  edits=[
+   ('internal/runtime/interactions/dek.go', '''	return n > 0, t.tx.purgeBlobs(ix)''', '''	return n > 0, nil'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB9', group='ENG-1a', repo='ANet',
+  desc='迁移前不查空闲磁盘',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''	if err != nil || !ok || free >= need {''', '''	if true || err != nil || !ok || free >= need {'''),
+  ],
+  tests=[(IX, 'TestMigrationNeedsTwiceTheStoreFree')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB10', group='ENG-1a', repo='ANet',
+  desc='迁移不清空旧列：载荷在列里与 ix_blob 里各留一份',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''				mark = []byte{}''', '''				mark = vals[i]'''),
+  ],
+  tests=[(IX, 'TestMigrationToVersion5')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB11', group='ENG-1a', repo='ANet',
+  desc='段表嵌套不设上限',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''len(q.data) < len(p.data) && q.depth < maxBlobDepth {''', '''len(q.data) < len(p.data) {'''),
+   ('internal/runtime/interactions/blob.go', '''		if s.p.depth >= 0 && s.p.depth < maxBlobDepth {''', '''		if s.p.depth >= 0 {'''),
+  ],
+  tests=[(IX, 'TestSegmentListsNestAtMostFourItemsDeep')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB12', group='ENG-1a', repo='ANet',
+  desc='提交前不清扫引用数为 0 的项',
+  edits=[
+   ('internal/runtime/interactions/peers.go', '''	if err := w.sweepBlobs(); err != nil {''', '''	if err := error(nil); err != nil {'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB13', group='ENG-1a', repo='ANet',
+  desc='能力调用不点名参数：参数在 TaskDoc、首条消息、DelegateReq 各一份',
+  edits=[
+   ('internal/daemon/capability.go', '''strict: true, parts: [][]byte{[]byte(argsJSON)}}, func''', '''strict: true}, func'''),
+  ],
+  tests=[(D, 'TestACallsPayloadIsStoredOnceOnEachSide')],
+  full=[D],
+ ),
+ dict(
+  id='ENG-M-BLOB14', group='ENG-1a', repo='ANet',
+  desc='委托的附件在其事务之外存：DelegateReq 再带一份附件',
+  edits=[
+   ('internal/daemon/relay.go', '''		return addAttachmentsTx(tx, id, seq, attRows)
+	})''', '''		return nil
+	})
+	if err == nil {
+		err = d.ix.Update(func(tx *interactions.Tx) error { return addAttachmentsTx(tx, id, seq, attRows) })
+	}'''),
+  ],
+  tests=[(D, 'TestATextTasksPayloadIsStoredOnce')],
+  full=[D],
+ ),
+ dict(
+  id='ENG-M-BLOB15', group='ENG-1a', repo='ANet',
+  desc='会话消息不点名正文与附件：ChatMsg 再带一份',
+  edits=[
+   ('internal/daemon/delegation.go', '''		body: payload, mid: mid, parts: messageParts(body, attRows)}, write)''', '''		body: payload, mid: mid}, write)'''),
+  ],
+  tests=[(D, 'TestATextTasksPayloadIsStoredOnce')],
+  full=[D],
  ),
 ]
