@@ -49,9 +49,9 @@ type Hub struct {
 	// StandbyPosts, KeyPosts, KELPushes and Revokes count the publication routes; RevokedIDs
 	// holds the revoked capability ids.
 	StandbyPosts, KeyPosts, KELPushes, Revokes int
-	// StandbyLeaves counts the leaves; IsStandby reports a standby row.
-	StandbyLeaves int
 	RevokedIDs                                 []string
+	// StandbyLeaves counts the standby leaves.
+	StandbyLeaves int
 	// RevokeStatus, when set, answers /mailbox/revoke with it.
 	RevokeStatus int
 	// StandbyStatus, when set, refuses /v4/mailbox/standby with it (reason standby_full).
