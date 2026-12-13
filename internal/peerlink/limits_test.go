@@ -5,6 +5,7 @@ package peerlink
 // contacts of one identity cannot hold every node-wide slot or byte.
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestResponderEndpointSlots(t *testing.T) {
 func TestLimitsIdentityShare(t *testing.T) {
 	l := newLimits()
 	now := time.Unix(1767225600, 0)
-	var rel []func()
+	var rel []*bodyHold
 	for i := range StreamsPerIdentity {
 		r, ok := l.admitted(EndpointID{byte(i)}, aidB, 1, now)
 		if !ok {
@@ -86,23 +87,110 @@ func TestLimitsIdentityShare(t *testing.T) {
 		t.Fatal("another identity was refused while one identity holds its share")
 	}
 	for _, r := range rel {
-		r()
+		r.release()
 	}
 	// Bytes: the identity's share is below the node's budget.
 	big := uint64(BytesPerEndpoint)
 	r1, ok1 := l.admitted(EndpointID{1}, aidB, big, now)
 	r2, ok2 := l.admitted(EndpointID{2}, aidB, big, now)
-	if !ok1 || !ok2 {
+	if !ok1 || !ok2 || !r1.charge(big) || !r2.charge(big) {
 		t.Fatal("two endpoints within the identity's bytes refused")
 	}
 	if _, ok := l.admitted(EndpointID{3}, aidB, 1, now); ok {
 		t.Fatal("past the identity's bytes")
 	}
-	if _, ok := l.admitted(EndpointID{4}, aidC, big, now); !ok {
+	if r4, ok := l.admitted(EndpointID{4}, aidC, big, now); !ok || !r4.charge(big) {
 		t.Fatal("another identity refused while one identity holds its bytes")
 	}
-	r1()
-	r2()
+	r1.release()
+	r2.release()
+}
+
+// openBody opens a stream on the bench from `from` to `to` whose header declares size bytes, and
+// sends the first `sent` of them; more sends further bytes, answer reads the answer.
+func (b *wireBench) openBody(from EndpointID, to string, size, sent int) (more func(int), answer func() (*peerwire.LinkAnswer, error)) {
+	b.t.Helper()
+	a, s := newMemStreamPair()
+	done := make(chan struct{})
+	go func() { defer close(done); b.r.serveStream(s, from) }()
+	hdr, err := peerwire.DeliverHeader(to, uint64(size))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	_, _ = a.Write(hdr)
+	_, _ = a.Write(bytes.Repeat([]byte{5}, sent))
+	more = func(n int) { _, _ = a.Write(bytes.Repeat([]byte{5}, n)) }
+	answer = func() (*peerwire.LinkAnswer, error) {
+		_ = a.CloseWrite()
+		ans, err := peerwire.ReadAnswer(a)
+		<-done
+		return ans, err
+	}
+	return more, answer
+}
+
+// idBytes is what the identity's byte budget holds now.
+func (b *wireBench) idBytes(to string) uint64 {
+	b.lim.mu.Lock()
+	defer b.lim.mu.Unlock()
+	return b.lim.idBytes[to]
+}
+
+// Review R-3: the byte budgets are charged as body bytes arrive, not by the declared size. A
+// stream that declares most of the identity's share and sends nothing holds no bytes, so another
+// contact of that identity delivers; bytes that arrive when the budget is full are refused busy
+// mid-body, and every byte is given back when the delivery ends.
+func TestResponderChargesBodyBytesAsTheyArrive(t *testing.T) {
+	b := newWireBench(t)
+	b.fix() // the body deadline does not run out during the test
+	b.lim.maxIDBytes = 1000
+	hold := make(chan struct{})
+	b.inbound = func(_ string, env []byte) ([]byte, error) {
+		if len(env) == 500 {
+			<-hold // the second delivery keeps its bytes until the test lets it decide
+		}
+		return nil, nil
+	}
+	stallMore, stallAnswer := b.openBody(EndpointID{1}, aidB, 900, 0)
+	waitFor(t, 5*time.Second, "the stalled stream's admission", func() bool {
+		b.lim.mu.Lock()
+		defer b.lim.mu.Unlock()
+		return b.lim.idSlots[aidB] == 1
+	})
+	if got := b.idBytes(aidB); got != 0 {
+		t.Fatalf("a stream that sent no body byte holds %d bytes", got)
+	}
+	if _, _, err := b.deliver(EndpointID{2}, aidB, bytes.Repeat([]byte{6}, 400)); err != nil {
+		t.Fatalf("another contact of the identity was refused while a declared body sent nothing: %v", err)
+	}
+	stallMore(500)
+	waitFor(t, 5*time.Second, "500 bytes charged", func() bool { return b.idBytes(aidB) == 500 })
+	// A body that does not fit in what is free now is refused before any byte is read.
+	if _, _, err := b.deliver(EndpointID{3}, aidB, bytes.Repeat([]byte{6}, 600)); err == nil {
+		t.Fatal("a body larger than the free budget was admitted")
+	} else if code, ok := AnswerCode(err); !ok || code != peerwire.CodeBusy {
+		t.Fatalf("a body larger than the free budget: %v", err)
+	}
+	// Another body fits now and takes the rest of the share while it waits for its decision.
+	second := make(chan error, 1)
+	go func() {
+		_, _, err := b.deliver(EndpointID{4}, aidB, bytes.Repeat([]byte{6}, 500))
+		second <- err
+	}()
+	waitFor(t, 5*time.Second, "the share full", func() bool { return b.idBytes(aidB) == 1000 })
+	stallMore(400) // the stalled body's remaining bytes find no room
+	if ans, err := stallAnswer(); err != nil || ans.Code != peerwire.CodeBusy {
+		t.Fatalf("bytes past the full budget: %+v %v", ans, err)
+	}
+	close(hold)
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "every byte given back", func() bool {
+		b.lim.mu.Lock()
+		defer b.lim.mu.Unlock()
+		return b.lim.nodeBytes == 0 && len(b.lim.idBytes) == 0 && len(b.lim.epBytes) == 0 && b.lim.nodeSlots == 0
+	})
 }
 
 // One admitted endpoint that opens connection after connection keeps at most

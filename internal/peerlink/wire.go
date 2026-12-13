@@ -101,19 +101,19 @@ func (r *responder) serveStream(s stream, from EndpointID) {
 		return
 	}
 
-	// 4. Limits charged to an admitted pair only.
-	release, ok := r.lim.admitted(from, d.To, d.Size, r.now())
+	// 4. Limits charged to an admitted pair only; the body's bytes as they arrive.
+	adm, ok := r.lim.admitted(from, d.To, d.Size, r.now())
 	if !ok {
 		r.refuse(s, peerwire.CodeBusy, reasonBusy)
 		return
 	}
-	defer release()
+	defer adm.release()
 
 	// 5. The body.
 	_ = s.SetReadDeadline(r.now().Add(BodyBase + time.Duration(d.Size/BodyRate)*time.Second))
-	env, err := r.readBody(cfg, s, d)
+	env, err := r.readBody(cfg, chargedReader{s, adm}, d)
 	if err != nil {
-		if errors.Is(err, errNoSpool) {
+		if errors.Is(err, errNoSpool) || errors.Is(err, errBudget) {
 			r.refuse(s, peerwire.CodeBusy, reasonBusy)
 			return
 		}
@@ -138,16 +138,22 @@ func (r *responder) serveStream(s stream, from EndpointID) {
 	r.answer(s, a)
 }
 
+// bodyChunk bounds the memory a body takes before its bytes arrive.
+const bodyChunk = 64 << 10
+
 // errNoSpool: a body above SpoolAbove for an identity without a spool directory.
 var errNoSpool = errors.New("peerlink: no spool directory for a large body")
 
 // readBody reads exactly d.Size envelope bytes and the end of the stream. A body above SpoolAbove
 // goes through a file in the identity's spool directory (mode 0600 in a 0700 directory), deleted
 // before readBody returns.
-func (r *responder) readBody(cfg *Config, s stream, d *peerwire.LinkDeliver) ([]byte, error) {
+//
+// Memory follows the bytes received, not the declared size: the buffer starts at bodyChunk at most
+// and grows as bytes arrive (review R-3).
+func (r *responder) readBody(cfg *Config, s io.Reader, d *peerwire.LinkDeliver) ([]byte, error) {
 	if d.Size <= SpoolAbove {
 		var buf bytes.Buffer
-		buf.Grow(int(d.Size))
+		buf.Grow(int(min(d.Size, bodyChunk)))
 		if err := peerwire.CopyEnvelope(&buf, s, d.Size); err != nil {
 			return nil, err
 		}

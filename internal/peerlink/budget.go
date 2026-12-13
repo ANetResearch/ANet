@@ -10,8 +10,17 @@ package peerlink
 // consulted and charged only after AdmittedPair(from, to) is true (rev 3), so that busy versus
 // unknown_to is no oracle, the maps never take attacker-chosen keys, and the contacts of one
 // identity cannot take every node-wide slot or byte (SR-14, security review H-1 and L-1).
+//
+// The byte budgets hold the body bytes received and not yet decided: a delivery is charged as its
+// bytes arrive, not by the size its header declares (review R-3), so a stream that declares a large
+// body and sends nothing holds a slot until its body deadline but no bytes. Admission still
+// requires that the declared size fit in what the budgets have free at that moment, so a body that
+// cannot fit is refused before any byte is read; a body whose bytes find the budget full mid-way
+// (other deliveries took it meanwhile) is refused busy at that point.
 
 import (
+	"errors"
+	"io"
 	"sync"
 	"time"
 )
@@ -69,11 +78,22 @@ func (l *limits) releaseEndpointSlot(from EndpointID) {
 	l.mu.Unlock()
 }
 
-// admitted charges an admitted delivery of size bytes from `from` to the identity `to`: one of
-// the node's and one of the identity's stream slots, one token of the pair's bucket and size bytes
-// of the endpoint's, the identity's and the node's budgets. All or nothing: on false nothing is
-// charged. release undoes the slots and the bytes (the token is spent).
-func (l *limits) admitted(from EndpointID, to string, size uint64, now time.Time) (release func(), ok bool) {
+// bodyHold is one admitted delivery's hold on the limits: its two stream slots and the body bytes
+// charged so far.
+type bodyHold struct {
+	l    *limits
+	from EndpointID
+	to   string
+	n    uint64 // bytes charged
+	once sync.Once
+}
+
+// admitted admits a delivery of size bytes from `from` to the identity `to`: it takes one of the
+// node's and one of the identity's stream slots and one token of the pair's bucket, when size fits
+// in what the endpoint's, the identity's and the node's byte budgets have free now. It charges no
+// bytes: charge does, as they arrive. All or nothing: on false nothing is taken. release undoes the
+// slots and the bytes charged (the token is spent).
+func (l *limits) admitted(from EndpointID, to string, size uint64, now time.Time) (*bodyHold, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.nodeSlots >= l.maxNodeSlots || l.idSlots[to] >= l.maxIDSlots {
@@ -98,27 +118,61 @@ func (l *limits) admitted(from EndpointID, to string, size uint64, now time.Time
 	}
 	l.nodeSlots++
 	l.idSlots[to]++
-	l.nodeBytes += size
-	l.idBytes[to] += size
-	l.epBytes[from] += size
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			l.nodeSlots--
-			if l.idSlots[to]--; l.idSlots[to] <= 0 {
-				delete(l.idSlots, to)
-			}
-			l.nodeBytes -= size
-			if l.idBytes[to] -= size; l.idBytes[to] == 0 {
-				delete(l.idBytes, to)
-			}
-			if l.epBytes[from] -= size; l.epBytes[from] == 0 {
-				delete(l.epBytes, from)
-			}
-		})
-	}, true
+	return &bodyHold{l: l, from: from, to: to}, true
+}
+
+// charge adds k received body bytes to the three budgets; false, charging nothing, when one of
+// them has no room for them.
+func (a *bodyHold) charge(k uint64) bool {
+	l := a.l
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.nodeBytes+k > l.maxNodeBytes || l.idBytes[a.to]+k > l.maxIDBytes || l.epBytes[a.from]+k > l.maxEPBytes {
+		return false
+	}
+	l.nodeBytes += k
+	l.idBytes[a.to] += k
+	l.epBytes[a.from] += k
+	a.n += k
+	return true
+}
+
+// release gives back the slots and the bytes charged; a second call does nothing.
+func (a *bodyHold) release() {
+	a.once.Do(func() {
+		l := a.l
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.nodeSlots--
+		if l.idSlots[a.to]--; l.idSlots[a.to] <= 0 {
+			delete(l.idSlots, a.to)
+		}
+		l.nodeBytes -= a.n
+		if l.idBytes[a.to] -= a.n; l.idBytes[a.to] == 0 {
+			delete(l.idBytes, a.to)
+		}
+		if l.epBytes[a.from] -= a.n; l.epBytes[a.from] == 0 {
+			delete(l.epBytes, a.from)
+		}
+	})
+}
+
+// chargedReader charges every byte read from r to adm; a read that finds no room fails with
+// errBudget (the bytes already read stay charged until release).
+type chargedReader struct {
+	r   io.Reader
+	adm *bodyHold
+}
+
+// errBudget: the body's bytes found a byte budget full.
+var errBudget = errors.New("peerlink: the byte budget is full")
+
+func (c chargedReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 && !c.adm.charge(uint64(n)) {
+		return 0, errBudget
+	}
+	return n, err
 }
 
 // bucket is a token bucket: rate tokens per second up to burst.
