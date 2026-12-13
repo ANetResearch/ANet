@@ -85,7 +85,7 @@ func (v *identityView) ApplyStandbys(ctx context.Context) []nodesvc.StandbyChang
 			continue
 		}
 		ch := nodesvc.StandbyChange{URL: sb.key, AID: sb.aid, Action: "registered"}
-		if err := m.registerStandby(sb, st, now); err != nil {
+		if err := m.registerStandby(sb, st, now, false); err != nil {
 			ch.Error = errText(err)
 		}
 		out = append(out, ch)

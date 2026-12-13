@@ -72,7 +72,8 @@ func TestStandbyRoutesAgainstRealHub(t *testing.T) {
 	m := p.members["default"]
 	p.mu.Unlock()
 	key := mustKey(t, url)
-	err := m.postStandby(standbyHub{key: key, aid: hubAID})
+	mat, _ := id.StandbyMaterial()
+	err := m.postStandby(standbyHub{key: key, aid: hubAID}, mat)
 	if err == nil {
 		t.Fatal("a hub without a roster accepted a standby registration")
 	}

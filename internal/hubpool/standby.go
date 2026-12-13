@@ -45,11 +45,17 @@ type standbyHub struct {
 type standbyState struct {
 	registered bool
 	// repost: a key event happened; the registration is posted again as soon as the witness
-	// supplies a notice about the new tip (rev 5, 3.3.4).
+	// supplies a notice about the new tip (rev 5, 3.3.4), at repostAt at the earliest.
 	repost   bool
+	repostAt time.Time
 	nextPost time.Time // the daily re-post
 	retryAt  time.Time
 	failures int
+	// postedKEL is the digest of the key history of the last accepted registration: a re-post
+	// with the same history is not sent (review S-1). noticeAt is when a notice last cleared the
+	// re-post's back-off (at most once a minute).
+	postedKEL [32]byte
+	noticeAt  time.Time
 }
 
 // standbyChoice is standby.json.
@@ -270,15 +276,19 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 			continue
 		}
 		m.mu.Lock()
-		due := !st.registered && !now.Before(st.retryAt) || st.registered && !now.Before(st.nextPost)
+		daily := st.registered && !now.Before(st.nextPost)
+		repost := st.registered && st.repost && !now.Before(st.repostAt)
+		due := !st.registered && !now.Before(st.retryAt) || daily || repost
 		m.mu.Unlock()
 		if due {
-			_ = m.registerStandby(sb, st, now)
+			_ = m.registerStandby(sb, st, now, repost && !daily)
 		}
 		m.mu.Lock()
 		next := st.nextPost
 		if !st.registered {
 			next = st.retryAt
+		} else if st.repost && st.repostAt.Before(next) {
+			next = st.repostAt
 		}
 		m.mu.Unlock()
 		if d := next.Sub(now); d < wait {
@@ -295,21 +305,25 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 func (m *member) repostAfterKeyEvent() {
 	m.mu.Lock()
 	for _, st := range m.sbState {
-		st.repost, st.nextPost, st.retryAt = true, time.Time{}, time.Time{}
+		if !st.repost {
+			st.repost, st.repostAt = true, time.Time{}
+		}
 	}
 	m.mu.Unlock()
 	m.wakeStandby()
 }
 
 // noticeHanded is called after a notice from the home hub reached the identity: a re-post that
-// waits for one is tried at once.
+// waits for one is tried at once, at most once a minute per standby (review S-1), so that a home
+// hub's notices cannot drive registrations at a standby that refuses them.
 func (m *member) noticeHanded() {
+	now := m.p.now()
 	m.mu.Lock()
 	pending := false
 	for _, st := range m.sbState {
-		if st.repost {
+		if st.repost && now.Sub(st.noticeAt) >= time.Minute {
 			pending = true
-			st.nextPost, st.retryAt = time.Time{}, time.Time{}
+			st.repostAt, st.noticeAt = time.Time{}, now
 		}
 	}
 	m.mu.Unlock()
@@ -318,13 +332,28 @@ func (m *member) noticeHanded() {
 	}
 }
 
-// registerStandby posts the registration at sb and records the outcome in st.
-func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time) error {
+// registerStandby posts the registration at sb and records the outcome in st. repostOnly: the
+// post is only the re-post after a key event; it is not sent when the standby already holds the
+// key history it would carry (review S-1).
+func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time, repostOnly bool) error {
 	m.postMu.Lock()
 	defer m.postMu.Unlock()
-	err := m.postStandby(sb)
+	mat, err := m.id.StandbyMaterial()
+	var digest [32]byte
+	if err == nil {
+		digest = sha256.Sum256(mat.KEL)
+		m.mu.Lock()
+		same := repostOnly && st.registered && digest == st.postedKEL
+		if same {
+			st.repost = false
+		}
+		m.mu.Unlock()
+		if same {
+			return nil
+		}
+		err = m.postStandby(sb, mat)
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if err == nil {
 		if !st.registered {
 			// Subscribed from now on (review L-1).
@@ -333,33 +362,38 @@ func (m *member) registerStandby(sb standbyHub, st *standbyState, now time.Time)
 		if st.repost {
 			m.p.cnt.inc(cntStandbyRepost)
 		}
-		st.registered, st.failures, st.retryAt, st.repost = true, 0, time.Time{}, false
-		st.nextPost = nextUTCDayRandom(now)
+		st.registered, st.failures, st.retryAt, st.repost, st.postedKEL = true, 0, time.Time{}, false, digest
+		if !repostOnly {
+			st.nextPost = nextUTCDayRandom(now)
+		}
+		m.mu.Unlock()
 		return nil
 	}
 	steps := m.p.timing.QueueSteps
 	d := jitter(steps[min(st.failures, len(steps)-1)], 0.25)
 	st.failures++
-	st.retryAt = now.Add(d)
-	if st.registered {
+	switch {
+	case repostOnly:
+		st.repostAt = now.Add(d)
+	case st.registered:
 		// A failed re-post is retried; the registration itself stays.
+		st.retryAt = now.Add(d)
 		st.nextPost = st.retryAt
+	default:
+		st.retryAt = now.Add(d)
 	}
+	m.mu.Unlock()
 	return err
 }
 
 // postStandby sends POST /v4/mailbox/standby to one standby hub, signed for its roster AID.
-func (m *member) postStandby(sb standbyHub) error {
-	mat, err := m.id.StandbyMaterial()
-	if err != nil {
-		return err
-	}
+func (m *member) postStandby(sb standbyHub, mat nodesvc.StandbyMaterial) error {
 	body := standbyRequest{AID: m.aid, KEL: hubapi.B64(mat.KEL), Keys: hubapi.B64(mat.Keys),
 		Notice: hubapi.B64(mat.Notice), PrevSeq: mat.PrevSeq}
 	ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
 	defer cancel()
 	var out standbyAnswer
-	_, err = m.p.httpc.signed(ctx, m.id, sb.key, sb.aid, relayauth.ActionStandby, http.MethodPost, StandbyPath, body, &out)
+	_, err := m.p.httpc.signed(ctx, m.id, sb.key, sb.aid, relayauth.ActionStandby, http.MethodPost, StandbyPath, body, &out)
 	if h := m.p.hubByKey(sb.key); h != nil {
 		h.https(exchangeOK(err))
 	}

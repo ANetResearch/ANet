@@ -487,7 +487,16 @@ func TestKELPushUnknownAIDIsDoneAndRegistrationReposted(t *testing.T) {
 		return n
 	}
 	before := posts()
-	// The key event: until the witness gives a notice about the new tip no registration goes.
+	// The key event: the standby holds an older key history than the tip (review S-1 re-posts
+	// only then), and until the witness gives a notice about the new tip no registration goes.
+	p.mu.Lock()
+	m := p.members["default"]
+	p.mu.Unlock()
+	m.mu.Lock()
+	for _, st := range m.sbState {
+		st.postedKEL = [32]byte{1}
+	}
+	m.mu.Unlock()
 	id.mu.Lock()
 	id.materialErr = errors.New("no notice about the tip yet")
 	id.mu.Unlock()
