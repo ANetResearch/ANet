@@ -130,7 +130,7 @@ type TokenClient struct {
 type admission struct {
 	Endpoint []byte // 32
 	Exp      uint64 // unix ms, as the hub answered
-	TS       uint64 // unix ms of the admission request
+	TS       uint64 // unix ms of the admission request, rounded down to the hour (hourOf)
 	readmit  time.Time
 }
 
@@ -400,8 +400,14 @@ func (c *TokenClient) load() {
 		}
 	}
 	if b, err := os.ReadFile(c.admitPath()); err == nil && len(b) <= maxAdmitFileBytes {
+		exact := false
 		for hub, a := range decodeAdmitFile(b) {
+			exact = exact || a.TS != hourOf(a.TS)
+			a.TS = hourOf(a.TS)
 			c.admit[hub] = a
+		}
+		if exact {
+			c.saveAdmitLocked() // a file an earlier build wrote with the exact request time
 		}
 	}
 	c.loadPlanLocked()
@@ -443,6 +449,13 @@ func (c *TokenClient) saveAdmitLocked() {
 		c.logf("node: admit.cbor: %v", err)
 	}
 }
+
+// hourOf rounds a unix ms time down to the full hour. admit.cbor keeps the admission request's ts
+// only to the hour (review of c1cb86cf): the token client reads nothing from it, since re-admission
+// is planned from exp, but the registry requires key 4. To the hour it says no more than exp (a
+// full hour, 7 days later) already says, so a backup copy of the file cannot date the redemption
+// beside the endpoint key more precisely than the hub's own answer does.
+func hourOf(ms uint64) uint64 { return ms - ms%uint64(time.Hour.Milliseconds()) }
 
 // decodeAdmitFile reads admit.cbor; a damaged file or entry gives nothing.
 func decodeAdmitFile(b []byte) map[string]*admission {
@@ -723,7 +736,7 @@ func (c *TokenClient) redeemIfDue(ctx context.Context, h nodesvc.TokenHub) {
 		r.Exp = min(r.Exp, nowMS+uint64((admissionLife+time.Hour).Milliseconds()))
 		st.pendingTok = nil
 		c.saveTokensLocked()
-		c.admit[h.AID] = &admission{Endpoint: bytes.Clone(endpoint), Exp: r.Exp, TS: nowMS}
+		c.admit[h.AID] = &admission{Endpoint: bytes.Clone(endpoint), Exp: r.Exp, TS: hourOf(nowMS)}
 		c.saveAdmitLocked()
 		c.savePlanLocked()
 		c.ctr.inc(CtrTokenRedeemed)

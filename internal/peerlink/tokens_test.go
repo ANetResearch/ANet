@@ -393,3 +393,39 @@ func TestTokenVectors(t *testing.T) {
 		t.Fatalf("PEERWITHDRAW-1\n got %s\nwant %s", wb, wantW)
 	}
 }
+
+// admit.cbor keeps the admission request's ts only to the hour (review of c1cb86cf): a redemption
+// writes it rounded down, and a file an earlier build wrote with the exact time is rewritten
+// rounded when the client loads it.
+func TestAdmitFileKeepsTheHourOnly(t *testing.T) {
+	b := newTokenBench(t)
+	b.clock = b.clock.Add(17*time.Minute + 23*time.Second + 456*time.Millisecond)
+	b.step()
+	b.advance(time.Hour)
+	b.step()
+	read := func() map[string]*admission {
+		raw, err := os.ReadFile(filepath.Join(b.dir, "admit.cbor"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeAdmitFile(raw)
+	}
+	a := read()[hubAID]
+	now := uint64(b.clock.UnixMilli())
+	if a == nil || a.TS%3600000 != 0 || a.TS > now || now-a.TS >= 3600000 {
+		t.Fatalf("admission ts %v, now %d: want the hour of the request", a, now)
+	}
+	// An earlier file with the exact time: rewritten to the hour at load.
+	b.c.mu.Lock()
+	b.c.admit[hubAID].TS = now - 1234
+	b.c.saveAdmitLocked()
+	b.c.mu.Unlock()
+	if read()[hubAID].TS%3600000 == 0 {
+		t.Fatal("the exact time was not written: the next check would prove nothing")
+	}
+	b.restart(half)
+	b.c.load()
+	if got := read()[hubAID].TS; got%3600000 != 0 || got != hourOf(now-1234) {
+		t.Fatalf("after the load the file holds ts %d", got)
+	}
+}
