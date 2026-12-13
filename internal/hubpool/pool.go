@@ -46,6 +46,10 @@ type Pool struct {
 
 	ctx    context.Context // the node layer's context (its goroutines belong to the node)
 	cancel context.CancelFunc
+	// detachCtx carries the background closing of a detached identity's watches; Close ends it.
+	detachCtx    context.Context
+	detachCancel context.CancelFunc
+	detaching    sync.WaitGroup
 
 	mu      sync.Mutex
 	started bool
@@ -128,6 +132,7 @@ func (p *Pool) Start(ctx context.Context, cfg nodesvc.HubPoolConfig) error {
 	p.started = true
 	p.cfg = cfg
 	p.ctx, p.cancel = context.WithCancel(ctx)
+	p.detachCtx, p.detachCancel = context.WithCancel(context.Background())
 	p.httpc = newClients(p.opts.RootCAs, cfg.UserAgent, p.opts.DialContext)
 	p.mu.Unlock()
 	rs, err := loadRosterState(p, cfg.Dir)
@@ -150,6 +155,12 @@ func (p *Pool) Attach(ctx context.Context, id nodesvc.HubIdentity) (nodesvc.Iden
 		return nil, nodesvc.ErrUnavailable
 	}
 	old := p.members[id.Name()]
+	if old != nil && old.leaving {
+		// Still closing its watches after a Detach: replaced now; the closing goes on.
+		delete(p.members, id.Name())
+		old.cancel()
+		old = nil
+	}
 	p.mu.Unlock()
 	if old != nil {
 		p.Detach(id.Name())
@@ -182,18 +193,44 @@ func (p *Pool) Attach(ctx context.Context, id nodesvc.HubIdentity) (nodesvc.Iden
 	return m.view, nil
 }
 
-// Detach removes the identity: its subscriptions end and nothing more is delivered to it.
+// Detach removes the identity: its subscriptions end and nothing more is delivered to it. Its
+// watches are closed first, one by one over a random 0-30 s (SR-22), and only then do its
+// subscriptions end, so that the hub cannot link the watched rows to the identity by the moment
+// they close (review M-4). The closing runs in the background; the member stays subscribed until
+// it is done.
 func (p *Pool) Detach(name string) {
 	p.mu.Lock()
 	m := p.members[name]
-	delete(p.members, name)
-	p.mu.Unlock()
-	if m == nil {
+	if m == nil || m.leaving {
+		p.mu.Unlock()
 		return
 	}
-	m.cancel()
-	m.closeWatches()
-	p.reconcile()
+	m.leaving = true
+	dctx := p.detachCtx
+	p.mu.Unlock()
+	finish := func() {
+		p.mu.Lock()
+		if p.members[name] == m {
+			delete(p.members, name)
+		}
+		p.mu.Unlock()
+		m.cancel()
+		p.reconcile()
+	}
+	ws := m.watchList()
+	if len(ws) == 0 || dctx == nil {
+		m.closeWatches()
+		finish()
+		return
+	}
+	p.detaching.Add(1)
+	safego.Go(dctx, "hubpool.detach", func() {
+		defer p.detaching.Done()
+		closeWatchesSpread(dctx, ws, p.timing.WatchSpread)
+		// The subscription ends only once the hub has seen every watch close.
+		waitWatchesEnded(ws, watchHelloWait)
+		finish()
+	})
 }
 
 // Refresh refreshes the roster and the hub records now.
@@ -285,6 +322,11 @@ func (p *Pool) Close(ctx context.Context) error {
 	}
 	p.mu.Unlock()
 	closeWatchesSpread(ctx, watches, p.timing.WatchSpread)
+	// Detaches still closing watches: those are closed now (above); they end at once.
+	if p.detachCancel != nil {
+		p.detachCancel()
+	}
+	p.detaching.Wait()
 	p.mu.Lock()
 	members := make([]*member, 0, len(p.members))
 	for _, m := range p.members {

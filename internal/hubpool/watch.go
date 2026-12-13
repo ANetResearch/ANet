@@ -34,6 +34,7 @@ type watchConn struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	status chan []nodesvc.WatchStatusItem
+	done   chan struct{} // closed once the watch ended
 
 	mu       sync.Mutex
 	end      nodesvc.WatchEnd
@@ -54,7 +55,7 @@ func (p *Pool) openWatch(ctx context.Context, m *member, req nodesvc.WatchReques
 		return nil, err
 	}
 	p.mu.Lock()
-	closed := p.closed
+	closed := p.closed || m.leaving
 	p.mu.Unlock()
 	if closed {
 		return nil, nodesvc.ErrUnavailable
@@ -136,7 +137,7 @@ func (p *Pool) dialWatch(ctx context.Context, m *member, wurl, pinned string, fr
 		_ = ws.CloseNow()
 		return nil, err
 	}
-	w := &watchConn{p: p, m: m, ws: ws, status: make(chan []nodesvc.WatchStatusItem, 8)}
+	w := &watchConn{p: p, m: m, ws: ws, status: make(chan []nodesvc.WatchStatusItem, 8), done: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
 	if !deadline.IsZero() {
 		w.ctx, w.cancel = context.WithDeadline(context.Background(), deadline)
@@ -221,6 +222,7 @@ func (w *watchConn) finish() {
 	w.mu.Unlock()
 	w.cancel()
 	close(w.status)
+	close(w.done)
 	w.p.mu.Lock()
 	delete(w.p.watches, w)
 	w.p.mu.Unlock()
@@ -263,6 +265,19 @@ func (w *watchConn) End() nodesvc.WatchEnd {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.end
+}
+
+// waitWatchesEnded waits until each watch has ended (its close handshake done), at most limit.
+func waitWatchesEnded(ws []*watchConn, limit time.Duration) {
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	for _, w := range ws {
+		select {
+		case <-w.done:
+		case <-t.C:
+			return
+		}
+	}
 }
 
 // closeWatchesSpread closes the watches one by one at uniformly random moments over spread

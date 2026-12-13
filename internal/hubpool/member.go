@@ -22,6 +22,7 @@ type member struct {
 	name, aid        string
 	homeKey, homeAID string
 	view             *identityView
+	leaving          bool // Detach is closing its watches (under the pool's lock)
 	ctx              context.Context // the identity's context: its owner, its lifetime
 	cancel           context.CancelFunc
 
@@ -174,13 +175,18 @@ func (m *member) dropWatch(w *watchConn) {
 }
 
 func (m *member) closeWatches() {
+	for _, w := range m.watchList() {
+		w.Close()
+	}
+}
+
+// watchList is a copy of the member's open watches.
+func (m *member) watchList() []*watchConn {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	ws := make([]*watchConn, 0, len(m.watches))
 	for w := range m.watches {
 		ws = append(ws, w)
 	}
-	m.mu.Unlock()
-	for _, w := range ws {
-		w.Close()
-	}
+	return ws
 }

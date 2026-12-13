@@ -281,3 +281,65 @@ func TestHubWindowAndAnswerLimits(t *testing.T) {
 		t.Fatalf("a 2 MiB+ /v4/hubs answer: %v", err)
 	}
 }
+
+// Review M-4: Detach closes the identity's watches one by one over the spread and ends its
+// subscription only after the last one.
+func TestDetachSpreadsWatchesBeforeUnsub(t *testing.T) {
+	h := newTestHub(t)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	opts := Options{Timing: fastTiming()}
+	opts.Timing.WatchSpread = 600 * time.Millisecond
+	p := startPool(t, opts, true)
+	v := attach(t, p, id)
+	eventually(t, "a subscription", func() bool { return h.Ch.Subscribed(id.AID()) })
+	rcpt, _ := identitytest.Agent()
+	for i := 0; i < 4; i++ {
+		rid, handle := bytes.Repeat([]byte{byte(40 + i)}, 16), bytes.Repeat([]byte{byte(50 + i)}, 16)
+		h.Enqueue(rcpt.AID(), []byte("env"), rid, handle)
+		w, err := v.Watch(context.Background(), nodesvc.WatchRequest{Hub: h.url,
+			Items: []nodesvc.WatchItem{{RID: hubapi.B64(rid), Handle: hubapi.B64(handle)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-w.Status()
+	}
+	p.Detach("default")
+	if _, err := v.Watch(context.Background(), nodesvc.WatchRequest{Hub: h.url,
+		Items: []nodesvc.WatchItem{{RID: hubapi.B64(bytes.Repeat([]byte{1}, 16)), Handle: hubapi.B64(bytes.Repeat([]byte{2}, 16))}}}); err == nil {
+		t.Fatal("a watch opened for a leaving identity")
+	}
+	eventually(t, "the subscription ended", func() bool { return !h.Ch.Subscribed(id.AID()) && h.Ch.Conns() == 0 })
+	var closes []time.Time
+	var end time.Time
+	for _, e := range h.Ch.EventLog() {
+		switch e.Kind {
+		case "watch-closed":
+			closes = append(closes, e.At)
+		case "unsub", "push-closed":
+			if end.IsZero() {
+				end = e.At
+			}
+		}
+	}
+	if len(closes) != 4 || end.IsZero() {
+		t.Fatalf("events: %d watch closes, end %v", len(closes), end)
+	}
+	first, last := closes[0], closes[0]
+	for _, c := range closes {
+		if c.After(end.Add(50 * time.Millisecond)) {
+			// (The fake records a close when its handler returns, a moment after the
+			// handshake the pool waits for.)
+			t.Fatal("a watch closed after the subscription ended")
+		}
+		if c.Before(first) {
+			first = c
+		}
+		if c.After(last) {
+			last = c
+		}
+	}
+	if last.Sub(first) < 20*time.Millisecond {
+		t.Fatalf("the watches closed within %s: not spread", last.Sub(first))
+	}
+}

@@ -97,6 +97,9 @@ type Channels struct {
 
 	watchFail int
 
+	// Events are the connection events in order: "watch-closed", "unsub", "push-closed".
+	Events []Event
+
 	conns   map[*pushConn]struct{}
 	watches map[*watchConn]struct{}
 	byAID   map[string]*pushConn
@@ -104,6 +107,25 @@ type Channels struct {
 	Subs, SubErrs, Acks, Defers, Redos, NoticeReqs, Upgrades, Unsubs, Gots int
 	SubAuthorities                                                         []string
 	SubAfter                                                               []uint64
+}
+
+// Event is one connection event and when it happened.
+type Event struct {
+	Kind string
+	At   time.Time
+}
+
+func (c *Channels) event(kind string) {
+	c.mu.Lock()
+	c.Events = append(c.Events, Event{Kind: kind, At: time.Now()})
+	c.mu.Unlock()
+}
+
+// EventLog is a copy of Events.
+func (c *Channels) EventLog() []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Event(nil), c.Events...)
 }
 
 // NewChannels returns channels over b.
@@ -244,6 +266,7 @@ func (c *Channels) PushHandler() http.Handler {
 			hb = 25
 		}
 		defer func() {
+			c.event("push-closed")
 			c.mu.Lock()
 			delete(c.conns, pc)
 			for aid, o := range c.byAID {
@@ -355,6 +378,7 @@ func (pc *pushConn) onFrame(msg []byte) error {
 		c.mu.Lock()
 		c.Unsubs++
 		c.mu.Unlock()
+		c.event("unsub")
 	case "ack":
 		pc.mu.Lock()
 		s := pc.subs[f.AID]
@@ -679,6 +703,7 @@ func (c *Channels) WatchHandler() http.Handler {
 		c.mu.Lock()
 		delete(c.watches, wc)
 		c.mu.Unlock()
+		c.event("watch-closed")
 	})
 }
 
