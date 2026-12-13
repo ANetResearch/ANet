@@ -22,6 +22,7 @@ POST /end-accept	kernel
 POST /evidence	kernel
 POST /hub-leave	kernel
 POST /hub-register	kernel
+POST /hub-standby	kernel
 POST /identities	kernel
 POST /identity/deactivate	kernel
 POST /identity/rotate	kernel

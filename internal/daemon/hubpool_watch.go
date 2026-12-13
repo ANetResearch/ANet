@@ -186,16 +186,6 @@ func (d *Daemon) followWatch(id int64, checkN int, vers []interactions.OutboxVer
 	d.kickOutbox()
 }
 
-// setCheckAt moves row id's next status check to at (unix ms).
-func (d *Daemon) setCheckAt(id int64, checkN int, at uint64) {
-	err := d.ix.Update(func(tx *interactions.Tx) error {
-		return tx.NoteOutboxCheck(id, interactions.OutboxCheck{CheckAt: int64(at), CheckN: checkN})
-	})
-	if err != nil && !errors.Is(err, interactions.ErrNotFound) {
-		d.countErr(cntDAckStatusError, err)
-	}
-}
-
 // randUint64 is uniform in [0, n).
 func randUint64(n uint64) uint64 {
 	if n == 0 {

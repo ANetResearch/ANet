@@ -221,12 +221,22 @@ func TestBrokenHubsJSONFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p2.Close(context.Background())
-	before := len(f.hubs["hub1.test"].Requests()) + len(f.hubs["hub2.test"].Requests())
+	// The first pool's last requests (record fetches after its refresh) settle first.
+	count := func() int { return len(f.hubs["hub1.test"].Requests()) + len(f.hubs["hub2.test"].Requests()) }
+	before := count()
+	for {
+		time.Sleep(150 * time.Millisecond)
+		if n := count(); n != before {
+			before = n
+			continue
+		}
+		break
+	}
 	if err := p2.Refresh(context.Background()); err == nil {
 		t.Fatal("a refresh ran with an unreadable hubs.json")
 	}
 	time.Sleep(100 * time.Millisecond)
-	if after := len(f.hubs["hub1.test"].Requests()) + len(f.hubs["hub2.test"].Requests()); after != before {
+	if after := count(); after != before {
 		t.Fatal("hubs were asked with an unreadable hubs.json")
 	}
 	_ = p2.Close(context.Background())
