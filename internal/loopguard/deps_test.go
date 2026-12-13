@@ -86,7 +86,7 @@ func TestPeercredDependsOnTheStandardLibraryAndXSysOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, bin := range []string{"/cmd/anet", "/tools/anetpeer", "/cmd/anet-official"} {
+	for _, bin := range []string{"/cmd/anet", "/cmd/anet-official"} {
 		for _, d := range goListDeps(t, modPath+bin) {
 			if d == modPath+"/internal/peercred/peercredtest" {
 				t.Errorf("%s carries the sudo test helper %s", bin, d)

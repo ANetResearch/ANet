@@ -2,6 +2,9 @@ package module
 
 import (
 	"context"
+	"errors"
+
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
 
 // DAckLen is the length of a delivery confirmation (dack): a 16-byte token
@@ -114,12 +117,37 @@ type TransportHost interface {
 	// dack-bad-frame counter, which says that something between here and
 	// the recipient spoils confirmations.
 	NoteBadDAck()
-	// P2PAddr is where aid may be dialled directly: the p2p address of a
-	// valid contact-class peer capability aid gave this node (sealed-sender
-	// SSR-P2, SSR-D8), and true. It is "" and false when this node holds no
-	// such capability, and when the address is one no dial should go to: a
-	// literal IP of a refused range (loopback, private, link-local and the
-	// like, private ones allowed in LAN mode) or the name localhost. A
-	// transport that dials offers a send only to an AID that has one.
-	P2PAddr(aid string) (string, bool)
+	// PeerStack is the node's peer stack (internal/peerlink), shared by
+	// every identity the node hosts, or nil while none runs (peer.enabled
+	// false, a build without it, not started yet, or this identity stopped).
+	// Ask again for every send: it can start and stop while the module runs.
+	PeerStack() nodesvc.PeerStack
+	// PeerCred is the locator of the newest usable PeerCred aid gave this
+	// identity (connectivity v2 4.2.4): in a valid peer capability of class
+	// contact, not expired, aid on the allow or trust list. false when there
+	// is none. A transport dials no other locator (SSR-P3).
+	PeerCred(aid string) (nodesvc.Locator, bool)
+	// PeerConfirmed reports whether this identity issued aid an unexpired
+	// PeerCred that carries endpoint and travelled in a message aid confirmed
+	// by its dack: only then can aid admit this node's endpoint (4.4.1,
+	// SR-13), so only then is aid Reachable.
+	PeerConfirmed(aid string, endpoint nodesvc.EndpointID) bool
+	// NotePeerAddrRefused counts a PeerCred left unused because no address
+	// in it may be dialled (peer-addr-refused, 4.2.4).
+	NotePeerAddrRefused()
 }
+
+// Errors a transport's Send returns so the outbox can tell the cases of
+// connectivity v2 4.4.4 apart. Any other error, and an answer without a
+// valid dack, puts the direct path into backoff.
+var (
+	// ErrPeerRefused: the recipient's node answered and did not take the
+	// envelope now (nack, busy, unknown_to). The outbox sends the same bytes
+	// through the hub at once and does not back off: a link limit is
+	// momentary (SR-23).
+	ErrPeerRefused = errors.New("anet: the peer's node did not take the envelope now")
+	// ErrPeerTooLarge: nothing was sent, because only a relayed path exists
+	// and the envelope is larger than peer.relay_max_envelope (4.4.3). The
+	// hub takes it; no backoff.
+	ErrPeerTooLarge = errors.New("anet: the envelope is too large for a relayed peer path")
+)

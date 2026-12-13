@@ -91,12 +91,14 @@ func runOldDaemon(t *testing.T, dl daemon.Layout) *oldDaemon {
 func TestMigrationFromThreeIdentities(t *testing.T) {
 	l := testHome(t, "default", "alpha", "beta")
 	keys := map[string][]byte{}
+	// The keys are written after the 0.3.9 daemons started: the daemon of this build, which plays
+	// them, refuses modules.p2p settings at start (0.4.0), and the migration reads the file.
+	oldDefault := runOldDaemon(t, daemon.Layout{Root: l.IdentityDir("default")})
+	oldAlpha := runOldDaemon(t, daemon.Layout{Root: l.IdentityDir("alpha")})
 	for _, name := range []string{"default", "alpha", "beta"} {
 		dl := daemon.Layout{Root: l.IdentityDir(name)}
 		addP2PKeys(t, dl, name == "beta")
 	}
-	oldDefault := runOldDaemon(t, daemon.Layout{Root: l.IdentityDir("default")})
-	oldAlpha := runOldDaemon(t, daemon.Layout{Root: l.IdentityDir("alpha")})
 	for _, name := range []string{"default", "alpha", "beta"} {
 		keys[name] = identityFiles(t, daemon.Layout{Root: l.IdentityDir(name)})
 	}

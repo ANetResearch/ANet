@@ -224,8 +224,10 @@ func (d *Daemon) delegateCapabilityCtx(ctx context.Context, id, providerAID, cap
 	}
 	defer wipeIXKey(er)
 	var seq int64
+	// The args travel in the TaskDoc, the first message and the DelegateReq:
+	// named, they are stored once, and each of those references them.
 	qid, err := d.queueSendAs(ctx, wireSend{to: providerAID, typ: seal.TypeDelegate, ix: id, body: payload, mid: mid,
-		pin: interactions.PinOutbound, strict: true}, func(tx *interactions.Tx) error {
+		pin: interactions.PinOutbound, strict: true, parts: [][]byte{[]byte(argsJSON)}}, func(tx *interactions.Tx) error {
 		if err := tx.Create(interactions.New{ID: id, Role: interactions.RoleOutbound, PeerAID: providerAID,
 			Goal: goal, RequestCID: requestCID, RequestDoc: doc, ContextID: contextID, IsCapability: true,
 			TaskNonce: bind.nonce, ReviewSeed: bind.seed, ReviewRSalt: bind.rsalt}); err != nil {
@@ -695,7 +697,10 @@ func (d *Daemon) deliverCapabilityResult(_ context.Context, interactionID, capID
 	// message holds the answer (CUX-F13 item 3).
 	discard := d.discardCall(ix, capID)
 	var seq int64
-	id, err := d.queueSend(ctx, ix.PeerAID, seal.TypeResult, interactionID, payload, func(tx *interactions.Tx) error {
+	// The deliverable is the result, the answer's message and part of the
+	// ResultResp: stored once (connectivity v2 4.4.5 item 10).
+	id, err := d.queueSendAs(ctx, wireSend{to: ix.PeerAID, typ: seal.TypeResult, ix: interactionID, body: payload,
+		parts: [][]byte{deliverable}}, func(tx *interactions.Tx) error {
 		// Signed with this node's own key a few lines up, so there is
 		// nothing to take on trust.
 		if err := tx.Finish(interactionID, interactions.Finish{State: state, Result: deliverable,

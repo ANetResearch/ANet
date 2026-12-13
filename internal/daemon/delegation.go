@@ -368,6 +368,9 @@ func (d *Daemon) sendMessageMarked(ctx context.Context, interactionID, body stri
 	if err != nil {
 		return 0, err
 	}
+	// The files are stored with the message, in its transaction; one that
+	// does not verify is left out (logged below), not the message.
+	attRows, attErr := receivedAttachments(atts)
 	var seq int64
 	write := func(tx *interactions.Tx) error {
 		rec := interactions.MessageRecord{InteractionID: interactionID,
@@ -377,6 +380,9 @@ func (d *Daemon) sendMessageMarked(ctx context.Context, interactionID, body stri
 		}
 		var err error
 		if seq, _, err = tx.AddMessageRecord(rec); err != nil {
+			return err
+		}
+		if err := addAttachmentsTx(tx, interactionID, seq, attRows); err != nil {
 			return err
 		}
 		if next != "" {
@@ -391,18 +397,18 @@ func (d *Daemon) sendMessageMarked(ctx context.Context, interactionID, body stri
 		stateSeq = cur.StateSeq
 		return nil
 	}
+	// The ChatMsg carries the text and the files the transaction stores:
+	// named, each is stored once (connectivity v2 4.4.5 item 10).
 	outbox, err := d.queueSendAs(ctx, wireSend{to: ix.PeerAID, typ: seal.TypeMessage, ix: interactionID,
-		body: payload, mid: mid}, write)
+		body: payload, mid: mid, parts: messageParts(body, attRows)}, write)
 	if err != nil {
 		return 0, err
 	}
-	// Recorded and queued in one write: the message will be delivered or
-	// expire (anet.delivery.expired), so it is on the chain now, and it goes
-	// whatever happens to the local copy of its files — an error there would
-	// only invite a caller to send it again under a new id.
+	// Recorded and queued in one write, with the files: the message will be
+	// delivered or expire (anet.delivery.expired), so it is on the chain now.
 	d.recordMessageSent(ix, msgID, messageKind(metaBytes), payload, len(atts))
-	if err := d.storeMsgAttachments(interactionID, seq, atts); err != nil {
-		d.logger().Printf("anet: %s: store the message's attachments: %v", interactionID, err)
+	if attErr != nil {
+		d.logger().Printf("anet: %s: store the message's attachments: %v", interactionID, attErr)
 	}
 	d.publishMessage(interactionID, seq, interactions.MsgText)
 	d.publishState(interactionID)
@@ -547,16 +553,40 @@ func newMessageID() (string, error) {
 // metadata, and their attachment fingerprints) as a v2 transcript — the provider's authoritative
 // record. Its CID becomes the receipt's ResultCID. The nonce is the task's, or a fresh one for a
 // task that carried none, so the result CID is never a function of the conversation alone.
-func (d *Daemon) buildTranscript(ix *interactions.Interaction) ([]byte, error) {
+func (d *Daemon) buildTranscript(ix *interactions.Interaction) (tr []byte, parts [][]byte, err error) {
 	msgs, err := d.ix.Messages(ix.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	atts, err := d.ix.Attachments(ix.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return encodeTranscript(ix, conversationOf(ix, d.AID(), msgs, atts))
+	tr, err = encodeTranscript(ix, conversationOf(ix, d.AID(), msgs, atts))
+	return tr, conversationParts(msgs), err
+}
+
+// conversationParts are the message texts a transcript of msgs carries: a
+// result that stores the transcript names them (Tx.NameParts), so that it
+// references the messages' items instead of holding the texts again
+// (connectivity v2 4.4.5 item 10).
+func conversationParts(msgs []interactions.Message) [][]byte {
+	var out [][]byte
+	for _, m := range msgs {
+		if m.Kind == interactions.MsgText && m.Body != "" {
+			out = append(out, []byte(m.Body))
+		}
+	}
+	return out
+}
+
+// messageParts are the text and the file bytes a message carries.
+func messageParts(body string, files []interactions.Attachment) [][]byte {
+	out := [][]byte{[]byte(body)}
+	for _, f := range files {
+		out = append(out, f.Data)
+	}
+	return out
 }
 
 // conversationOf is the conversation turns of ix as a transcript lists them: its text messages
@@ -714,6 +744,11 @@ func (d *Daemon) completeWithReply(ctx context.Context, interactionID, text stri
 		if signed, err = d.signResult(cur, tr); err != nil {
 			return nil, err
 		}
+		// The ResultResp carries the transcript, which is the result the
+		// write stores, and the transcript the conversation's texts: named,
+		// each is stored once (connectivity v2 4.4.5 item 10).
+		tx.NameParts(interactionID, signed.transcript)
+		tx.NameParts(interactionID, conversationParts(msgs)...)
 		// 5. The result, carrying the reply.
 		return (&delegation.ResultResp{Status: delegation.StatusDone, Deliverable: signed.transcript,
 			Receipt: signed.receipt, Metadata: meta, Reply: reply}).Marshal()
@@ -769,7 +804,7 @@ func (d *Daemon) CompleteTask(ctx context.Context, interactionID string) error {
 	if ix.IsTerminal() {
 		return fmt.Errorf("%w (%s is %s)", ErrTaskTerminal, interactionID, ix.State)
 	}
-	tr, err := d.buildTranscript(ix)
+	tr, parts, err := d.buildTranscript(ix)
 	if err != nil {
 		return err
 	}
@@ -783,7 +818,10 @@ func (d *Daemon) CompleteTask(ctx context.Context, interactionID string) error {
 	if err != nil {
 		return err
 	}
-	id, err := d.queueSend(ctx, ix.PeerAID, seal.TypeResult, ix.ID, payload, func(tx *interactions.Tx) error {
+	// The ResultResp carries the transcript the write stores, and the
+	// transcript the conversation's texts (connectivity v2 4.4.5 item 10).
+	id, err := d.queueSendAs(ctx, wireSend{to: ix.PeerAID, typ: seal.TypeResult, ix: ix.ID, body: payload,
+		parts: append([][]byte{signed.transcript}, parts...)}, func(tx *interactions.Tx) error {
 		// Our own signature over our own transcript.
 		return tx.Finish(ix.ID, interactions.Finish{State: interactions.StateCompleted, Result: signed.transcript,
 			ResultCID: signed.resultCID, Receipt: signed.receipt, Verified: interactions.VerificationVerified, Meta: meta},

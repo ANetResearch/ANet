@@ -709,7 +709,9 @@ func TestDEKLivesAndDiesWithItsRow(t *testing.T) {
 }
 
 // The aad binds a stored field to its task and its column: a field copied to another row or column
-// does not open, and the store answers an error — never another task's content.
+// does not open, and the store answers an error — never another task's content. With the payloads
+// in ix_blob (schema 5) the same holds for an item another task's row names, an item whose stored
+// form is another task's, and an item copied into a column.
 func TestFieldsBoundToTheirRow(t *testing.T) {
 	dir := t.TempDir()
 	s, err := interactions.Open(dir)
@@ -732,9 +734,10 @@ func TestFieldsBoundToTheirRow(t *testing.T) {
 	}
 	defer db.Close()
 	for _, q := range []string{
-		`UPDATE interaction SET goal = (SELECT goal FROM interaction WHERE id = 'ix_1') WHERE id = 'ix_2'`,
-		`UPDATE interaction SET request_doc = (SELECT goal FROM interaction WHERE id = 'ix_1') WHERE id = 'ix_1'`,
-		`UPDATE message SET metadata = body WHERE interaction_id = 'ix_1'`,
+		`UPDATE interaction SET goal_ref = (SELECT goal_ref FROM interaction WHERE id = 'ix_1') WHERE id = 'ix_2'`,
+		`UPDATE ix_blob SET data = (SELECT b.data FROM ix_blob b JOIN interaction i ON b.id = i.request_doc_ref WHERE i.id = 'ix_2')
+		   WHERE id = (SELECT request_doc_ref FROM interaction WHERE id = 'ix_1')`,
+		`UPDATE message SET metadata = (SELECT data FROM ix_blob WHERE id = message.body_ref) WHERE interaction_id = 'ix_1'`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)

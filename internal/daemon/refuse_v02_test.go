@@ -87,7 +87,7 @@ func writeRingFile(t *testing.T, l Layout, ring map[uint64]any) {
 }
 
 // TestRefuseNewerDataDir (core CORE-V4, revision 5): a data directory a
-// newer anet wrote — interactions.db with a user_version above 3, a key
+// newer anet wrote — interactions.db with a user_version above 5, a key
 // ring with a v above 2, an identity file whose type tag names a version
 // above 2 — is refused at start with datadir_too_new, whose next step is to
 // upgrade and keep the directory, never with identity_v02, whose next step
@@ -95,8 +95,8 @@ func writeRingFile(t *testing.T, l Layout, ring map[uint64]any) {
 // another older, the newer wins: the directory holds data this version
 // cannot judge.
 func TestRefuseNewerDataDir(t *testing.T) {
-	t.Run("interactions.db user_version 4", func(t *testing.T) {
-		layout := v02DataDir(t, true, func(l Layout) { writeV02Store(t, l, 4) })
+	t.Run("interactions.db user_version 6", func(t *testing.T) {
+		layout := v02DataDir(t, true, func(l Layout) { writeV02Store(t, l, 6) })
 		refuseDataDir(t, layout, "datadir_too_new")
 	})
 	t.Run("enc_keys.cbor v 3", func(t *testing.T) {

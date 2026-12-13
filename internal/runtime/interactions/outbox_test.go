@@ -523,7 +523,8 @@ func TestOutboxColumnsAreTheEngines(t *testing.T) {
 		}
 		return out
 	}
-	want := []string{"attempting", "attempts", "body", "check_at", "check_n", "created_at", "cur_ver", "digest", "envelope",
+	// body_ref is connectivity v2 4.4.5 item 9's (schema 5): the body's payload item.
+	want := []string{"attempting", "attempts", "body", "body_ref", "check_at", "check_n", "created_at", "cur_ver", "digest", "envelope",
 		"exp", "frozen", "handed_at", "id", "ix", "kind", "last_error", "mid", "next_at", "sealed_kid", "sealed_kid_na",
 		"sealed_kss", "sealed_notice_at", "to_aid", "ts", "typ"}
 	if got := cols("outbox"); !slices.Equal(got, want) {

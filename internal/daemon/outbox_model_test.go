@@ -672,15 +672,15 @@ func (m *outboxModel) step() {
 		if !reached {
 			return // a provider answers only a delegation it may have got
 		}
-		var n int
+		var c implicitSet
 		if err := d.ix.Update(func(tx *interactions.Tx) error {
 			var err error
-			n, err = d.confirmImplicitTx(tx, id, m.prov.AID())
+			c, err = d.confirmImplicitTx(tx, id, m.prov.AID())
 			return err
 		}); err != nil {
 			m.fail("implicit confirmation: %v", err)
 		}
-		d.implicitConfirmed(id, n)
+		d.implicitConfirmed(id, c)
 	default:
 		ev = "no-response scan"
 		d.scanUnconfirmed(int64(m.clk.now()), 15*time.Minute)

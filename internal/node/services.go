@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base32"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func (ih *identityHost) Peer() nodesvc.PeerStack {
 	if ih.n.peerStateNow() != "running" {
 		return nil
 	}
-	return ih.n.peer
+	return ih.n.peerNow()
 }
 
 func (ih *identityHost) Summary(context.Context) nodesvc.NodeSummary {
@@ -72,32 +73,43 @@ func (h *hosted) ownerCtx(n *Node) context.Context {
 
 // peerAdmission tells a running peer stack that the admitted sets changed.
 func (n *Node) peerAdmission() {
-	if n.peer != nil && n.peerStateNow() == "running" {
-		n.peer.Admission()
+	if p := n.peerNow(); p != nil && n.peerStateNow() == "running" {
+		p.Admission()
 	}
 }
 
 // startPeer starts the peer endpoint when it is enabled and built in (3.5.3 peer.*, D10).
 func (n *Node) startPeer() {
+	peer, key := n.peerNow(), n.peerKeyNow()
 	switch {
 	case !n.cfg.Peer.Enabled:
 		n.setPeerState("off")
+		if key != nil && n.opts.PeerStarted != nil && n.tokensNow() == nil {
+			// Withdraw-only: an admission left from when peer-to-peer was on is withdrawn.
+			if t := n.opts.PeerStarted(n.ctx, n.l.Dir(), key, n.hubs, false); t != nil {
+				n.tokens.Store(tokensBox{t})
+			}
+		}
 		return
-	case n.peer == nil:
+	case peer == nil:
 		n.setPeerState("unavailable")
 		return
-	case n.peerKey == nil:
+	case key == nil:
 		n.setPeerState("failed")
 		return
 	}
 	relays := n.hubs.Relays()
-	err := n.peer.Start(n.ctx, nodesvc.PeerConfig{
-		Key: n.peerKey, Relays: relays, HomeRelay: homeRelay(relays), Port: n.cfg.Peer.Port,
+	n.relayMu.Lock()
+	n.relaysSet = relaysKey(relays)
+	n.relayMu.Unlock()
+	err := peer.Start(n.ctx, nodesvc.PeerConfig{
+		Key: key, Relays: relays, HomeRelay: homeRelay(relays), Port: n.cfg.Peer.Port,
 		IPv6: n.cfg.Peer.IPv6, LAN: n.cfg.Peer.LAN, PortMap: n.cfg.Peer.PortMap,
 		RelayMaxEnvelope: n.cfg.Peer.RelayMaxEnvelope,
 		AdmittedConn:     n.adm.conn, AdmittedPair: n.adm.pair, Inbound: n.adm.inbound,
 		Events:    func(nodesvc.PeerEvent) {},
 		IdleClose: 60 * time.Second, KeepAlive: 5 * time.Second, RetireRelay: 30 * time.Second,
+		SpoolDir: n.spoolDir, RosterRelay: n.rosterRelay,
 	})
 	if err != nil {
 		n.logf("node: peer endpoint: %v", oneLine(err))
@@ -105,6 +117,93 @@ func (n *Node) startPeer() {
 		return
 	}
 	n.setPeerState("running")
+	if n.opts.PeerStarted != nil && n.tokensNow() == nil {
+		if t := n.opts.PeerStarted(n.ctx, n.l.Dir(), key, n.hubs, true); t != nil {
+			n.tokens.Store(tokensBox{t})
+		}
+	}
+}
+
+// peerNow is the current peer stack (nil without one).
+func (n *Node) peerNow() nodesvc.PeerStack {
+	n.peerMu.RLock()
+	defer n.peerMu.RUnlock()
+	return n.peer
+}
+
+// peerKeyNow is the current peer key (nil when peer.key is damaged).
+func (n *Node) peerKeyNow() ed25519.PrivateKey {
+	n.peerMu.RLock()
+	defer n.peerMu.RUnlock()
+	return n.peerKey
+}
+
+// tokensNow is the token client, nil while none runs.
+func (n *Node) tokensNow() nodesvc.PeerTokens {
+	if b, ok := n.tokens.Load().(tokensBox); ok {
+		return b.t
+	}
+	return nil
+}
+
+// spoolDir is the data directory of the running identity whose AID is to: a large inbound envelope
+// is spooled under it (4.1.7), so it shares that identity's disk and permissions. "" when none.
+func (n *Node) spoolDir(to string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, h := range n.ids {
+		h.mu.Lock()
+		aid, root := h.aid, h.layout.Root
+		h.mu.Unlock()
+		if aid == to {
+			return root
+		}
+	}
+	return ""
+}
+
+// syncRelays gives the running peer stack the pool's relays when they differ from what it was
+// last given (4.1.3). The pool announces a roster change (RelaysChanged); the relays also follow
+// the hosted identities' mailbox hubs (an identity attached, a standby chosen), which the locator
+// watch catches on its next tick.
+func (n *Node) syncRelays() {
+	p := n.peerNow()
+	if p == nil || n.peerStateNow() != "running" {
+		return
+	}
+	rs := n.hubs.Relays()
+	k := relaysKey(rs)
+	n.relayMu.Lock()
+	same := k == n.relaysSet
+	n.relaysSet = k
+	n.relayMu.Unlock()
+	if !same {
+		p.SetRelays(rs, homeRelay(rs))
+	}
+}
+
+// relaysKey is a relay list as one comparable string.
+func relaysKey(rs []nodesvc.Relay) string {
+	var b strings.Builder
+	for _, r := range rs {
+		fmt.Fprintf(&b, "%s|%s|%d|%t\n", r.URL, r.Hub, r.QADPort, r.Home)
+	}
+	return b.String()
+}
+
+// rosterRelay reports whether u is a relay of the held roster, when the hub pool can say (D2); a
+// PeerCred may name any roster relay, not only the node's own (4.1.3, 4.2.4).
+func (n *Node) rosterRelay(u string) bool {
+	l, ok := n.hubs.(nodesvc.RosterRelayLister)
+	if !ok {
+		return false
+	}
+	for _, r := range l.RosterRelays() {
+		if r == u {
+			return true
+		}
+	}
+	return false
 }
 
 // IdentityStatus is one identity in POST /node/status.
@@ -202,16 +301,25 @@ func (n *Node) peerSummary() nodesvc.PeerSummary {
 	if ps.State == "" {
 		ps.State = "unavailable"
 	}
-	if n.peerKey != nil && n.cfg.Peer.Enabled {
+	if key := n.peerKeyNow(); key != nil && n.cfg.Peer.Enabled {
 		var id nodesvc.EndpointID
-		copy(id[:], n.peerKey.Public().(ed25519.PublicKey))
+		copy(id[:], key.Public().(ed25519.PublicKey))
 		ps.Endpoint = endpointText(id)
 	}
-	if n.peer != nil && n.peerStateNow() == "running" {
-		if loc, ok := n.peer.Local(); ok {
+	if p := n.peerNow(); p != nil && n.peerStateNow() == "running" {
+		if loc, ok := p.Local(); ok {
 			ps.Relay = loc.Relay
+			for _, a := range loc.Direct {
+				ps.Direct = append(ps.Direct, a.String())
+			}
 		}
-		ps.Conns = n.peer.Stats().Conns
+		ps.Conns = p.Stats().Conns
+	}
+	if b, ok := n.tokens.Load().(tokensBox); ok {
+		ps.Tokens = b.t.Counters()
 	}
 	return ps
 }
+
+// tokensBox holds the token client in an atomic.Value (one concrete type).
+type tokensBox struct{ t nodesvc.PeerTokens }

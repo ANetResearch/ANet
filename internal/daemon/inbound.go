@@ -1154,6 +1154,9 @@ func (d *Daemon) editPeerFile(list, aid string, add bool) (changed bool, err err
 	if err := writeFileAtomic(path, []byte(out), 0o600); err != nil {
 		return false, err
 	}
+	// The lists decide which PeerCreds are usable, and so the admitted endpoints (peercred.go);
+	// the node recomputes them outside this lock, since that reads the lists.
+	d.goBackground(d.peerAdmissionChanged)
 	return true, nil
 }
 

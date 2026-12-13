@@ -176,3 +176,40 @@ func TestRC5StatusDelivery(t *testing.T) {
 		t.Errorf("a day later: %s %s %+v", key, level, sum)
 	}
 }
+
+// noteDelivery computes the event from the task's metadata, its log without bodies and its queued
+// rows (connectivity v2 4.4.5): a delegation still queued is pending with the row's detail and wait,
+// as the projection states it.
+func TestNoteDeliveryReadsTheQueuedRow(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	setHubURL(req, deadHubURL)
+	id, err := req.Delegate(context.Background(), prov.AID(), "work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(outboxRows(t, req, id)) != 1 {
+		t.Fatal("the delegation is not queued")
+	}
+	ix, _ := req.ix.Get(id)
+	task, err := req.taskView(ix, viewOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, ok := a2ashape.DeliveryOf(task.Metadata)
+	if !ok || want.Delivery != a2ashape.DeliveryPending {
+		t.Fatalf("queued: %v", task.Metadata)
+	}
+	_, events, cancel, err := req.Watch(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	req.deliveryNotes.mu.Lock()
+	delete(req.deliveryNotes.last, id)
+	req.deliveryNotes.mu.Unlock()
+	req.noteDelivery(id)
+	got := deliveryEvents(events)
+	if len(got) != 1 || got[0].Delivery != a2ashape.DeliveryPending || got[0].Detail != want.Detail || got[0].Wait != want.Wait {
+		t.Fatalf("the event %+v, the projection %+v", got, want)
+	}
+}

@@ -61,7 +61,7 @@ Candidates
    * - ``tcp``
      - Baseline
      - Plain TCP, direct only, one connection per stream: the transport of
-       today's reference peer (``tools/anetpeer``).
+       the 0.3.x reference peer, removed in 0.4.0.
    * - ``libp2p``
      - go-libp2p 0.52.0
      - QUIC and TCP, Circuit Relay v2 with raised limits, DCUtR hole

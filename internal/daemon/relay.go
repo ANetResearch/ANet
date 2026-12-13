@@ -141,6 +141,10 @@ func (d *Daemon) delegateInWithID(ctx context.Context, id, providerAID, goal str
 		return err
 	}
 	defer wipeIXKey(er)
+	// The files are stored in the same transaction, before the outbox row
+	// whose DelegateReq carries them (connectivity v2 4.4.5 item 11); one
+	// that does not verify is left out (logged below), not the task.
+	attRows, attErr := receivedAttachments(atts)
 	var seq int64
 	qid, err := d.queueSendAs(ctx, wireSend{to: providerAID, typ: seal.TypeDelegate, ix: id, body: payload, mid: mid,
 		pin: interactions.PinOutbound, strict: true}, func(tx *interactions.Tx) error {
@@ -158,14 +162,16 @@ func (d *Daemon) delegateInWithID(ctx context.Context, id, providerAID, goal str
 			return err
 		}
 		var err error
-		seq, _, err = tx.AddMessageRecord(rec)
-		return err
+		if seq, _, err = tx.AddMessageRecord(rec); err != nil {
+			return err
+		}
+		return addAttachmentsTx(tx, id, seq, attRows)
 	})
 	if err != nil {
 		return err
 	}
-	if err := d.storeMsgAttachments(id, seq, atts); err != nil {
-		d.logger().Printf("anet: %s: store the delegation's attachments: %v", id, err)
+	if attErr != nil {
+		d.logger().Printf("anet: %s: store the delegation's attachments: %v", id, attErr)
 	}
 	d.publishMessage(id, seq, interactions.MsgText)
 	d.publishState(id)
@@ -485,9 +491,12 @@ func (d *Daemon) startRelayLoop(hubURL string) {
 		d.relayStop()
 	}
 	loopCtx, cancel := context.WithCancel(d.ctx)
-	d.relayStop = cancel
+	done := make(chan struct{})
+	d.relayStop, d.relayDone = cancel, done
 	d.mu.Unlock()
-	d.goBackground(func() { d.receiveLoop(loopCtx, hubURL) })
+	if !d.goBackground(func() { defer close(done); d.receiveLoop(loopCtx, hubURL) }) {
+		close(done)
+	}
 }
 
 func (d *Daemon) relayLoop(ctx context.Context) {

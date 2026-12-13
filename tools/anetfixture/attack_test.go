@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,11 +21,13 @@ import (
 	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/delegation"
 	"github.com/ANetResearch/ANetCore/identity"
+	"github.com/ANetResearch/ANetCore/peerwire"
 	"github.com/ANetResearch/ANetCore/relayauth"
 	"github.com/ANetResearch/ANetCore/seal"
 	"github.com/ANetResearch/ANetCore/tsir"
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
 
 // The joint run's attack sections assert that a daemon refuses what this
@@ -444,7 +445,8 @@ func TestRelaySignRefusesToGuessTheRequest(t *testing.T) {
 
 // relay-send hands the same bytes to both paths: the hub gets them as a
 // first contact (a session opened with the sender's signature, the send
-// under its MAC, no identity header), the peer wire in a v3 "send" frame.
+// under its MAC, no identity header), the peer link with the node key and
+// locator given (deliverPeer; the go-iroh delivery itself is the joint run's).
 func TestRelaySendDeliversTheSameBytesOnBothPaths(t *testing.T) {
 	hub := newFakeHub(t)
 	_, prov := withIdentity(t)
@@ -452,26 +454,30 @@ func TestRelaySendDeliversTheSameBytesOnBothPaths(t *testing.T) {
 	hub.register(t, prov)
 	hub.register(t, c)
 
-	sock := filepath.Join(t.TempDir(), "p.wire")
-	ln, err := net.Listen("unix", sock)
+	kf, err := peerwire.NewPeerKeyFile(rand.Reader, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	got := make(chan peerFrame, 1)
-	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		var f peerFrame
-		if err := json.NewDecoder(bufio.NewReader(conn)).Decode(&f); err != nil {
-			return
-		}
-		got <- f
-		_ = json.NewEncoder(conn).Encode(peerFrame{Op: "send", V: 3, ID: f.ID})
-	}()
+	kb, _ := kf.Marshal()
+	keyPath := filepath.Join(t.TempDir(), "peer.key")
+	if err := os.WriteFile(keyPath, kb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)).Public().(ed25519.PublicKey)
+	at := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(target)) + "@10.1.2.3:4567"
+	type call struct {
+		key ed25519.PrivateKey
+		to  nodesvc.Locator
+		aid string
+		env []byte
+	}
+	got := make(chan call, 1)
+	old := deliverPeer
+	deliverPeer = func(key ed25519.PrivateKey, to nodesvc.Locator, aid string, env []byte) *p2pOutcome {
+		got <- call{key, to, aid, env}
+		return &p2pOutcome{OK: true, DAck: true}
+	}
+	defer func() { deliverPeer = old }()
 
 	envB64 := capture(t, func() error {
 		return cmdSeal([]string{"--home", dir, "--hub", hub.URL, "--to", prov.AID(), "--type", "message", "--ix", "ix_1", "--text", "hi"})
@@ -481,7 +487,7 @@ func TestRelaySendDeliversTheSameBytesOnBothPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := capture(t, func() error {
-		return cmdRelaySend([]string{"--home", dir, "--hub", hub.URL, "--p2p", sock,
+		return cmdRelaySend([]string{"--home", dir, "--hub", hub.URL, "--peer-key", keyPath, "--peer-at", at,
 			"--to", prov.AID(), "--envelope", envB64})
 	})
 	var res struct {
@@ -494,14 +500,22 @@ func TestRelaySendDeliversTheSameBytesOnBothPaths(t *testing.T) {
 	if res.Hub == nil || res.Hub.Code != 200 || res.Hub.Status != "queued" || res.Hub.RID == "" || res.P2P == nil || !res.P2P.OK {
 		t.Fatalf("outcomes: %s (hub refusals %v)", out, hub.errs)
 	}
-	f := <-got
-	if f.Op != "send" || f.V != 3 || f.To != prov.AID() || f.ID == "" || f.Envelope != hubapi.B64(env) {
-		t.Fatalf("peer frame = %+v", f)
+	g := <-got
+	if !g.key.Equal(kf.PrivateKey()) || !bytes.Equal(g.to.ID[:], target) || len(g.to.Direct) != 1 ||
+		g.to.Direct[0].String() != "10.1.2.3:4567" || g.aid != prov.AID() || !bytes.Equal(g.env, env) {
+		t.Fatalf("peer delivery = %+v", g)
 	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	if len(hub.sends) != 1 || !bytes.Equal(hub.sends[0].env, env) || hub.sends[0].from != c.AID() {
 		t.Fatalf("hub got %d sends (refusals %v)", len(hub.sends), hub.errs)
+	}
+	// --peer-key needs --peer-at, and --peer-at must name an endpoint and an address.
+	for _, bad := range [][]string{{"--peer-key", keyPath}, {"--peer-key", keyPath, "--peer-at", "nothing"},
+		{"--peer-key", keyPath, "--peer-at", "abc@10.1.2.3:1"}} {
+		if err := cmdRelaySend(append(bad, "--to", prov.AID(), "--envelope", envB64)); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
 	}
 }
 

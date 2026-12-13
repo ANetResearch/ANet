@@ -106,17 +106,23 @@ func (d *Daemon) outboxMsgs(ix string) []a2astored.OutboxMsg {
 // task's delivery state and, when it differs from the one last published,
 // publishes a delivery event. The event does not change anet.state_seq and
 // is not part of the A2A stream (DLV-P-3).
+//
+// It reads no payload (connectivity v2 4.4.5): the task's metadata, the
+// log without its bodies and the queued rows are what the delivery keys
+// depend on (stored.Delivery).
 func (d *Daemon) noteDelivery(ixID string) {
-	ix, err := d.ix.Get(ixID)
+	ix, err := d.ix.Head(ixID)
 	if err != nil {
 		return
 	}
-	zero := 0
-	t, err := d.taskView(ix, viewOpts{historyLen: &zero})
+	msgs, err := d.ix.MessageHeads(ixID)
 	if err != nil {
 		return
 	}
-	s, ok := a2ashape.DeliveryOf(t.Metadata)
+	limit, _ := d.config().noResponseAfter()
+	meta := a2astored.Delivery(a2astored.Source{Interaction: ix, Messages: msgs, Outbox: d.outboxMsgs(ixID)},
+		a2astored.Options{NoResponseAfter: limit})
+	s, ok := a2ashape.DeliveryOf(meta)
 	if !ok || !d.deliveryNotes.changed(ixID, [3]string{s.Delivery, s.Detail, s.Wait}) {
 		return
 	}

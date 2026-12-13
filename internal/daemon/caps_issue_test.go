@@ -7,13 +7,10 @@ package daemon
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/ANetResearch/ANet/module"
 
 	"github.com/ANetResearch/ANetCore/coredet"
 	"github.com/ANetResearch/ANetCore/identity"
@@ -279,17 +276,15 @@ func TestContactReplacesStranger(t *testing.T) {
 	}
 }
 
-// SSR-D8: p2p only in a contact peer capability of a listed peer, pay only
-// in a peer capability, never in a one-shot one; the recipient takes each.
+// Pay only in a peer capability, never in a one-shot one, and the retired
+// Grant key 5 never written; the recipient takes each. (Key 7's placement:
+// peercred_test.go.)
 func TestP2PAndPayPlacement(t *testing.T) {
-	if !haveP2P {
-		t.Skip("the module is not in this build (-tags)")
-	}
 	_, req, prov := registeredPair(t)
 	now := prov.nowMS()
 	const addr = "203.0.113.7:4001"
-	listed := capRel{Listed: true, Role: capRoleRequester, P2P: addr, Prices: true}
-	stranger := capRel{Role: capRoleProvider, P2P: addr, Prices: true}
+	listed := capRel{Listed: true, Role: capRoleRequester, Prices: true}
+	stranger := capRel{Role: capRoleProvider, Prices: true}
 	cases := []struct {
 		name    string
 		dec     GrantDecision
@@ -298,9 +293,9 @@ func TestP2PAndPayPlacement(t *testing.T) {
 	}{
 		{"listed, contact peer", grantFor(capMsg{IX: "ix-1"}, listed, now), addr, true, false},
 		{"stranger peer", grantFor(capMsg{IX: "ix-1"}, stranger, now), "", true, false},
-		{"one-shot, paid", grantFor(capMsg{IX: "ix-2"}, capRel{Listed: true, MaybePaid: true, P2P: addr, Prices: true}, now), "", false, true},
-		{"one-shot, requester", grantFor(capMsg{IX: "ix-3"}, capRel{Role: capRoleRequester, P2P: addr, Prices: true}, now), "", false, true},
-		{"listed, no prices", grantFor(capMsg{IX: "ix-1"}, capRel{Listed: true, P2P: addr}, now), addr, false, false},
+		{"one-shot, paid", grantFor(capMsg{IX: "ix-2"}, capRel{Listed: true, MaybePaid: true, Prices: true}, now), "", false, true},
+		{"one-shot, requester", grantFor(capMsg{IX: "ix-3"}, capRel{Role: capRoleRequester, Prices: true}, now), "", false, true},
+		{"listed, no prices", grantFor(capMsg{IX: "ix-1"}, capRel{Listed: true}, now), addr, false, false},
 	}
 	for i, c := range cases {
 		to := fmt.Sprintf("did:anet:place-peer-%04d", i)
@@ -328,12 +323,6 @@ func TestP2PAndPayPlacement(t *testing.T) {
 		if g.Pay != nil && !*g.Pay {
 			t.Fatalf("%s: pay written as false", c.name)
 		}
-	}
-	if got := p2pAdvertise(Config{Modules: ModulesConfig{"p2p": json.RawMessage(`{"advertise":"` + addr + `","lan":false}`)}}, module.Availability{}); got != addr {
-		t.Fatalf("p2pAdvertise %q", got)
-	}
-	if got := p2pAdvertise(Config{}, module.Availability{}); got != "" {
-		t.Fatalf("p2pAdvertise without the module: %q", got)
 	}
 	// pay is whether this node prices any capability it serves.
 	if prov.pricesSomething() {
@@ -516,7 +505,7 @@ func TestRefusedMessageGrantIsNotKept(t *testing.T) {
 
 	// 6. A grant that does not check is ignored; the message is processed.
 	bad := append([]byte(nil), gx...)
-	bad[len(bad)-1] ^= 1
+	bad[bytes.LastIndex(bad, []byte("ix-b"))+3] ^= 1 // another interaction than the capability's
 	before := counter(recv, cntGrantInvalid)
 	if res := receive(t, recv, craftGrant(t, s, recv, seal.TypeMessage, "ix-b", chatBody(t, "bad grant", ""), bad, false)); res.class != rxAccepted {
 		t.Fatalf("a message with a bad grant: %+v", res)

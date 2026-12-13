@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# joint.sh — drive every module end to end: real daemons, a real hub, real peer processes.
+# joint.sh — drive every module end to end: real daemons, a real hub, the real peer link.
 #
 # Self-contained. On a clean Linux host with bash, curl and python3 it gets its own binaries, starts
-# its own hub (and hub admin), three daemons and two peer processes — and for section C a second hub,
+# its own hub (and hub admin) and three nodes, each with its in-process peer endpoint — and for
+# section C a second hub,
 # a recording tap, three more daemons and two anet-official backends — on a loopback port block of its
 # own, runs, and at the end stops exactly what it started — by path, never by process name.
 #
@@ -15,7 +16,7 @@
 #                      non-empty directory is used only if an earlier run of this script made it (it
 #                      holds .joint-dir); each run replaces $J/bin and $J/run and, besides its marker and
 #                      lock, touches nothing else there.
-#   JOINT_BIN          directory with prebuilt anet, anetfixture, anetpeer, anet-hub and optionally
+#   JOINT_BIN          directory with prebuilt anet, anetfixture, anet-hub and optionally
 #                      anet-hub-admin, anet-official and ANetHub's hub-db-roll.sh (scripts/testnet/build.sh
 #                      makes the binaries, in its linux-<arch> directory — copy deploy/hub-db-roll.sh in
 #                      beside them; scripts/mutations/mutate.sh build makes a mutated set with it).
@@ -76,8 +77,14 @@
 # run. scripts/mutations/si1-*.patch are mutations it must catch (scripts/mutations/mutate.sh).
 #
 # Sections 8-10 attack the provider (A2A-DESIGN SI-4, SI-10) with anetfixture seal / relay-send /
-# relay-sign: the stranger injects envelopes that claim the requester, replays captured ones, and
-# the same envelope is delivered over p2p and the hub at once. They assert on the provider's receive
+# relay-sign: the stranger injects envelopes that claim the requester, replays genuine ones, and
+# the same envelope is delivered over the peer link and the hub at once. Over the peer link the
+# fixture dials with a node's peer.key: the stranger's node is refused before any envelope is read
+# (connectivity v2 4.1.4), the requester's node reaches the provider's receive pipeline.
+#
+# The peer link needs an address the nodes may dial: on one host that is a private address of the
+# host, which the nodes use with node.json peer.lan true (loopback is never dialled). On a host with
+# none, section 5 and the peer halves of sections 8-10 say so and are skipped. They assert on the provider's receive
 # counters (/status .receive), its inbox, its task threads and its evidence chain.
 #
 # Every call below crosses at least two process boundaries. That is the point: both repos' suites
@@ -114,8 +121,8 @@ _own_path "$J" >/dev/null || die "J=$J is not a directory this script may own (p
 own_dir "$J" || die "J=$J is not a private directory of this user (another user owns or can write to it, or to a directory above it); use another J"
 J=$(cd "$J" && pwd -P); BIN=$J/bin; RUN=$J/run; ANET=$BIN/anet; CANARY_PY=$BIN/canary.py
 _own_path "$J" >/dev/null || die "J=$J is not a directory this script may own (pick something like /tmp/joint-x)"
-# Unix socket paths are limited to 107 bytes; the peer sockets are the longest.
-[ ${#RUN} -le 80 ] || die "J is too long for the peer sockets under it ($RUN); use a shorter J"
+# Unix socket paths are limited to 107 bytes; keep the run directory short for the sockets under it.
+[ ${#RUN} -le 80 ] || die "J is too long for the sockets under it ($RUN); use a shorter J"
 if [ ! -e "$J/.joint-dir" ] && [ -n "$(ls -A "$J" 2>/dev/null)" ]; then
   die "$J is not empty and was not made by joint.sh (no .joint-dir); use an empty or new J"
 fi
@@ -842,10 +849,45 @@ PY
   fi
 }
 
+# ── the peer link ───────────────────────────────────────────────
+# node_peer <node> — `anet node peer --json` of that node (its own HOME, as start_node runs it).
+node_peer(){ ( cd "$RUN" && env -u ANET_DATA_DIR -u ANET_HOME -u ANET_ID HOME="$(home_of "$1")" \
+    XDG_RUNTIME_DIR="$RUN/xdg" "$BIN/anet" node peer --json ) 2>/dev/null; }
+# peer_at <node> — ENDPOINT@IP:PORT of the node's endpoint and its first direct address; empty while
+# it has none.
+peer_at(){ node_peer "$1" | python3 -c '
+import sys, json
+try:
+    p = json.load(sys.stdin).get("peer") or {}
+except Exception:
+    p = {}
+d = [a for a in (p.get("direct") or []) if not a.startswith("[")] or (p.get("direct") or [])
+print(p["endpoint_id"] + "@" + d[0] if p.get("endpoint_id") and d else "")'; }
+# rxn <node> <reason> — that node's receive counter (/status .receive), as rx is the provider's.
+rxn(){ ctl "$1" /status '{}' | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {}
+r = d.get("receive") if isinstance(d, dict) else None
+print((r or {}).get(sys.argv[1], 0))' "$2"; }
+# rx_peer <node> — that node's receive counters about the direct path and confirmations, for a
+# failure message.
+rx_peer(){ ctl "$1" /status '{}' | python3 -c '
+import sys, json
+try:
+    r = json.load(sys.stdin).get("receive") or {}
+except Exception:
+    r = {}
+print(" ".join("%s=%s" % kv for kv in sorted(r.items()) if any(w in kv[0] for w in ("p2p", "peer", "dack"))))'; }
+# peer_key <node> — the node's peer.key, for anetfixture relay-send --peer-key.
+peer_key(){ echo "$(home_of "$1")/.anet/node/peer.key"; }
+
 hd "0/11  binaries, ports, and the stack"
 if [ -n "${JOINT_BIN:-}" ]; then
   SRC=$(cd "$JOINT_BIN" 2>/dev/null && pwd -P) || die "JOINT_BIN=$JOINT_BIN is not a directory"
-  for b in anet anetfixture anetpeer anet-hub; do
+  for b in anet anetfixture anet-hub; do
     [ -x "$SRC/$b" ] || die "JOINT_BIN has no $b"
   done
   case "$SRC" in "$BIN"|"$BIN"/*|"$RUN"|"$RUN"/*) die "JOINT_BIN must not be under $BIN or $RUN: both are replaced" ;; esac
@@ -857,7 +899,7 @@ mkdir -p "$BIN" "$RUN"
 
 if [ -n "${JOINT_BIN:-}" ]; then
   # Copied, so that everything this run starts runs from $J/bin and the cleanup can find it there.
-  for b in anet anetfixture anetpeer anet-hub anet-hub-admin anet-official; do
+  for b in anet anetfixture anet-hub anet-hub-admin anet-official; do
     [ -x "$SRC/$b" ] || continue
     cp "$SRC/$b" "$BIN/$b" || die "cannot copy $SRC/$b into $BIN"
   done
@@ -885,7 +927,6 @@ else
   export CGO_ENABLED=0
   go build -C "$ROOT" -o "$BIN/anet" ./cmd/anet                   || die "build anet failed"
   go build -C "$ROOT" -o "$BIN/anetfixture" ./tools/anetfixture   || die "build anetfixture failed"
-  go build -C "$ROOT" -o "$BIN/anetpeer" ./tools/anetpeer         || die "build anetpeer failed"
   go build -C "$HUB_SRC" -o "$BIN/anet-hub" ./cmd/anet-hub        || die "build anet-hub failed"
   if [ -d "$HUB_SRC/cmd/anet-hub-admin" ]; then
     go build -C "$HUB_SRC" -o "$BIN/anet-hub-admin" ./cmd/anet-hub-admin || die "build anet-hub-admin failed"
@@ -1016,20 +1057,24 @@ peer_allow "$PROV/.anet" "$REQ_AID"
 "$BIN/anet-hub" --data "$RUN/hub" grant "$REQ_AID" --amount 100 --reason joint >/dev/null 2>&1
 peer_allow "$REQ/.anet" "$PROV_AID"
 
-# Two peer processes sharing a rendezvous directory. Without them the p2p module is the one module
-# that changes how delegations travel and the one module no joint run could exercise.
-# The requester's keeps a copy of every envelope it carried (--tee-dir), for the replay section (9/11).
-# A node dials a peer directly only with the address that peer put in the contact delivery credential
-# it gave the node (modules.p2p.advertise, sealed-sender SSR-P2): so each node advertises one, and
-# allows the other, whose credential then carries it. On one machine the peer processes find each
-# other through the directory instead of dialling that address (--rendezvous, for tests only): the
-# addresses are names under .invalid, which nothing resolves.
-mkdir -p "$RUN/rv" "$RUN/peer"
-( cd "$RUN" && exec setsid "$BIN/anetpeer" --socket "$RUN/peer/req.sock" --peer "$RUN/peer/req.wire" \
-    --rendezvous "$RUN/rv" --tee-dir "$RUN/tee" ) >"$RUN/peer-req.log" 2>&1 </dev/null 9>&- &
-( cd "$RUN" && exec setsid "$BIN/anetpeer" --socket "$RUN/peer/prov.sock" --peer "$RUN/peer/prov.wire" \
-    --rendezvous "$RUN/rv" ) >"$RUN/peer-prov.log" 2>&1 </dev/null 9>&- &
-for _ in $(seq 1 20); do [ -S "$RUN/peer/req.sock" ] && [ -S "$RUN/peer/prov.sock" ] && break; sleep 0.25; done
+# The peer link (connectivity v2 4.1): each node runs its endpoint in process (node.json peer.*). On one
+# host the only addresses two nodes may dial are the host's private ones (loopback never is), so the
+# requester and the provider run with peer.lan true; the stranger keeps the default. A node dials a
+# peer only with the locator that peer gave it inside a contact capability (sealed-sender SSR-P2):
+# the requester and the provider list each other, and their first exchanges through the hub carry
+# those locators.
+peer_lan(){ python3 - "$(home_of "$1")/.anet/node/node.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+try:
+    c = json.load(open(path))
+except FileNotFoundError:
+    c = {}
+c.setdefault("peer", {})["lan"] = True
+json.dump(c, open(path, "w"), indent=2)
+PY
+}
+for n in req prov; do mkdir -p "$(home_of $n)/.anet/node"; peer_lan $n; done
 
 # The provider gets every module: cas, blackboard, org, p2p, and anetlink when there are devices.
 # The requester gets the transport too — a direct path is only a path if both ends have one. The
@@ -1041,7 +1086,6 @@ m = {
     "cas":        {"dir": run + "/cas"},
     "blackboard": {"enabled": True},
     "org":        {"genesis": genesis},
-    "p2p":        {"socket": run + "/peer/prov.sock", "advertise": "prov.joint.invalid:39100"},
 }
 if devices == "1":
     m["anetlink"] = {"socket": link}
@@ -1049,7 +1093,7 @@ print(json.dumps(m))
 PY
 )
 node_config prov "$PROV_MODULES"
-node_config req "{\"p2p\":{\"socket\":\"$RUN/peer/req.sock\",\"advertise\":\"req.joint.invalid:39100\"}}"
+node_config req '{}'
 node_config str '{}'
 
 for n in req prov str; do start_node $n "$RUN/$n.log"; done
@@ -1063,6 +1107,19 @@ REG_S=$(sc /hub-register "{\"hub\":\"$HUB_URL\",\"name\":\"Stranger\"}" | jget s
 [ "$REG_R" = registered ] && [ "$(printf '%s' "$REG_P" | jget status)" = registered ] && [ "$REG_S" = registered ] \
   && ok "all three registered at the hub" || no "registration failed: req=$REG_R prov=$(printf '%s' "$REG_P" | head -c 120) str=$REG_S"
 printf '  requester %s\n  provider  %s\n  stranger  %s\n  org       %s\n' "$REQ_AID" "$PROV_AID" "$STR_AID" "$ORG_ID"
+# The provider's locator, for the fixture's deliveries over the peer link; empty on a host whose only
+# address is loopback.
+PROV_AT=; REQ_AT=
+for _ in $(seq 1 40); do
+  PROV_AT=$(peer_at prov); REQ_AT=$(peer_at req)
+  [ -n "$PROV_AT" ] && [ -n "$REQ_AT" ] && break
+  sleep 0.5
+done
+if [ -n "$PROV_AT" ] && [ -n "$REQ_AT" ]; then
+  ok "both peer endpoints have a direct address (provider $PROV_AT)"
+else
+  note "no private address on this host: the peer link has no path here; section 5 and the peer halves of 8-10 are skipped"
+fi
 
 if [ "$CANARY" != 0 ]; then
   hd "C  SI-1 canary — the hub and its admin never hold task content"
@@ -1173,19 +1230,28 @@ CLEAN=$(pc /profile '{"summary":"I operate devices over ANetLink","readme":""}')
   || no "an ordinary profile did not publish: $(printf '%s' "${CLEAN:-<no answer>}" | head -c 200)"
 
 hd "5/11  peer-to-peer — a delegation that never touches the hub"
-delivered(){ grep -c delivered "$1" 2>/dev/null || true; }
-BEFORE_P2P=$(delivered "$RUN/peer-req.log")
-BEFORE_BACK=$(delivered "$RUN/peer-prov.log")
-P2PEFF=$(cap cas.stat "{\"cid\":\"$CID\"}")
-echo "  effect:  $(echo "$P2PEFF" | head -c 220)"
-echo "$P2PEFF" | grep -q '"status":"OK"' && ok "the call succeeded over the peer transport" \
-  || no "the call failed: $(echo "$P2PEFF" | head -c 200)"
-AFTER_P2P=$(delivered "$RUN/peer-req.log")
-[ "$AFTER_P2P" -gt "$BEFORE_P2P" ] && ok "the requester's peer carried the delegation directly ($BEFORE_P2P → $AFTER_P2P)" \
-  || no "the delegation still went through the hub (peer log unchanged at $AFTER_P2P)"
-AFTER_BACK=$(delivered "$RUN/peer-prov.log")
-[ "$AFTER_BACK" -gt "$BEFORE_BACK" ] && ok "the result came back the same way ($BEFORE_BACK → $AFTER_BACK)" \
-  || no "the provider's peer carried nothing: $(tail -2 "$RUN/peer-prov.log")"
+# By now the requester and the provider have exchanged contact capabilities through the hub, each
+# carrying the sender's locator (Grant key 7), and confirmed them by dack: each may dial the other,
+# and the outbox takes the direct path first (connectivity v2 4.4). A delivery confirmed by the dack
+# the peer answered on the link counts dack-confirmed-p2p.
+if [ -n "$PROV_AT" ] && [ -n "$REQ_AT" ]; then
+  BEFORE_P2P=$(rxn req dack-confirmed-p2p)
+  BEFORE_BACK=$(rxn prov dack-confirmed-p2p)
+  P2PEFF=$(cap cas.stat "{\"cid\":\"$CID\"}")
+  echo "  effect:  $(echo "$P2PEFF" | head -c 220)"
+  echo "$P2PEFF" | grep -q '"status":"OK"' && ok "the call succeeded" \
+    || no "the call failed: $(echo "$P2PEFF" | head -c 200)"
+  AFTER_P2P=$(rxn req dack-confirmed-p2p)
+  [ "${AFTER_P2P:-0}" -gt "${BEFORE_P2P:-0}" ] \
+    && ok "the requester's delegation was confirmed over the direct path ($BEFORE_P2P → $AFTER_P2P)" \
+    || no "the delegation went through the hub (dack-confirmed-p2p stayed at $AFTER_P2P; requester: $(rx_peer req))"
+  AFTER_BACK=$(rxn prov dack-confirmed-p2p)
+  [ "${AFTER_BACK:-0}" -gt "${BEFORE_BACK:-0}" ] \
+    && ok "the result came back the same way ($BEFORE_BACK → $AFTER_BACK)" \
+    || no "the provider's result went through the hub (dack-confirmed-p2p stayed at $AFTER_BACK)"
+else
+  note "skipped: no direct path between the nodes on this host"
+fi
 
 hd "6/11  a stranger is refused — closed is the default, not a setting"
 # Nothing in the provider's config names a policy; closed is what it gets (A2A-DESIGN §5.1). The
@@ -1301,11 +1367,23 @@ BS1=$(rx_above bad-sig "$BS0")
 FTEXT2="forged over p2p $(rand)"
 FMSG2=$("$FIX" seal --home "$STR/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type message --ix "${OIX:-none}" \
           --as "$REQ_AID" --kel claimed --text "$FTEXT2" 2>/dev/null)
-R=$("$FIX" relay-send --p2p "$RUN/peer/prov.wire" --to "$PROV_AID" --envelope "${FMSG2:-none}" 2>&1)
-BS2=$(rx_above bad-sig "$BS1")
-[ "$(took "$R" p2p)" = yes ] && [ "$BS2" -gt "$BS1" ] \
-  && ok "the same forgery handed over the peer wire is refused the same way: bad-sig $BS1 → $BS2" \
-  || no "over the peer wire: $(printf '%s' "$R" | head -c 200), bad-sig $BS1 → $BS2"
+if [ -n "$PROV_AT" ]; then
+  # The stranger's own node: no identity of the provider admits its endpoint, so the connection is
+  # closed after the handshake and no envelope is read (4.1.4).
+  R=$("$FIX" relay-send --peer-key "$(peer_key str)" --peer-at "$PROV_AT" --to "$PROV_AID" --envelope "${FMSG2:-none}" 2>&1)
+  [ "$(took "$R" p2p)" != yes ] && [ "$(rx bad-sig)" = "$BS1" ] \
+    && ok "the stranger's endpoint is refused before any envelope is read" \
+    || no "the stranger's endpoint delivered: $(printf '%s' "$R" | head -c 200)"
+  # A contact's endpoint (the requester's node key) handing over the stranger's forgery: the link is a
+  # route, not a trust boundary, and the pipeline refuses it as it does from the hub.
+  R=$("$FIX" relay-send --peer-key "$(peer_key req)" --peer-at "$PROV_AT" --to "$PROV_AID" --envelope "${FMSG2:-none}" 2>&1)
+  BS2=$(rx_above bad-sig "$BS1")
+  [ "$(took "$R" p2p)" = yes ] && [ "$BS2" -gt "$BS1" ] \
+    && ok "the same forgery handed over the peer link is refused the same way: bad-sig $BS1 → $BS2" \
+    || no "over the peer link: $(printf '%s' "$R" | head -c 200), bad-sig $BS1 → $BS2"
+else
+  note "the forgery over the peer link: skipped (no direct path on this host)"
+fi
 
 # The other half of SI-4: a message that is honestly signed — by the stranger, as the stranger — into a
 # task whose peer is the requester. The signature proves who sent it, and that is not the task's peer:
@@ -1344,80 +1422,89 @@ BS4=$(rx_above bad-sig "$BS3")
   && ok "the forged bytes again: queued by the hub, refused again by the provider (bad-sig $BS3 → $BS4)" \
   || no "the replayed forgery: $(printf '%s' "$R" | head -c 160), bad-sig $BS3 → $BS4"
 
-# A genuine one: a capability call the requester's peer carried directly and kept a copy of
-# (anetpeer --tee-dir), replayed by the stranger through the hub and over the peer wire at once.
-TEE_N=$(ls "$RUN/tee" 2>/dev/null | wc -l)
-RIX=$(delegate_cap req org.info '{}')
-REFF=$(result_of req "${RIX:-none}")
-[ "$(printf '%s' "$REFF" | jget status)" = OK ] && ok "a genuine call ran over the peer transport ($RIX)" \
-  || no "the genuine call did not run: $(printf '%s' "$REFF" | head -c 200)"
-# The peer writes its copy once the provider acknowledged the delegation, and a short call is answered
-# before it is acknowledged: the result can be here a moment before the copy is.
-TEEF=
-for _ in $(seq 1 20); do
-  TEEF=$(ls "$RUN/tee" 2>/dev/null | sort | tail -n +"$((TEE_N + 1))" | grep -m1 -F -- "-$PROV_AID.env")
-  [ -n "$TEEF" ] && break
-  sleep 0.25
-done
-if [ -n "$TEEF" ] && [ -n "$RIX" ]; then
-  sleep 1   # the call's own evidence records are written around the result, not before it
+# A genuine one: a delegation sealed with the requester's own key and delivered once through the hub,
+# then the same bytes replayed through the hub and over the peer link at once.
+GTEXT="joint replayed task $(rand)"
+GDEL=$("$FIX" seal --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type delegate --text "$GTEXT" \
+         2>"$RUN/replay.txt")
+RIX=$(sed -n 's/^ix: //p' "$RUN/replay.txt")
+IN_G=$(inbox_n)
+R=$("$FIX" relay-send --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --envelope "${GDEL:-none}" 2>&1)
+for _ in $(seq 1 40); do [ "$(in_inbox "${RIX:-none}")" = peer ] && break; sleep 0.5; done
+[ "$(took "$R" hub)" = yes ] && [ "$(in_inbox "${RIX:-none}")" = peer ] \
+  && ok "a genuine delegation was processed ($RIX)" \
+  || no "the genuine delegation did not arrive: $(printf '%s' "$R" | head -c 200) (inbox ${IN_G:-?} → $(inbox_n))"
+if [ -n "$RIX" ] && [ "$(in_inbox "$RIX")" = peer ]; then
+  sleep 1   # the delegation's own evidence records are written around its arrival
   EV2=$(chain_len prov); IN2=$(inbox_n); DUP0=$(rx duplicate); RCV2=$(received_n "$RIX")
-  R=$("$FIX" relay-send --home "$STR/.anet" --hub "$HUB_URL" --p2p "$RUN/peer/prov.wire" --to "$PROV_AID" \
-        --envelope @"$RUN/tee/$TEEF" 2>&1)
-  [ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] \
-    && ok "the captured envelope was taken on both paths: nothing on the way can tell it is a replay" \
-    || no "the replay was not delivered: $(printf '%s' "$R" | head -c 200)"
-  DUP1=$(rx_above duplicate "$((DUP0 + 1))")
-  [ "$DUP1" -ge "$((DUP0 + 2))" ] && ok "both copies were recognised as already processed: duplicate $DUP0 → $DUP1" \
-    || no "duplicate went $DUP0 → $DUP1, expected at least +2"
+  if [ -n "$PROV_AT" ]; then
+    R=$("$FIX" relay-send --home "$STR/.anet" --hub "$HUB_URL" --peer-key "$(peer_key req)" --peer-at "$PROV_AT" \
+          --to "$PROV_AID" --envelope "$GDEL" 2>&1)
+    WANT=2
+    [ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] \
+      && ok "the replayed envelope was taken on both paths: nothing on the way can tell it is a replay" \
+      || no "the replay was not delivered: $(printf '%s' "$R" | head -c 200)"
+  else
+    R=$("$FIX" relay-send --home "$STR/.anet" --hub "$HUB_URL" --to "$PROV_AID" --envelope "$GDEL" 2>&1)
+    WANT=1
+    [ "$(took "$R" hub)" = yes ] && ok "the replayed envelope was taken by the hub (no peer path on this host)" \
+      || no "the replay was not delivered: $(printf '%s' "$R" | head -c 200)"
+  fi
+  DUP1=$(rx_above duplicate "$((DUP0 + WANT - 1))")
+  [ "$DUP1" -ge "$((DUP0 + WANT))" ] && ok "every copy was recognised as already processed: duplicate $DUP0 → $DUP1" \
+    || no "duplicate went $DUP0 → $DUP1, expected at least +$WANT"
   sleep 1
   EV3=$(chain_len prov); IN3=$(inbox_n); RCV3=$(received_n "$RIX")
   [ -n "$IN2" ] && [ "$IN3" = "$IN2" ] && [ -n "$EV2" ] && [ "$EV3" = "$EV2" ] && [ "$RCV2" = 1 ] && [ "$RCV3" = 1 ] \
     && ok "processed once: $IN3 interactions and $EV3 evidence records as before, one delegation.received for it" \
     || no "the replay changed the provider: interactions $IN2 → $IN3, evidence $EV2 → $EV3, delegation.received $RCV2 → $RCV3"
 else
-  no "the requester's peer kept no copy of the call to replay (anetpeer --tee-dir: $(ls "$RUN/tee" 2>/dev/null | wc -l) files)"
   no "(replay delivery unchecked)"; no "(replay processing unchecked)"
 fi
 
 hd "10/11  one envelope over p2p and the hub at once is processed once (SI-10)"
 # A fresh message, sealed with the requester's own key — everything about it genuine — and carrying no
 # message id of its own, so that nothing but the envelope's replay record can tell the two copies
-# apart. anetfixture hands the same bytes to the provider's peer and to the hub at the same instant; the
-# peer answers once the provider has decided, and the hub copy follows at the provider's next poll. The
+# apart. anetfixture hands the same bytes to the provider over the peer link (as the requester's node)
+# and to the hub at the same instant; the link answers once the provider has decided, and the hub copy
+# follows at the provider's next poll. The
 # exact interleaving is the daemon's unit test (TestTheSameEnvelopeOverP2PAndHubIsProcessedOnce); this
 # is the deployed binaries agreeing with it.
-STEXT="one envelope, two paths $(rand)"
-SMSG=$("$FIX" seal --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type message --ix "${OIX:-none}" \
-         --no-msg-id --text "$STEXT" 2>/dev/null)
-DUP2=$(rx duplicate)
-R=$("$FIX" relay-send --home "$REQ/.anet" --hub "$HUB_URL" --p2p "$RUN/peer/prov.wire" --to "$PROV_AID" \
-      --envelope "${SMSG:-none}" 2>&1)
-[ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] && ok "both paths took the message" \
-  || no "a path did not take the message: $(printf '%s' "$R" | head -c 200)"
-DUP3=$(rx_above duplicate "$DUP2")
-[ "$DUP3" -gt "$DUP2" ] && ok "the second copy was recognised: duplicate $DUP2 → $DUP3" \
-  || no "no duplicate was counted ($DUP2 → $DUP3)"
-N=$(said_n "${OIX:-none}" "$STEXT")
-[ "$N" = 1 ] && ok "the message is in the task once" || no "the message is in the task ${N:-?} times"
+if [ -n "$PROV_AT" ]; then
+  STEXT="one envelope, two paths $(rand)"
+  SMSG=$("$FIX" seal --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type message --ix "${OIX:-none}" \
+           --no-msg-id --text "$STEXT" 2>/dev/null)
+  DUP2=$(rx duplicate)
+  R=$("$FIX" relay-send --home "$REQ/.anet" --hub "$HUB_URL" --peer-key "$(peer_key req)" --peer-at "$PROV_AT" --to "$PROV_AID" \
+        --envelope "${SMSG:-none}" 2>&1)
+  [ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] && ok "both paths took the message" \
+    || no "a path did not take the message: $(printf '%s' "$R" | head -c 200)"
+  DUP3=$(rx_above duplicate "$DUP2")
+  [ "$DUP3" -gt "$DUP2" ] && ok "the second copy was recognised: duplicate $DUP2 → $DUP3" \
+    || no "no duplicate was counted ($DUP2 → $DUP3)"
+  N=$(said_n "${OIX:-none}" "$STEXT")
+  [ "$N" = 1 ] && ok "the message is in the task once" || no "the message is in the task ${N:-?} times"
 
-# The same for a new task: one delegation on both paths at once is one interaction, with one
-# anet.delegation.received record.
-IN4=$(inbox_n); DUP4=$(rx duplicate)
-SDEL=$("$FIX" seal --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type delegate \
-         --text "joint two-path task $(rand)" 2>"$RUN/twopath.txt")
-SDIX=$(sed -n 's/^ix: //p' "$RUN/twopath.txt")
-R=$("$FIX" relay-send --home "$REQ/.anet" --hub "$HUB_URL" --p2p "$RUN/peer/prov.wire" --to "$PROV_AID" \
-      --envelope "${SDEL:-none}" 2>&1)
-[ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] && ok "both paths took the delegation" \
-  || no "a path did not take the delegation: $(printf '%s' "$R" | head -c 200)"
-DUP5=$(rx_above duplicate "$DUP4")
-sleep 1
-IN5=$(inbox_n); RCV5=$(received_n "${SDIX:-none}")
-[ "$DUP5" -gt "$DUP4" ] && [ "$(in_inbox "${SDIX:-none}")" = peer ] && [ -n "$IN4" ] && [ "$IN5" = "$((IN4 + 1))" ] \
-  && [ "$RCV5" = 1 ] \
-  && ok "one task and one evidence record: interactions $IN4 → $IN5, duplicate $DUP4 → $DUP5" \
-  || no "two-path delegation: interactions ${IN4:-?} → ${IN5:-?}, delegation.received $RCV5, duplicate $DUP4 → $DUP5"
+  # The same for a new task: one delegation on both paths at once is one interaction, with one
+  # anet.delegation.received record.
+  IN4=$(inbox_n); DUP4=$(rx duplicate)
+  SDEL=$("$FIX" seal --home "$REQ/.anet" --hub "$HUB_URL" --to "$PROV_AID" --type delegate \
+           --text "joint two-path task $(rand)" 2>"$RUN/twopath.txt")
+  SDIX=$(sed -n 's/^ix: //p' "$RUN/twopath.txt")
+  R=$("$FIX" relay-send --home "$REQ/.anet" --hub "$HUB_URL" --peer-key "$(peer_key req)" --peer-at "$PROV_AT" --to "$PROV_AID" \
+        --envelope "${SDEL:-none}" 2>&1)
+  [ "$(took "$R" hub)" = yes ] && [ "$(took "$R" p2p)" = yes ] && ok "both paths took the delegation" \
+    || no "a path did not take the delegation: $(printf '%s' "$R" | head -c 200)"
+  DUP5=$(rx_above duplicate "$DUP4")
+  sleep 1
+  IN5=$(inbox_n); RCV5=$(received_n "${SDIX:-none}")
+  [ "$DUP5" -gt "$DUP4" ] && [ "$(in_inbox "${SDIX:-none}")" = peer ] && [ -n "$IN4" ] && [ "$IN5" = "$((IN4 + 1))" ] \
+    && [ "$RCV5" = 1 ] \
+    && ok "one task and one evidence record: interactions $IN4 → $IN5, duplicate $DUP4 → $DUP5" \
+    || no "two-path delegation: interactions ${IN4:-?} → ${IN5:-?}, delegation.received $RCV5, duplicate $DUP4 → $DUP5"
+else
+  note "one envelope on two paths: skipped (no direct path on this host)"
+fi
 # The last case of SI-10 — a copy that hits a store failure, is not acknowledged, and is delivered
 # again — needs a fault a released daemon does not have. The daemon's unit tests cover it on both paths:
 # TestAStoreFailureThenRedeliveryIsProcessedOnce (hub, then hub) and

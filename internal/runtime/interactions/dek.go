@@ -90,8 +90,12 @@ func EncryptedColumns() []Column {
 		ColPendingDelegate, ColPendingAttachments, ColPendingFollowups, ColOutboxBody}
 }
 
-// Valid reports whether c is one of the encrypted columns.
+// Valid reports whether c is one of the encrypted columns, or the label of a payload item's
+// stored form (ColBlob, schema 5).
 func (c Column) Valid() bool {
+	if c == ColBlob {
+		return true
+	}
 	for _, e := range EncryptedColumns() {
 		if c == e {
 			return true
@@ -185,10 +189,12 @@ func (k *DEK) OpenField(ix string, col Column, stored []byte) ([]byte, error) {
 }
 
 // fieldBox is the field cipher of one task: AES-256-GCM under its aead_key,
-// built once for every field of a row.
+// built once for every field of a row, and its mac_key, which keys the
+// digests of its payload items (blob.go).
 type fieldBox struct {
 	ix   string
 	aead cipher.AEAD
+	mac  []byte
 }
 
 // box builds the field cipher of task ix.
@@ -206,7 +212,7 @@ func (k *DEK) box(ix string) (*fieldBox, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fieldBox{ix: ix, aead: g}, nil
+	return &fieldBox{ix: ix, aead: g, mac: k.MACKey()}, nil
 }
 
 // fieldAAD is the aad of a field of column col of task ix (core L35).
@@ -387,13 +393,14 @@ func openIX(e execer, ix *Interaction) error {
 	if err != nil {
 		return err
 	}
-	if ix.Goal, err = b.getText(ColGoal, ix.Goal); err != nil {
+	r := newBlobReader(e, b)
+	if ix.Goal, err = r.readRefText(ColGoal, ix.goalRef, ix.Goal); err != nil {
 		return err
 	}
-	if ix.RequestDoc, err = b.get(ColRequestDoc, ix.RequestDoc); err != nil {
+	if ix.RequestDoc, err = r.readRef(ColRequestDoc, ix.docRef, ix.RequestDoc); err != nil {
 		return err
 	}
-	if ix.Result, err = b.get(ColResult, ix.Result); err != nil {
+	if ix.Result, err = r.readRef(ColResult, ix.resultRef, ix.Result); err != nil {
 		return err
 	}
 	if ix.ResultMeta, err = b.getText(ColResultMeta, ix.ResultMeta); err != nil {
@@ -458,7 +465,11 @@ func (t *Tx) DeleteDEK(ix string) (bool, error) {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil {
+		return false, err
+	}
+	// Its payload items go with it (connectivity v2 4.4.5 item 12).
+	return n > 0, t.tx.purgeBlobs(ix)
 }
 
 // ReleaseDEK deletes task ix's data key when nothing stored still needs it:
@@ -467,8 +478,8 @@ func (t *Tx) DeleteDEK(ix string) (bool, error) {
 // transaction. It reports whether the key was deleted.
 func (t *Tx) ReleaseDEK(ix string) (bool, error) { return releaseDEK(t.tx, ix) }
 
-func releaseDEK(e execer, ix string) (bool, error) {
-	res, err := e.Exec(`DELETE FROM ix_dek WHERE ix=?
+func releaseDEK(w *wtx, ix string) (bool, error) {
+	res, err := w.Exec(`DELETE FROM ix_dek WHERE ix=?
 	   AND NOT EXISTS (SELECT 1 FROM interaction WHERE id=?)
 	   AND NOT EXISTS (SELECT 1 FROM pending WHERE ix=?)
 	   AND NOT EXISTS (SELECT 1 FROM outbox WHERE ix=?)`, ix, ix, ix, ix)
@@ -476,7 +487,11 @@ func releaseDEK(e execer, ix string) (bool, error) {
 		return false, err
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	if err != nil || n == 0 {
+		return false, err
+	}
+	// Its payload items go with it (connectivity v2 4.4.5 item 12).
+	return true, w.purgeBlobs(ix)
 }
 
 // TakePending removes held delegation ix for its approval and keeps its data
@@ -484,11 +499,4 @@ func releaseDEK(e execer, ix string) (bool, error) {
 // id takes over (FS-L1). It reports whether the item existed. A held item
 // rejected, expired or canceled goes with DeletePending, which deletes the
 // key with it (FS-L9).
-func (t *Tx) TakePending(ix string) (bool, error) {
-	res, err := t.tx.Exec(`DELETE FROM pending WHERE ix=?`, ix)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
+func (t *Tx) TakePending(ix string) (bool, error) { return deletePendingRow(t.tx, ix) }

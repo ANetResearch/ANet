@@ -10,10 +10,21 @@ package interactions
 // write it (TestOnlyTheEngineWritesTheOutbox). Every write is one
 // transaction of the caller's.
 //
-//   - A row is written by EnqueueOutbox, unsealed (ENG-Q3): its body, under
-//     the task's data key (column outbox.body, FS-L2), and the identity of
+//   - A row is written by EnqueueOutbox, unsealed (ENG-Q3): the identity of
 //     the message — mid, ts, exp — which every version of it carries
-//     unchanged (ENG-Q2, SI-82).
+//     unchanged (ENG-Q2, SI-82), and its body, a payload item of the task
+//     (blob.go, schema 5) named by body_ref: the bytes the task stores
+//     already (its TaskDoc, a message's text and files, a result) are
+//     referenced, not copied.
+//   - The payloads are not in the row (connectivity v2 4.4.5): the body is
+//     its item, and part 2 of outbox_blob is the current version's
+//     envelope, the one other copy of the payload, kept while the row is
+//     queued. Each is written once, in the transaction that writes its row
+//     or version (EnqueueOutbox, SealOutboxVersion), and goes in the
+//     transaction that deletes the row; no statement that updates outbox or
+//     outbox_ver names a payload, so a status or outcome update rewrites a
+//     small row only. The columns outbox.body and outbox.envelope remain in
+//     the schema and are always NULL.
 //   - An attempt that seals writes the version and its ack_key in the
 //     transaction that marks the row attempting (SealOutboxVersion, A8),
 //     before any byte of it leaves the process (SI-83); one that does not
@@ -152,8 +163,10 @@ var outboxSchema = []string{
 	   sealed_kid BLOB,
 	   sealed_kid_na INTEGER NOT NULL DEFAULT 0,
 	   sealed_kss INTEGER NOT NULL DEFAULT 0,
-	   sealed_notice_at INTEGER NOT NULL DEFAULT 0
+	   sealed_notice_at INTEGER NOT NULL DEFAULT 0,
+	   body_ref INTEGER
 	 )`,
+	outboxBlobTable,
 	`CREATE INDEX idx_outbox_next ON outbox(next_at)`,
 	`CREATE INDEX idx_outbox_check ON outbox(check_at) WHERE check_at IS NOT NULL`,
 	`CREATE INDEX idx_outbox_exp ON outbox(exp)`,
@@ -171,6 +184,24 @@ var outboxSchema = []string{
 	   PRIMARY KEY(row_id, ver)
 	 )`,
 }
+
+// outboxBlobTable holds the envelopes of the outbox rows (connectivity v2
+// 4.4.5): part blobEnvelope is the current version's envelope without outer
+// key 7. Part blobBody, the body as data-key ciphertext under the label
+// outbox.body, is schema 4's; the migration to schema 5 moves it to the
+// body's item.
+const outboxBlobTable = `CREATE TABLE outbox_blob (
+	   row_id INTEGER NOT NULL,
+	   part INTEGER NOT NULL,
+	   data BLOB NOT NULL,
+	   PRIMARY KEY (row_id, part)
+	 )`
+
+// The parts of outbox_blob.
+const (
+	blobBody     = 1
+	blobEnvelope = 2
+)
 
 // outboxCols are the columns OutboxRow reads, in its order.
 const outboxCols = `id,ix,to_aid,typ,kind,mid,ts,exp,attempts,next_at,last_error,created_at,
@@ -246,7 +277,7 @@ func (t *Tx) EnqueueOutbox(it OutboxItem) (id int64, fresh bool, err error) {
 	case !errors.Is(err, sql.ErrNoRows):
 		return 0, false, err
 	}
-	body, err := b.put(ColOutboxBody, it.Body)
+	body, err := t.tx.putBlob(b, it.Body)
 	if err != nil {
 		return 0, false, err
 	}
@@ -254,14 +285,16 @@ func (t *Tx) EnqueueOutbox(it OutboxItem) (id int64, fresh bool, err error) {
 	if len(lastErr) > maxLastError {
 		lastErr = lastErr[:maxLastError]
 	}
-	res, err := t.tx.Exec(`INSERT INTO outbox(ix,to_aid,typ,kind,mid,digest,body,ts,exp,last_error,created_at)
-	   VALUES(?,?,?,?,?,?,?,?,?,?,?)`, it.IX, it.ToAID, it.Type, it.Kind, it.MID, digest, body,
-		int64(it.TS), int64(it.Exp), lastErr, t.now)
+	res, err := t.tx.Exec(`INSERT INTO outbox(ix,to_aid,typ,kind,mid,digest,ts,exp,last_error,created_at,body_ref)
+	   VALUES(?,?,?,?,?,?,?,?,?,?,?)`, it.IX, it.ToAID, it.Type, it.Kind, it.MID, digest,
+		int64(it.TS), int64(it.Exp), lastErr, t.now, refArg(body))
 	if err != nil {
 		return 0, false, err
 	}
-	id, err = res.LastInsertId()
-	return id, true, err
+	if id, err = res.LastInsertId(); err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
 }
 
 // ErrOutboxFrozen is an attempt's A8 on a row frozen since it was read: a
@@ -315,21 +348,34 @@ func outboxVers(q querier, id int64) ([]OutboxVer, error) {
 // before the first sealing. ErrNotFound when the row is gone,
 // ErrContentGone when the task's data key is: the body can no longer be
 // read, and the row cannot be sealed.
+//
+// Both parts are read from outbox_blob in one read transaction, so the body
+// and the envelope are of the same moment.
 func (s *Store) OutboxContent(id int64) (body, envelope []byte, err error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var ix string
-	var stored []byte
-	err = s.db.QueryRow(`SELECT ix,body,envelope FROM outbox WHERE id=?`, id).Scan(&ix, &stored, &envelope)
+	var ref sql.NullInt64
+	err = tx.QueryRow(`SELECT o.ix, o.body_ref,
+	   (SELECT data FROM outbox_blob WHERE row_id=o.id AND part=?)
+	   FROM outbox o WHERE o.id=?`, blobEnvelope, id).Scan(&ix, &ref, &envelope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	b, err := boxOf(s.db, ix)
+	b, err := boxOf(tx, ix)
 	if err != nil {
 		return nil, nil, err
 	}
-	if body, err = b.get(ColOutboxBody, stored); err != nil {
+	if !ref.Valid {
+		return []byte{}, envelope, nil
+	}
+	if body, err = newBlobReader(tx, b).value(ref.Int64); err != nil {
 		return nil, nil, fmt.Errorf("%w: outbox row %d: %v", ErrContentGone, id, err)
 	}
 	return body, envelope, nil
@@ -591,8 +637,12 @@ func (t *Tx) SealOutboxVersion(id int64, s OutboxSeal) (ver uint64, evicted int6
 	if _, err := t.tx.Exec(`INSERT INTO outbox_ver(row_id,ver,ack_key) VALUES(?,?,?)`, id, next, s.AckKey); err != nil {
 		return 0, 0, err
 	}
-	if _, err := t.tx.Exec(`UPDATE outbox SET envelope=?, cur_ver=?, sealed_kid=?, sealed_kid_na=?, sealed_kss=?,
-	   sealed_notice_at=?, attempting=1 WHERE id=?`, s.Envelope, next, nilIfEmpty(s.KID), int64(s.KidNA),
+	if _, err := t.tx.Exec(`INSERT OR REPLACE INTO outbox_blob(row_id,part,data) VALUES(?,?,?)`,
+		id, blobEnvelope, s.Envelope); err != nil {
+		return 0, 0, err
+	}
+	if _, err := t.tx.Exec(`UPDATE outbox SET cur_ver=?, sealed_kid=?, sealed_kid_na=?, sealed_kss=?,
+	   sealed_notice_at=?, attempting=1 WHERE id=?`, next, nilIfEmpty(s.KID), int64(s.KidNA),
 		int64(s.KSS), int64(s.NoticeAt), id); err != nil {
 		return 0, 0, err
 	}
@@ -757,10 +807,7 @@ func (t *Tx) DeleteOutboxRow(id int64) (bool, error) {
 	case err != nil:
 		return false, err
 	}
-	if _, err := t.tx.Exec(`DELETE FROM outbox_ver WHERE row_id=?`, id); err != nil {
-		return false, err
-	}
-	if _, err := t.tx.Exec(`DELETE FROM outbox WHERE id=?`, id); err != nil {
+	if err := deleteOutboxRowTx(t.tx, id); err != nil {
 		return false, err
 	}
 	if err := releasePeerMaterial(t.tx, ix); err != nil {
@@ -768,6 +815,30 @@ func (t *Tx) DeleteOutboxRow(id int64) (bool, error) {
 	}
 	_, err := releaseDEK(t.tx, ix)
 	return true, err
+}
+
+// deleteOutboxRowTx deletes row id, its versions, its envelope and its
+// reference to its body's payload item in w (connectivity v2 4.4.5 items 4
+// and 12: the payloads go in the transaction that deletes the row).
+func deleteOutboxRowTx(w *wtx, id int64) error {
+	var ix string
+	var ref sql.NullInt64
+	switch err := w.QueryRow(`SELECT ix, body_ref FROM outbox WHERE id=?`, id).Scan(&ix, &ref); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM outbox_ver WHERE row_id=?`,
+		`DELETE FROM outbox_blob WHERE row_id=?`,
+		`DELETE FROM outbox WHERE id=?`,
+	} {
+		if _, err := w.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return w.releaseRefs(ix, ref)
 }
 
 // deleteOutboxWhere removes the rows cond selects (a condition on outbox,
@@ -794,10 +865,7 @@ func (t *Tx) deleteOutboxWhere(cond string, args ...any) (int64, error) {
 		return 0, err
 	}
 	for _, id := range ids {
-		if _, err := t.tx.Exec(`DELETE FROM outbox_ver WHERE row_id=?`, id); err != nil {
-			return 0, err
-		}
-		if _, err := t.tx.Exec(`DELETE FROM outbox WHERE id=?`, id); err != nil {
+		if err := deleteOutboxRowTx(t.tx, id); err != nil {
 			return 0, err
 		}
 	}
@@ -896,22 +964,38 @@ func nullIfZero(v int64) any {
 // or ErrNotFound. The engine uses it to learn what a row was (its MID
 // names the message, A2A-DESIGN an internal note item).
 func (s *Store) MessageByMsgID(interactionID, msgID string) (*Message, error) {
-	return messageByMsgID(s.db, interactionID, msgID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return messageByMsgID(tx, interactionID, msgID, true)
+}
+
+// MessageHeadByMsgID is MessageByMsgID without the body (Body is empty): for code that reads the
+// message's metadata only (connectivity v2 4.4.5).
+func (s *Store) MessageHeadByMsgID(interactionID, msgID string) (*Message, error) {
+	var m *Message
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		m, err = messageByMsgID(tx, interactionID, msgID, false)
+		return err
+	})
+	return m, err
 }
 
 // MessageByMsgID is Store.MessageByMsgID inside the transaction.
 func (t *Tx) MessageByMsgID(interactionID, msgID string) (*Message, error) {
-	return messageByMsgID(t.tx, interactionID, msgID)
+	return messageByMsgID(t.tx, interactionID, msgID, true)
 }
 
-func messageByMsgID(e execer, interactionID, msgID string) (*Message, error) {
+func messageByMsgID(e execer, interactionID, msgID string, body bool) (*Message, error) {
 	if interactionID == "" || msgID == "" {
 		return nil, ErrNotFound
 	}
 	var m Message
-	err := e.QueryRow(`SELECT seq,interaction_id,sender_aid,kind,body,msg_id,metadata,created_at FROM message
-	   WHERE interaction_id=? AND msg_id=?`, interactionID, msgID).
-		Scan(&m.Seq, &m.InteractionID, &m.SenderAID, &m.Kind, &m.Body, &m.MsgID, &m.Metadata, &m.CreatedAt)
+	err := scanMessage(e.QueryRow(`SELECT `+messageColumns+` FROM message WHERE interaction_id=? AND msg_id=?`,
+		interactionID, msgID), &m)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -922,7 +1006,14 @@ func messageByMsgID(e execer, interactionID, msgID string) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := openMessage(b, &m); err != nil {
+	if !body {
+		m.Body = ""
+		if m.Metadata, err = b.getText(ColMessageMetadata, m.Metadata); err != nil {
+			return nil, err
+		}
+		return &m, nil
+	}
+	if err := openMessage(newBlobReader(e, b), &m); err != nil {
 		return nil, err
 	}
 	return &m, nil

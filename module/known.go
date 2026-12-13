@@ -212,7 +212,7 @@ var known = []Info{
 	{Name: "org", Tag: "no_org", Packages: []string{"module/org"}, ConfigKey: "modules.org",
 		Zh: "组织", En: "organisation",
 		Grants: []Grant{GrantProviders, GrantResolveKEL}, AbsenceReady: true},
-	{Name: "p2p", Tag: "no_p2p", Packages: []string{"module/p2p"}, ConfigKey: "modules.p2p",
+	{Name: "p2p", Tag: "no_p2p", Packages: []string{"internal/peerlink", "module/p2p"}, ConfigKey: "modules.p2p",
 		Zh: "直连", En: "direct delivery",
 		Grants: []Grant{GrantTransportHost}, AbsenceReady: true},
 	{Name: "preview", Tag: "no_preview", Packages: []string{"module/preview"}, ConfigKey: "stream_preview", Zh: "预览", En: "preview",

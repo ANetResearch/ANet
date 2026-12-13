@@ -379,31 +379,39 @@ func (d *Daemon) noteWithdrawn(row *interactions.OutboxRow) {
 	d.noteDelivery(row.IX)
 }
 
+// implicitSet is what confirmImplicitTx confirmed: how many rows, and the
+// versions of each, for credential v2 once the transaction has committed.
+type implicitSet struct {
+	n    int
+	peer string
+	vers [][]interactions.OutboxVer
+}
+
 // confirmImplicitTx is ENG-C2: a message from the peer of interaction ix
 // that this node asked for, committed at receive step 10 in tx, confirms
 // the delegation rows of ix to that peer that were handed over — the peer
 // would not answer a task it did not get. It applies to delegations only
-// (DLV-S-16) and reports how many it confirmed; implicitConfirmed follows
-// the commit.
-func (d *Daemon) confirmImplicitTx(tx *interactions.Tx, ix, from string) (int, error) {
+// (DLV-S-16) and reports what it confirmed; implicitConfirmed follows the
+// commit.
+func (d *Daemon) confirmImplicitTx(tx *interactions.Tx, ix, from string) (implicitSet, error) {
 	if ix == "" || from == "" {
-		return 0, nil
+		return implicitSet{}, nil
 	}
 	cur, err := tx.Get(ix)
 	if errors.Is(err, interactions.ErrNotFound) || errors.Is(err, interactions.ErrContentGone) {
-		return 0, nil
+		return implicitSet{}, nil
 	}
 	if err != nil {
-		return 0, err
+		return implicitSet{}, err
 	}
 	if cur.Role != interactions.RoleOutbound || cur.PeerAID != from {
-		return 0, nil
+		return implicitSet{}, nil
 	}
 	rows, err := tx.OutboxRows(ix)
 	if err != nil {
-		return 0, err
+		return implicitSet{}, err
 	}
-	n := 0
+	out := implicitSet{peer: from}
 	for i := range rows {
 		r := &rows[i]
 		if r.Type != seal.TypeDelegate || r.ToAID != from {
@@ -411,25 +419,34 @@ func (d *Daemon) confirmImplicitTx(tx *interactions.Tx, ix, from string) (int, e
 		}
 		vers, err := tx.OutboxVersions(r.ID)
 		if err != nil {
-			return 0, err
+			return implicitSet{}, err
 		}
 		if !versionsHanded(rowView(r), viewsOf(vers)) {
 			continue
 		}
 		if _, err := d.confirmRowTx(tx, r, seal.OutcomeProcessed, seal.Note{}); err != nil {
-			return 0, err
+			return implicitSet{}, err
 		}
-		n++
+		out.n++
+		out.vers = append(out.vers, vers)
 	}
-	return n, nil
+	return out, nil
 }
 
 // implicitConfirmed follows the commit of confirmImplicitTx's transaction.
-func (d *Daemon) implicitConfirmed(ix string, n int) {
-	if n == 0 {
+// The peer processed the delegation it answered, so the grant that went
+// with it counts as confirmed for credential v2 as a processed dack would
+// (4.4.1, SR-13): a node whose delegations are answered before their dack
+// arrives still learns that the peer holds its PeerCred.
+func (d *Daemon) implicitConfirmed(ix string, c implicitSet) {
+	if c.n == 0 {
 		return
 	}
-	for range n {
+	now := d.nowMS()
+	for _, vers := range c.vers {
+		d.noteConfirmedV2(c.peer, vers, seal.OutcomeProcessed, now)
+	}
+	for range c.n {
 		d.count(cntDAckConfirmedImplicit)
 	}
 	d.noteDelivery(ix)

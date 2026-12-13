@@ -196,8 +196,10 @@ func TestHubOnlyBuildStillDelivers(t *testing.T) {
 	srv := newFakeHub(t)
 	d, peer := twoRegistered(t, srv)
 
-	if got := len(d.directTransports()); got != 0 {
-		t.Fatalf("a build with no transport module has no direct path, got %d", got)
+	// The p2p module registers its transport whenever it is compiled in; outside a node (no peer
+	// stack) it reaches no one, so the hub is the only path.
+	if p := d.p2pPath(context.Background(), peer.AID(), d.nowMS()); p != nil {
+		t.Fatalf("a daemon without a peer stack has a direct path: %s", p.Name())
 	}
 	if _, err := queueTo(t, d, peer.AID(), "ix-1", chatBody(t, "x", "")); err != nil {
 		t.Fatal(err)

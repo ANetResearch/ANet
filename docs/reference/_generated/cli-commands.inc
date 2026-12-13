@@ -24,6 +24,8 @@ Getting started
      - stop an identity (the data directory stays; also: ``anet down``); ``--all`` stops the node process
    * - ``anet node status|hubs [--refresh]|peer [--json]``
      - the node process: its hosted identities, hub connections and peer endpoint
+   * - ``anet node rotate-peer-key``
+     - replace the peer endpoint key and restart the endpoint; contacts holding the old direct-delivery credential receive the new one at once
    * - ``anet status [--json]``
      - this node's state, one line each for identity, hub, inbound, payments and privacy (``--json``: the full status)
    * - ``anet doctor [--json]``

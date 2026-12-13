@@ -1746,6 +1746,7 @@ func (d *Daemon) enterStopped(why string) {
 // closeP2P stops the direct transports (KEL D-1, second part): no
 // envelope leaves through them, and none comes in (inbound refuses it).
 func (d *Daemon) closeP2P() {
+	d.detachPeer() // the node's peer dispatch stops handing it envelopes (peercred.go)
 	d.transportMu.Lock()
 	ts := d.extraTransports
 	d.extraTransports = nil

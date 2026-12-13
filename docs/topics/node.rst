@@ -195,7 +195,10 @@ keys refuse the start, one sentence per key.
      - The peer-to-peer endpoint. ``peer.port`` is chosen at random in
        49152-65535 at the first start and written back. ``peer.enabled:
        false`` turns direct delivery off; delivery then always goes through
-       the hub.
+       the hub. ``peer.lan: true`` permits direct paths to private, unique
+       local and shared (CGNAT) addresses; it is meant for a laboratory on one
+       network, and ``anet doctor`` reports it as a changed safety default
+       (``si5`` key ``peer.lan``).
 
 The node directory also holds ``node.lock``, ``control_token.txt`` (mode
 ``0600``), ``peer.key`` (the device's endpoint key, mode ``0600``) and
@@ -240,7 +243,19 @@ the token.
      - Hub pool and roster state.
    * - ``POST /node/peer``
      - ``{}``
-     - Endpoint ID, relay, connections and counters.
+     - Endpoint ID, relay, direct addresses (``peer.direct``, after the
+       address rules, as a PeerCred issued now would carry them) and
+       connections, with the relay admission token counters under
+       ``peer.tokens``; while the endpoint runs, ``stats`` holds
+       ``connections``, ``streams``, the bytes sent and received on direct
+       and relayed paths (``direct_tx_bytes``, ``direct_rx_bytes``,
+       ``relay_tx_bytes``, ``relay_rx_bytes``) and the endpoint's
+       ``counters``.
+   * - ``POST /node/peer/rotate``
+     - ``{}``
+     - ``anet node rotate-peer-key``: a new ``peer.key``, the endpoint
+       restarted; answers the new ``endpoint_id``. Refused with
+       ``peer_unavailable`` (409) while peer-to-peer is off.
    * - ``POST /node/shutdown``
      - ``{}``
      - Stops every identity, then the node.
@@ -266,7 +281,7 @@ Commands
 ``anet status --json``
    Keeps every member it had and adds ``node`` (PID and hosted identities),
    ``hubs`` (the identity's mailbox hubs with role and state) and ``peer``
-   (enabled, state, endpoint ID, relay, open connections).
+   (enabled, state, endpoint ID, relay, direct addresses, open connections).
 
 ``anet node status|hubs [--refresh]|peer [--json]``
    The node control routes.
@@ -306,7 +321,9 @@ migration resumes at the next start.
 2. Each identity's ``config.json`` loses ``modules.p2p.socket``,
    ``advertise``, ``lan`` and ``dial_timeout_ms`` (and ``modules.p2p`` when
    nothing else remains in it); the previous file is kept once as
-   ``config.json.v03``. Nothing else changes: the order of members and the
+   ``config.json.v03``. When ``modules.p2p.lan`` was ``true`` in any
+   identity, ``node.json`` receives ``peer.lan: true`` first, so LAN mode
+   carries over to the node's endpoint. Nothing else changes: the order of members and the
    sections that ANet Inbox and ANet Local edit (``modules.service``,
    ``inbound``) stay as they are.
 3. The node directory is created with ``node.json`` defaults, the control

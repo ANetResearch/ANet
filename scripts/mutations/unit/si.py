@@ -639,24 +639,6 @@ MUTS = [
   full=['ANet:./internal/daemon'],
  ),
  dict(
-  id='si10-2', group='SI-10', repo='ANet',
-  desc='p2p deliverInbound: Receive 失败仍回 ack',
-  edits=[
-   ('module/p2p/transport.go', '\t\t_ = t.write(c, frame{Op: opNack, V: WireVersion, ID: f.ID, Error: reason})\n\t\treturn\n', ''),
-  ],
-  tests=[('ANet:./module/p2p', 'TestATemporaryRefusalIsNotAcked')],
-  full=['ANet:./module/p2p'],
- ),
- dict(
-  id='si10-3', group='SI-10', repo='ANet',
-  desc='p2p ack 键改常量(设计 §3.10 指定的 mutation)',
-  edits=[
-   ('module/p2p/transport.go', '_ = t.write(c, frame{Op: opAck, V: WireVersion, ID: f.ID, DAck: dackText(dack)})', '_ = t.write(c, frame{Op: opAck, V: WireVersion, ID: "1", DAck: dackText(dack)})'),
-  ],
-  tests=[('ANet:./module/p2p', 'TestConcurrentDeliveriesAreAckedByTheirOwnID')],
-  full=['ANet:./module/p2p'],
- ),
- dict(
   id='si10-4', group='SI-10', repo='ANet',
   desc='process: 去掉 (from, mid) 进程内锁',
   edits=[
@@ -691,14 +673,5 @@ MUTS = [
   ],
   tests=[('ANet:./internal/daemon', 'TestTheP2PRateLimitIsTemporary')],
   full=['ANet:./internal/daemon'],
- ),
- dict(
-  id='si10-8', group='SI-10', repo='ANet',
-  desc='anetpeer: 收到任一 ack 释放全部等待中的投递',
-  edits=[
-   ('tools/anetpeer/main.go', '\t\t\tif ch, ok := p.acks[f.ID]; ok {\n\t\t\t\tch <- answer\n\t\t\t\tdelete(p.acks, f.ID)\n\t\t\t}', '\t\t\tfor id, ch := range p.acks {\n\t\t\t\tch <- answer\n\t\t\t\tdelete(p.acks, id)\n\t\t\t}'),
-  ],
-  tests=[('ANet:./tools/anetpeer', 'TestConcurrentDeliveriesGetTheirOwnOutcome')],
-  full=['ANet:./tools/anetpeer'],
  ),
 ]

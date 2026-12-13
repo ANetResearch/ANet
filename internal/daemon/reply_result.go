@@ -134,6 +134,9 @@ func (d *Daemon) conversationMismatch(tx *interactions.Tx, ix *interactions.Inte
 	if err != nil {
 		return false, err
 	}
+	// The transcript the transaction stores as the result carries these
+	// texts: named, it references their items (connectivity v2 4.4.5 item 10).
+	tx.NameParts(ix.ID, conversationParts(msgs)...)
 	return !requesterEntriesMatch(ownTurns(ix, d.AID(), msgs, atts), tr.Messages), nil
 }
 

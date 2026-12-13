@@ -22,7 +22,7 @@ MUTS = [
   id='ENG-M2', group='ENG-1a', repo='ANet',
   desc='传输非当前版本：新版本不替换行上的信封，重传仍发最早的字节',
   edits=[
-   ('internal/runtime/interactions/outbox.go', '''`UPDATE outbox SET envelope=?, cur_ver=?, sealed_kid=?''', '''`UPDATE outbox SET envelope=COALESCE(envelope, ?), cur_ver=?, sealed_kid=?'''),
+   ('internal/runtime/interactions/outbox.go', '''`INSERT OR REPLACE INTO outbox_blob(row_id,part,data) VALUES(?,?,?)`,''', '''`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) VALUES(?,?,?)`,'''),
   ],
   tests=[(D, 'TestET9_ARetransmissionSendsTheCurrentVersion')],
   full=[D],
@@ -121,11 +121,8 @@ MUTS = [
   id='ENG-M24', group='ENG-1a', repo='ANet',
   desc='确认或放弃删除行时不删除其版本',
   edits=[
-   ('internal/runtime/interactions/outbox.go', '''	if _, err := t.tx.Exec(`DELETE FROM outbox_ver WHERE row_id=?`, id); err != nil {
-		return false, err
-	}''', '''	if _, err := t.tx.Exec(`SELECT 1 WHERE ?`, id); err != nil {
-		return false, err
-	}'''),
+   ('internal/runtime/interactions/outbox.go', '''		`DELETE FROM outbox_ver WHERE row_id=?`,
+		`DELETE FROM outbox_blob WHERE row_id=?`,''', '''		`DELETE FROM outbox_blob WHERE row_id=?`,'''),
   ],
   tests=[(IX, 'TestARowGoesWithItsVersionsAndTheirKeys')],
   full=[IX],
@@ -921,5 +918,219 @@ MUTS += [
   ],
   tests=[(D, 'TestADirectPathThatRefusesAOneShotBacksOff')],
   full=[D],
+ ),
+ # ---- connectivity v2 4.4.5: outbox payloads in outbox_blob
+ dict(
+  id='ENG-M-BLOB1', group='ENG-1a', repo='ANet',
+  desc='删除行时不删除其载荷（outbox_blob 留下信封与正文）',
+  edits=[
+   ('internal/runtime/interactions/outbox.go', '''		`DELETE FROM outbox_blob WHERE row_id=?`,
+		`DELETE FROM outbox WHERE id=?`,''', '''		`DELETE FROM outbox WHERE id=?`,'''),
+  ],
+  tests=[(IX, 'TestOutboxPayloadsLiveInOutboxBlob')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB2', group='ENG-1a', repo='ANet',
+  desc='迁移不清空旧列：载荷在行里与 outbox_blob 里各留一份',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		`UPDATE outbox SET body=NULL, envelope=NULL`,''', '''		`UPDATE outbox SET kind=kind`,'''),
+  ],
+  tests=[(IX, 'TestMigrationToVersion5')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB3', group='ENG-1a', repo='ANet',
+  desc='迁移不复制信封：已封装的行迁移后没有信封',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''SELECT id, %d, envelope FROM outbox`, blobEnvelope),''', '''SELECT id, %d, envelope FROM outbox WHERE 0`, blobEnvelope),'''),
+  ],
+  tests=[(IX, 'TestMigrationToVersion5')],
+  full=[IX],
+ ),
+ # ---- connectivity v2 4.4.5 items 8-14: payload items in ix_blob (schema 5)
+ dict(
+  id='ENG-M-BLOB4', group='ENG-1a', repo='ANet',
+  desc='载荷项不按摘要查已存的项：别的事务存过的字节再存一份',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''b.ix, d).Scan(&id); {''', '''b.ix, d[:0]).Scan(&id); {'''),
+  ],
+  tests=[(IX, 'TestAHeldDelegationPassesItsItemsToItsTask|TestAnItemAtZeroIsTakenOverInItsTransaction')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB5', group='ENG-1a', repo='ANet',
+  desc='不拼接：含已存项的值整份再存（TaskDoc、出站正文各一份）',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''	if len(cands) == 0 {
+		return nil
+	}''', '''	if len(cands) >= 0 {
+		return nil
+	}'''),
+  ],
+  tests=[(IX, 'TestEachSideHoldsThePayloadOnce')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB6', group='ENG-1a', repo='ANet',
+  desc='引用数降到 0 的项不删除',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''		if refs <= 0 {
+			w.blobs.zero[id] = d.ix
+		}''', '''		if refs < 0 {
+			w.blobs.zero[id] = d.ix
+		}'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB7', group='ENG-1a', repo='ANet',
+  desc='读取不核对摘要：换了内容的项照样返回',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''		if !hmac.Equal(r.b.blobDigest(v), digest) {''', '''		if false && !hmac.Equal(r.b.blobDigest(v), digest) {'''),
+  ],
+  tests=[(IX, 'TestAReadRefusesAnItemThatDoesNotMatch')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB8', group='ENG-1a', repo='ANet',
+  desc='删除数据钥时不删该任务的载荷项',
+  edits=[
+   ('internal/runtime/interactions/dek.go', '''	return n > 0, t.tx.purgeBlobs(ix)''', '''	return n > 0, nil'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB9', group='ENG-1a', repo='ANet',
+  desc='迁移前不查空闲磁盘',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''	if err != nil || !ok || free >= need {''', '''	if true || err != nil || !ok || free >= need {'''),
+  ],
+  tests=[(IX, 'TestMigrationNeedsTwiceTheStoreFree')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB10', group='ENG-1a', repo='ANet',
+  desc='迁移不清空旧列：载荷在列里与 ix_blob 里各留一份',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''				mark = []byte{}''', '''				mark = vals[i]'''),
+  ],
+  tests=[(IX, 'TestMigrationToVersion5')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB11', group='ENG-1a', repo='ANet',
+  desc='段表嵌套不设上限',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''len(q.data) < len(p.data) && q.depth < maxBlobDepth {''', '''len(q.data) < len(p.data) {'''),
+   ('internal/runtime/interactions/blob.go', '''		if s.p.depth >= 0 && s.p.depth < maxBlobDepth {''', '''		if s.p.depth >= 0 {'''),
+  ],
+  tests=[(IX, 'TestSegmentListsNestAtMostFourItemsDeep')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB12', group='ENG-1a', repo='ANet',
+  desc='提交前不清扫引用数为 0 的项',
+  edits=[
+   ('internal/runtime/interactions/peers.go', '''	if err := w.sweepBlobs(); err != nil {''', '''	if err := error(nil); err != nil {'''),
+  ],
+  tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB13', group='ENG-1a', repo='ANet',
+  desc='能力调用不点名参数：参数在 TaskDoc、首条消息、DelegateReq 各一份',
+  edits=[
+   ('internal/daemon/capability.go', '''strict: true, parts: [][]byte{[]byte(argsJSON)}}, func''', '''strict: true}, func'''),
+  ],
+  tests=[(D, 'TestACallsPayloadIsStoredOnceOnEachSide')],
+  full=[D],
+ ),
+ dict(
+  id='ENG-M-BLOB14', group='ENG-1a', repo='ANet',
+  desc='委托的附件在其事务之外存：DelegateReq 再带一份附件',
+  edits=[
+   ('internal/daemon/relay.go', '''		return addAttachmentsTx(tx, id, seq, attRows)
+	})''', '''		return nil
+	})
+	if err == nil {
+		err = d.ix.Update(func(tx *interactions.Tx) error { return addAttachmentsTx(tx, id, seq, attRows) })
+	}'''),
+  ],
+  tests=[(D, 'TestATextTasksPayloadIsStoredOnce')],
+  full=[D],
+ ),
+ dict(
+  id='ENG-M-BLOB15', group='ENG-1a', repo='ANet',
+  desc='会话消息不点名正文与附件：ChatMsg 再带一份',
+  edits=[
+   ('internal/daemon/delegation.go', '''		body: payload, mid: mid, parts: messageParts(body, attRows)}, write)''', '''		body: payload, mid: mid}, write)'''),
+  ],
+  tests=[(D, 'TestATextTasksPayloadIsStoredOnce')],
+  full=[D],
+ ),
+ # ---- 4.4.5 hot path: counts written once, payload-free metadata reads, outer parsed once
+ dict(
+  id='ENG-M-BLOB16', group='ENG-1a', repo='ANet',
+  desc='每次加减引用都立即改写项的行（大项整行重写）',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''	w.blobs.delta[id] = refDelta{ix: ix, n: d.n + n}
+	return nil''', '''	w.blobs.delta[id] = refDelta{ix: ix, n: d.n + n}
+	return w.flushRefs()'''),
+  ],
+  tests=[(IX, 'TestACountIsWrittenOncePerTransaction')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB17', group='ENG-1a', repo='ANet',
+  desc='Head 读载荷：元数据读取又解密并核对 4 MiB 的 TaskDoc',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		return openHead(tx, ix)''', '''		return openIX(tx, ix)'''),
+  ],
+  tests=[(IX, 'TestHeadsReadNoPayload')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB18', group='ENG-1a', repo='ANet',
+  desc='MessageHeads 读消息正文',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		out, err = messageLog(tx, interactionID, false)''', '''		out, err = messageLog(tx, interactionID, true)'''),
+  ],
+  tests=[(IX, 'TestHeadsReadNoPayload')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB19', group='ENG-1a', repo='ANet',
+  desc='Delivery 不按出站行置 pending：与 Project 所述不同',
+  edits=[
+   ('internal/a2ashape/stored/delivery.go', '''		p.metas[i] = a2ashape.DecodeObject([]byte(msg.Metadata))
+		p.setDelivery(i)
+	}
+	p.deliveryMeta(m)''', '''		p.metas[i] = a2ashape.DecodeObject([]byte(msg.Metadata))
+	}
+	p.deliveryMeta(m)'''),
+  ],
+  tests=[('ANet:./internal/a2ashape/stored', 'TestDeliveryIsWhatProjectStates')],
+  full=['ANet:./internal/a2ashape/stored'],
+ ),
+ dict(
+  id='ENG-M-BLOB20', group='ENG-1a', repo='ANet',
+  desc='noteDelivery 不看出站行：排队中的消息不报 pending',
+  edits=[
+   ('internal/daemon/delivery_notify.go', '''Messages: msgs, Outbox: d.outboxMsgs(ixID)},''', '''Messages: msgs},'''),
+  ],
+  tests=[(D, 'TestNoteDeliveryReadsTheQueuedRow|TestRC5DeliveryEventAndProjection')],
+  full=[D],
+ ),
+ dict(
+  id='ENG-M-BLOB21', group='ENG-1a', repo='ANet',
+  desc='计数语句只按 id 匹配：任务 A 的过期引用改动任务 B 复用该 id 的项',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''`UPDATE ix_blob SET refs=refs+? WHERE id=? AND ix=? RETURNING refs`, d.n, id, d.ix''', '''`UPDATE ix_blob SET refs=refs+? WHERE id=? RETURNING refs`, d.n, id'''),
+  ],
+  tests=[(IX, 'TestAReusedIDNeverReachesAnotherTask')],
+  full=[IX],
  ),
 ]

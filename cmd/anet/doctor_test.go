@@ -73,7 +73,7 @@ func TestAFreshInitIsSafeByDoctorJSON(t *testing.T) {
 		"payments.daily_max":          func(v any) bool { return v == float64(50) },
 		"stream_preview":              func(v any) bool { return v == "off" },
 		"content_retention":           func(v any) bool { return v == "30d" },
-		"modules.p2p.lan":             func(v any) bool { return v == false },
+		"peer.lan":                    func(v any) bool { return v == false },
 		"without":                     emptyList,
 	}
 	for _, k := range daemon.SI5Keys {

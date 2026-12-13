@@ -635,7 +635,7 @@ MUTS += [
 
  # --- FS-9: content retention and `anet retention` (FS §4.6.2, §4.6.3, §5.2) ---
  dict(id='fs-18', group='FS-L8', repo='ANet', desc='保存期清理不删数据钥',
-  edits=[(FS9_RET, '\t_, err := e.Exec(`DELETE FROM ix_dek WHERE ix IN `+in+`', '\t_, err := e.Exec(`DELETE FROM ix_dek WHERE 0 AND ix IN `+in+`')],
+  edits=[(FS9_RET, '\tif _, err := w.Exec(`DELETE FROM ix_dek WHERE ix IN `+in+`', '\tif _, err := w.Exec(`DELETE FROM ix_dek WHERE 0 AND ix IN `+in+`')],
   tests=[(IX, '^TestRetentionDeletesDEK$')], full=[IX]),
  dict(id='fs-32', group='FS-L5', repo='ANet', desc='forever 时仍删非公开交互',
   edits=[(FS9_RET, '\tif r.forever || !r.Valid() {\n\t\treturn Retention{}, false\n\t}', '\tif !r.Valid() {\n\t\treturn Retention{}, false\n\t}')],

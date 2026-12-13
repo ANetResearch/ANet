@@ -60,12 +60,7 @@ func TestDoctorReportsEachSI5KeyThatChanged(t *testing.T) {
 		"payments.daily_max":       cfgEdit(func(m map[string]any) { block(m, "payments")["daily_max"] = 51 }),
 		"stream_preview":           cfgEdit(func(m map[string]any) { m["stream_preview"] = "on" }),
 		"content_retention":        cfgEdit(func(m map[string]any) { m["content_retention"] = "7d" }),
-		"modules.p2p.lan": cfgEdit(func(m map[string]any) {
-			if _, ok := m["modules"].(map[string]any); !ok {
-				m["modules"] = map[string]any{}
-			}
-			block(m, "modules")["p2p"] = map[string]any{"lan": true}
-		}),
+		"peer.lan":                 func(t *testing.T, l daemon.Layout) { writeNodePeerLAN(t, l, true) },
 		// Listed as info, not a violation (ux §2.7): install.sh --without writes it.
 		"without": cfgEdit(func(m map[string]any) { m["without"] = []any{"cas"} }),
 	}

@@ -207,6 +207,9 @@ type rxMsg struct {
 	// step-10 transaction that commits the message, and by no other
 	// (SSR-W8, grantToKeep); nil for none.
 	grant *interactions.HeldCap
+	// grantV2 is what grant says for credential v2 (keys 7 and 8), applied
+	// once the step-10 transaction committed (noteGrantRx); nil with grant.
+	grantV2 *rxGrantV2
 
 	// Filled by step 9.
 	existing *interactions.Interaction
@@ -276,6 +279,9 @@ type rxPath struct {
 	// issued is the capability this node issued that a direct delivery came
 	// under, as step 0 checked it (nil: none).
 	issued *interactions.IssuedCap
+	// outer is the envelope's outer as step 0 parsed it (nil: not parsed),
+	// so that step 1 does not parse a 4 MiB envelope a second time.
+	outer *seal.SealedEnvelope
 	// ack, when set, is called once step 10 has committed the envelope's
 	// business writes and replay row, before the side effects that follow
 	// the commit (running a capability, sending an answer), with the tok(1)
@@ -298,9 +304,12 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 	// steps after it need before the inner opens: whether the envelope is
 	// one-shot (outer key 8), and which capability of this node's it came
 	// under.
-	outer, err := seal.ParseOuter(env)
-	if err != nil {
-		return d.unopened(path, err)
+	outer := path.outer
+	if outer == nil {
+		var err error
+		if outer, err = seal.ParseOuter(env); err != nil {
+			return d.unopened(path, err)
+		}
 	}
 	oneShot := outer.Exp != nil
 	// Step 1a (the hub path) or step 0 (direct): the capability this node
@@ -459,7 +468,7 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 		}
 	}
 	// Step 8: the grant, checked against the key set this message carries.
-	m.grant = d.grantToKeep(in, verifiedKeys, oneShot, now)
+	m.grant, m.grantV2 = d.grantToKeep(in, verifiedKeys, oneShot, now)
 
 	// Steps 8½ to 10 for one (from, mid) at a time, and a message handled
 	// or refused before is not judged again [redteam:F26]. Two copies of
@@ -523,6 +532,7 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 	}
 
 	// Step 9.
+	d.checkLinkSource(ctx, m.from, now) // peercred.go: defence in depth for the peer link (L-4)
 	if ares := d.authorize(m, now); ares != nil {
 		return d.expireTransient(ares.at(rxStep9), m, now)
 	}
@@ -938,6 +948,8 @@ func (d *Daemon) authorize(m *rxMsg, now uint64) *rxResult {
 		res = d.authorizeMessage(m)
 	case seal.TypeStatus, seal.TypeResult:
 		res = d.authorizeReply(m)
+	case seal.TypePeerCred:
+		return d.authorizePeerCredMsg(m) // peercred.go: no task, no rk
 	default:
 		r := d.drop(dropUnknownType, fmt.Errorf("type %q", m.typ))
 		return &r
@@ -1430,6 +1442,9 @@ func (d *Daemon) process(ctx context.Context, m *rxMsg) rxResult {
 		res = d.ingestResult(ctx, m)
 	case seal.TypeStatus:
 		res = d.ingestStatus(ctx, m)
+	case seal.TypePeerCred:
+		// The grant is kept as for any message; no handler runs (4.2.3).
+		res = d.commitRx(m, nil)
 	default:
 		res = d.drop(dropUnknownType, nil)
 	}
@@ -1548,7 +1563,7 @@ func rxPermanent(reason string, err error) error { return &rxPermanentErr{reason
 // delegation to the sender (item 2) and the sender's KEL and key set (item
 // 7).
 func (d *Daemon) commitRx(m *rxMsg, fn func(*interactions.Tx) error) rxResult {
-	implicit := 0
+	var implicit implicitSet
 	ps := d.readPeers()
 	err := d.ix.Update(func(tx *interactions.Tx) error {
 		claimed, err := tx.ClaimReplay(m.from, m.mid, m.exp)
@@ -1596,6 +1611,7 @@ func (d *Daemon) commitRx(m *rxMsg, fn func(*interactions.Tx) error) rxResult {
 	case err == nil:
 		m.committed()
 		d.implicitConfirmed(m.ix, implicit)
+		d.noteGrantRx(m)
 		return accepted()
 	case errors.Is(err, errReplayDuplicate):
 		return d.drop(dropDuplicate, nil)

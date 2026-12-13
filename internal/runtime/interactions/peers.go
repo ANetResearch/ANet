@@ -41,7 +41,7 @@ type execer interface {
 // back together. A Tx must not be used after the function passed to Update
 // returns.
 type Tx struct {
-	tx  *sql.Tx
+	tx  *wtx
 	now int64 // unix ms at the start of the transaction, for state_at
 	// peerCap is the bound on unpinned peer_identity rows (Store.cap), for a
 	// peer record written in the transaction (UpdatePeerIdentity).
@@ -62,7 +62,13 @@ func (s *Store) Update(fn func(*Tx) error) error {
 	if err != nil {
 		return fmt.Errorf("interactions: begin: %w", err)
 	}
-	if err := fn(&Tx{tx: tx, now: s.nowMS(), peerCap: s.cap()}); err != nil {
+	w := newWtx(tx)
+	if err := fn(&Tx{tx: w, now: s.nowMS(), peerCap: s.cap()}); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	// The payload items the transaction left without a reference go with it (blob.go).
+	if err := w.sweepBlobs(); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -74,6 +80,15 @@ func (s *Store) Update(fn func(*Tx) error) error {
 
 // Get reads one interaction inside the transaction.
 func (t *Tx) Get(id string) (*Interaction, error) { return getIX(t.tx, id) }
+
+// Head is Store.Head inside the transaction.
+func (t *Tx) Head(id string) (*Interaction, error) {
+	ix, err := scanOne(t.tx.QueryRow(`SELECT `+ixColumns+` FROM interaction WHERE id=?`, id))
+	if err != nil {
+		return nil, err
+	}
+	return ix, openHead(t.tx, ix)
+}
 
 // Put is Store.Put inside the transaction.
 func (t *Tx) Put(id string, role Role, peerAID, goal, requestCID string, requestDoc []byte) error {
@@ -291,7 +306,7 @@ func (t *Tx) UpdatePeerIdentity(aid string, fn func(cur *PeerIdentity) (*PeerIde
 	if aid == "" {
 		return fmt.Errorf("%w: aid required", ErrBadInput)
 	}
-	return updatePeerIdentity(t.tx, aid, fn, t.peerCap, uint64(t.now))
+	return updatePeerIdentity(t.tx.Tx, aid, fn, t.peerCap, uint64(t.now))
 }
 
 // updatePeerIdentity is the read-decide-write of UpdatePeerIdentity in tx;

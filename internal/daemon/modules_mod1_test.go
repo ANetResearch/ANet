@@ -657,43 +657,16 @@ func TestModuleRoutesAreBearerOnly(t *testing.T) {
 	}
 }
 
-// SS-D8 and MOD-1: Grant key 5 carries this node's direct address, a fact
-// the kernel decides from modules.p2p. When the p2p module is not available
-// — turned off, or not in this binary — the advertised address is empty,
-// whether or not the block is still in the configuration (the refusal to
-// start does not carry this alone).
-func TestGrantCarriesNoP2PWhenP2PAbsent(t *testing.T) {
-	cfg := Config{Modules: ModulesConfig{"p2p": json.RawMessage(`{"socket":"/tmp/p.sock","advertise":"peer.example.org:4001"}`)}}
-	off, err := module.NewAvailability([]string{"p2p"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := p2pAdvertise(cfg, off); got != "" {
-		t.Errorf("p2p turned off: advertise %q", got)
-	}
-	var here module.Availability
-	got := p2pAdvertise(cfg, here)
-	if here.Available("p2p") {
-		if got != "peer.example.org:4001" {
-			t.Errorf("p2p available: advertise %q", got)
-		}
-	} else if got != "" { // a -tags no_p2p build
-		t.Errorf("p2p not compiled in: advertise %q", got)
-	}
-}
-
 // TestKernelReadsOnlyAllowedModuleBlocks (§3.4): the kernel reads a module's
 // configuration block in four places and no other: the two checks that run
 // whatever the build is, the module projection, and the one place a module's
-// block decides what goes on the wire (caps.go, p2pAdvertise). A fifth is a
+// block decided what went on the wire (Grant key 5, retired). A fifth is a
 // module's configuration leaking into the kernel.
 func TestKernelReadsOnlyAllowedModuleBlocks(t *testing.T) {
 	allowed := map[string]string{
 		"anetlink_config.go": "checkANetLinkConfig, before the module starts",
 		"backend_policy.go":  "checkBackendPolicies, before the module starts",
 		"modules.go":         "moduleConfig, the projection handed to module.Build",
-		"caps.go":            "p2pAdvertise, which decides Grant key 5",
-		"p2p_addr.go":        "checkP2PConfig, before the module starts",
 		"setup.go":           "SI5, which reports modules.p2p.lan (UX-D5); the P2P module work item moves it",
 		"init_without.go":    "init --without, which writes the without list and keeps the module blocks as they are",
 		"init_shell.go":      "init --shell-controller, which writes modules.shell for the controller grant (D9) and no other block",

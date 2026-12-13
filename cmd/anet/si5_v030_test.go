@@ -125,9 +125,12 @@ var si5Items = []struct {
 		}
 		return nil
 	}},
-	{"modules.p2p.lan is not true", "", func(f freshSI5) error {
-		if v, _ := dig(f.config, "modules.p2p.lan"); v == true {
-			return errors.New("modules.p2p.lan is true")
+	{"peer.lan is not true", "", func(f freshSI5) error {
+		if si5, _ := f.doctor["si5"].(map[string]any); si5["peer.lan"] != false {
+			return errors.New("doctor si5 has no peer.lan false")
+		}
+		if _, ok := dig(f.config, "modules.p2p"); ok {
+			return errors.New("config.json has modules.p2p")
 		}
 		return nil
 	}},

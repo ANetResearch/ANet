@@ -9,7 +9,7 @@
 # binaries are built from them with a go.work of their own. Several patches may be given together.
 #
 #   mutate.sh list                         the patches, their repository and what each expects
-#   mutate.sh build -o DIR PATCH…          the mutated binary set into DIR (anet, anetfixture, anetpeer,
+#   mutate.sh build -o DIR PATCH…          the mutated binary set into DIR (anet, anetfixture,
 #                                          anet-official, anet-hub, anet-hub-admin, and ANetHub's
 #                                          deploy/hub-db-roll.sh). For a test host, build here, copy DIR
 #                                          there, and run
@@ -97,7 +97,7 @@ cmd_build(){
   out=$(cd "$out" && pwd -P)
   local b
   export GOWORK=$scratch/go.work CGO_ENABLED=0 GOFLAGS=${GOFLAGS:-}
-  for b in anet:ANet:./cmd/anet anetfixture:ANet:./tools/anetfixture anetpeer:ANet:./tools/anetpeer \
+  for b in anet:ANet:./cmd/anet anetfixture:ANet:./tools/anetfixture \
            anet-official:ANet:./cmd/anet-official anet-hub:ANetHub:./cmd/anet-hub \
            anet-hub-admin:ANetHub:./cmd/anet-hub-admin; do
     IFS=: read -r name repo pkg <<<"$b"

@@ -670,6 +670,7 @@ func TestDaemonDecodesHubBinaryAsBase64URL(t *testing.T) {
 		"cmd/anet/verify.go report":                              "a key history the user gives, or the control plane's (the control plane keeps standard base64)",
 		"cmd/anet/verify.go verifyAttestation":                   "an attestation the user gives",
 		"tools/anetfixture/attack.go readEnvelope":               "the fixture's command line",
+		"tools/anetfixture/attack.go parsePeerAt":                "an endpoint ID on the fixture's command line (base32, not base64)",
 		"tools/anetfixture/main.go parseGenesisArg":              "the fixture's command line",
 	}
 	found := stdBase64Decoders(t, anetRoot(t))

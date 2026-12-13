@@ -77,11 +77,11 @@ func (t *Tx) PutCancelTomb(from, ix string, cancelExp uint64) (evicted int, err 
 		ON CONFLICT(from_aid, ix) DO UPDATE SET exp = MAX(exp, excluded.exp)`, from, ix, exp); err != nil {
 		return 0, err
 	}
-	own, err := evictCancelTombs(t.tx, from, cancelTombCaps.perSender)
+	own, err := evictCancelTombs(t.tx.Tx, from, cancelTombCaps.perSender)
 	if err != nil {
 		return 0, err
 	}
-	all, err := evictCancelTombs(t.tx, "", cancelTombCaps.total)
+	all, err := evictCancelTombs(t.tx.Tx, "", cancelTombCaps.total)
 	if err != nil {
 		return 0, err
 	}

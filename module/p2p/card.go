@@ -6,13 +6,9 @@ import (
 	"github.com/ANetResearch/ANet/module"
 )
 
-// CardInterfaces adds nothing to the network card (sealed-sender SSR-P1).
-// The card is public: an address in it would tell anyone who reads it where
-// this node's peer process listens and that the node behind it takes direct
-// deliveries, and would let anyone dial it. The address goes only to
-// contacts, inside the contact-class peer capability this node gives them
-// (modules.p2p.advertise, SSR-D8), and only a peer process holding one
-// dials it.
+// CardInterfaces adds nothing to the network card (SSR-P1): the card is public, and an endpoint ID,
+// relay URL or address in it would tell anyone who reads it how to reach this node. Locators travel
+// only to contacts, in Grant key 7 of a contact peer capability (SSR-P2, SSR-D8).
 func (m *Module) CardInterfaces(module.CardContext) []map[string]any { return nil }
 
 // CardExtensions adds no extension.

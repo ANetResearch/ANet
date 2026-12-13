@@ -45,6 +45,7 @@ func helpSections() []helpSection {
 			{"daemon [--all] [--detach]", "在前台运行节点进程；--all 运行全部启用的身份；--detach 同 anet up", "run the node process in the foreground; --all hosts every enabled identity; --detach is anet up", false},
 			{"stop [name] [--all]", "停止一个身份（数据目录保留；也可写 anet down）；--all 停止节点进程", "stop an identity (the data directory stays; also: anet down); --all stops the node process", false},
 			{"node status|hubs [--refresh]|peer [--json]", "节点进程：所承载的身份、hub 连接与对等端点", "the node process: its hosted identities, hub connections and peer endpoint", false},
+			{"node rotate-peer-key", "换一把新的对等端点密钥并重启端点；持有旧直连凭证的联系人会立即收到新的", "replace the peer endpoint key and restart the endpoint; contacts holding the old direct-delivery credential receive the new one at once", false},
 			{"status [--json]", "本节点的状态：身份、hub、接单、付款与隐私各一行（--json 为完整状态）", "this node's state, one line each for identity, hub, inbound, payments and privacy (--json: the full status)", true},
 			{"doctor [--json]", "本节点被设成了什么样、哪些门开着（只读数据目录）", "what this node is set up to do and which doors are open (reads the data directory only)", true},
 			{"doctor --apparmor-profile", "打印让 bubblewrap 在 Ubuntu 上建用户命名空间的 AppArmor profile（只输出，不写文件）", "print the AppArmor profile that lets bubblewrap make user namespaces on Ubuntu (prints only, writes no file)", false},

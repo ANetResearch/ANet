@@ -28,12 +28,16 @@ func (s *Store) GetFor(id string, role Role, peerAID string) (*Interaction, erro
 	if id == "" || role == "" || peerAID == "" {
 		return nil, ErrNotFound
 	}
-	ix, err := scanOne(s.db.QueryRow(`SELECT `+ixColumns+` FROM interaction WHERE id=? AND role=? AND peer_aid=?`,
-		id, string(role), peerAID))
+	var ix *Interaction
+	err := s.read(func(tx *sql.Tx) error {
+		var err error
+		if ix, err = scanOne(tx.QueryRow(`SELECT `+ixColumns+` FROM interaction WHERE id=? AND role=? AND peer_aid=?`,
+			id, string(role), peerAID)); err != nil {
+			return err
+		}
+		return openIX(tx, ix)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := openIX(s.db, ix); err != nil {
 		return nil, err
 	}
 	return ix, nil
@@ -94,7 +98,7 @@ func (s *Store) FindByClientKey(q ClientKeyQuery) (*ClientMessage, error) {
 		return nil, err
 	}
 	c.Unanswered = unanswered != 0
-	c.Interaction, err = getIX(s.db, ix)
+	c.Interaction, err = s.Get(ix)
 	if errors.Is(err, ErrContentGone) {
 		return nil, ErrNotFound
 	}

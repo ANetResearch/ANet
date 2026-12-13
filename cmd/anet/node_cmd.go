@@ -35,6 +35,10 @@ const nodeEndWait = 45 * time.Second
 // extractNodeHome takes the hidden global flag --node-home <dir> in the first position (a node
 // started by a Windows scheduled task, which cannot set environment variables) and sets ANET_HOME
 // from it. Elsewhere on the command line the words are left to the command.
+// peerOptions adds the node's peer stack to its options; module_p2p.go sets it in a build with
+// peer-to-peer, and a build with the tag no_p2p keeps this one, which adds nothing.
+var peerOptions = func(node.Layout, *node.Options) {}
+
 func extractNodeHome(args []string) []string {
 	if len(args) >= 2 && args[0] == node.NodeHomeFlag {
 		_ = os.Setenv("ANET_HOME", args[1])
@@ -84,7 +88,7 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	sup := flags["supervised"]
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code, err := node.Run(ctx, node.Options{
+	opts := node.Options{
 		Layout: nl, Requested: []string{name}, All: flags["all"] == "true", Supervisor: sup,
 		// The hub pool (connectivity v2 3.3): push connections to the identities' mailbox hubs,
 		// the roster under the compiled federation keys, standby mailboxes.
@@ -96,7 +100,9 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 				nodeBanner(n, name, true)
 			}
 		},
-	})
+	}
+	peerOptions(nl, &opts)
+	code, err := node.Run(ctx, opts)
 	if errors.Is(err, node.ErrRunning) {
 		fmt.Fprintf(os.Stderr, "A node is already running for %s; start an identity in it with `anet up%s`.\n", nl.Root, stopHint(name))
 		return 1
@@ -324,9 +330,9 @@ func stopNode(nl node.Layout) (ok bool, err error) {
 	return true, nil
 }
 
-// runNodeCommand is `anet node status|hubs [--refresh]|peer [--json]`.
+// runNodeCommand is `anet node status|hubs [--refresh]|peer [--json]|rotate-peer-key`.
 func runNodeCommand(layout daemon.Layout, rest []string) error {
-	const use = "anet node status|hubs [--refresh]|peer [--json]"
+	const use = "anet node status|hubs [--refresh]|peer [--json]|rotate-peer-key"
 	pos, flags := splitFlags(rest)
 	if len(pos) != 1 {
 		return usageError{use}
@@ -344,6 +350,8 @@ func runNodeCommand(layout daemon.Layout, rest []string) error {
 		err = c.Do("/node/hubs", map[string]bool{"refresh": flags["refresh"] == "true"}, &out)
 	case "peer":
 		err = c.Do("/node/peer", nil, &out)
+	case "rotate-peer-key":
+		err = c.Do("/node/peer/rotate", nil, &out)
 	default:
 		return usageError{use}
 	}
@@ -411,6 +419,9 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 		if e, _ := out["refresh_error"].(string); e != "" {
 			fmt.Fprintf(w, "refresh   %s\n", printable(e, 300))
 		}
+	case "rotate-peer-key":
+		fmt.Fprintf(w, "endpoint  %v\n", out["endpoint_id"])
+		fmt.Fprintln(w, "The peer key was replaced and the endpoint restarted. Contacts that hold this node's direct-delivery credential receive the new one now; the old endpoint is withdrawn at the relays.")
 	case "peer":
 		p, _ := out["peer"].(map[string]any)
 		fmt.Fprintf(w, "peer      enabled %v, %v\n", p["enabled"], p["state"])
@@ -420,7 +431,18 @@ func printNodeText(w io.Writer, what string, out map[string]any) {
 		if r, _ := p["relay"].(string); r != "" {
 			fmt.Fprintf(w, "relay     %s\n", r)
 		}
+		if ds, _ := p["direct"].([]any); len(ds) > 0 {
+			parts := make([]string, 0, len(ds))
+			for _, d := range ds {
+				parts = append(parts, fmt.Sprint(d))
+			}
+			fmt.Fprintf(w, "direct    %s\n", strings.Join(parts, " "))
+		}
 		fmt.Fprintf(w, "conns     %v\n", p["connections"])
+		if tk, _ := p["tokens"].(map[string]any); tk != nil {
+			fmt.Fprintf(w, "tokens    issued %v, redeemed %v, refused %v\n",
+				num(tk["peer-token-issued"]), num(tk["peer-token-redeemed"]), num(tk["peer-token-refused"]))
+		}
 	}
 }
 
@@ -452,4 +474,12 @@ func upAll(sel daemon.Layout) error {
 		}
 	}
 	return nil
+}
+
+// num prints a JSON number member, 0 when absent.
+func num(v any) any {
+	if v == nil {
+		return 0
+	}
+	return v
 }

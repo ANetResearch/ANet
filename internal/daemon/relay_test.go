@@ -101,13 +101,23 @@ func buildTestDaemonAt(t testing.TB, hubURL string, modules map[string]any, desi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Stop the background poll loop; the test drives pollOnce explicitly.
+	// Stop the background poll loop; the test drives pollOnce explicitly. Its goroutine has
+	// returned before the test goes on, so that a test may set fields it read at its start
+	// (d.host) without racing it.
 	d.mu.Lock()
+	done := d.relayDone
 	if d.relayStop != nil {
 		d.relayStop()
 		d.relayStop = nil
 	}
 	d.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the relay loop did not return after it was stopped")
+		}
+	}
 	t.Cleanup(func() { d.Close() })
 	return d
 }

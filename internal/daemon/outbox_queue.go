@@ -48,6 +48,11 @@ type wireSend struct {
 	// result whose transcript ends with the reply it carries,
 	// completeWithReply). It replaces body. The task must exist.
 	build func(tx *interactions.Tx) ([]byte, error)
+	// parts are bytes the body carries that the transaction stores as well
+	// (the args of a call, a result, a message's text and files): named
+	// before anything is written, so that the store holds each of them once
+	// and the body references it (connectivity v2 4.4.5 item 10).
+	parts [][]byte
 }
 
 // queueSend queues body to toAID, recording write in the same transaction;
@@ -79,6 +84,7 @@ func (d *Daemon) queueSendAs(ctx context.Context, s wireSend, write func(tx *int
 	var id int64
 	var fresh bool
 	err := d.ix.Update(func(tx *interactions.Tx) error {
+		tx.NameParts(s.ix, s.parts...)
 		// The row goes in ahead of the write that produced it when the task
 		// exists already: a terminal write then sees it, and keeps the
 		// peer's key material the row may have to be sealed with (engine

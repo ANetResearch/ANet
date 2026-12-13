@@ -100,10 +100,10 @@ func columns(t *testing.T, db *sql.DB, table string) []string {
 	return out
 }
 
-// A new store is created whole, at user_version 3 (core CORE-V4): with the
-// cancel tombstones and the refused table's reason column (DLV §3.1,
-// DLV-ST-10). Reopening it changes nothing.
-func TestAFreshStoreIsVersion3(t *testing.T) {
+// A new store is created whole, at user_version 5 (core CORE-V4, connectivity v2 4.4.5): with the
+// cancel tombstones, the refused table's reason column (DLV §3.1, DLV-ST-10), outbox_blob, ix_blob
+// and the _ref columns of the payloads. Reopening it changes nothing.
+func TestAFreshStoreIsVersion5(t *testing.T) {
 	dir := t.TempDir()
 	s, err := interactions.Open(dir)
 	if err != nil {
@@ -116,12 +116,32 @@ func TestAFreshStoreIsVersion3(t *testing.T) {
 	}
 	s.Close()
 	db := readOnly(t, dir)
-	if interactions.SchemaVersion != 3 {
-		t.Fatalf("SchemaVersion %d, want 3 (core CORE-V4)", interactions.SchemaVersion)
+	if interactions.SchemaVersion != 5 {
+		t.Fatalf("SchemaVersion %d, want 5 (core CORE-V4, connectivity v2 4.4.5)", interactions.SchemaVersion)
 	}
 	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
-		t.Fatalf("user_version %d (%v), want 3", v, err)
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 5 {
+		t.Fatalf("user_version %d (%v), want 5", v, err)
+	}
+	if got, want := columns(t, db, "outbox_blob"), []string{"data", "part", "row_id"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("outbox_blob columns %v, want %v", got, want)
+	}
+	if got, want := columns(t, db, "ix_blob"), []string{"data", "digest", "id", "ix", "refs"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ix_blob columns %v, want %v", got, want)
+	}
+	for table, refs := range map[string][]string{
+		"interaction": {"goal_ref", "request_doc_ref", "result_ref"}, "message": {"body_ref"}, "attachment": {"data_ref"},
+		"outbox": {"body_ref"}, "pending": {"attachments_ref", "delegate_ref", "followups_ref"},
+	} {
+		have := map[string]bool{}
+		for _, c := range columns(t, db, table) {
+			have[c] = true
+		}
+		for _, r := range refs {
+			if !have[r] {
+				t.Errorf("%s has no column %s", table, r)
+			}
+		}
 	}
 	if got, want := columns(t, db, "cancel_tomb"), []string{"exp", "from_aid", "ix"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("cancel_tomb columns %v, want %v", got, want)
@@ -148,8 +168,9 @@ func TestAFreshStoreIsVersion3(t *testing.T) {
 
 // A store an earlier anet wrote — v0.1 and v0.2 set no user_version, and
 // any value below 3 is not this version's — is refused, not converted
-// (core CORE-V4, FS-S1, DLV-ST-10); so is one a newer anet wrote, with the
-// user_version above 3, but as ErrNewerStore and never as ErrOldStore: its
+// (core CORE-V4, FS-S1, DLV-ST-10); versions 3 and 4 are migrated (migrate_test.go);
+// one a newer anet wrote, with the user_version above 5, is refused too,
+// but as ErrNewerStore and never as ErrOldStore: its
 // next step is to upgrade, not to move the data away. The refusal writes
 // nothing: the file keeps its bytes and its time, and no -wal or -shm file
 // appears.
@@ -161,7 +182,7 @@ func TestOpenRefusesAnEarlierStore(t *testing.T) {
 	}{
 		{0, true, interactions.ErrOldStore}, {0, false, interactions.ErrOldStore}, {1, true, interactions.ErrOldStore},
 		{2, true, interactions.ErrOldStore}, {2, false, interactions.ErrOldStore},
-		{4, true, interactions.ErrNewerStore}, {4, false, interactions.ErrNewerStore}, {1 << 30, true, interactions.ErrNewerStore},
+		{6, true, interactions.ErrNewerStore}, {6, false, interactions.ErrNewerStore}, {1 << 30, true, interactions.ErrNewerStore},
 	} {
 		t.Run(fmt.Sprintf("user_version %d wal %v", tc.version, tc.wal), func(t *testing.T) {
 			dir := t.TempDir()
@@ -209,8 +230,8 @@ func TestCheckStoreTakesNoStoreAsNew(t *testing.T) {
 	}
 	s.Close()
 	var v int
-	if err := readOnly(t, dir).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
-		t.Fatalf("user_version %d (%v), want 3", v, err)
+	if err := readOnly(t, dir).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 5 {
+		t.Fatalf("user_version %d (%v), want 5", v, err)
 	}
 	if err := interactions.CheckStore(dir); err != nil {
 		t.Fatalf("a v0.3.0 store: %v", err)

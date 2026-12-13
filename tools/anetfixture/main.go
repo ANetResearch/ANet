@@ -20,7 +20,7 @@
 //	anetfixture seal          --home DIR --hub URL [--recipient-hub URL] --to AID [--as AID --kel self|claimed] …   (attack.go)
 //	anetfixture card-verify   --card FILE --kel FILE   (the card as GET /a2a/v1/agents/AID/card served it, the key
 //	                          history as GET /agents/AID/kel served it; prints the AID and the skill ids)
-//	anetfixture relay-send    --to AID --envelope B64|@FILE [--home DIR --hub URL] [--p2p ADDR] (attack.go)
+//	anetfixture relay-send    --to AID --envelope B64|@FILE [--home DIR --hub URL] [--peer-key FILE --peer-at ENDPOINT@IP:PORT] (attack.go)
 //
 // The first four print one base64 line, ready for `anet delegate … --args`.
 // relay-sign prints request headers, seal an envelope, relay-send one JSON
