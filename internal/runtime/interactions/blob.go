@@ -203,7 +203,7 @@ func (w *wtx) flushRefs() error {
 			continue
 		}
 		var refs int64
-		switch err := w.QueryRow(`UPDATE ix_blob SET refs=refs+? WHERE id=? RETURNING refs`, d.n, id).Scan(&refs); {
+		switch err := w.QueryRow(`UPDATE ix_blob SET refs=refs+? WHERE id=? AND ix=? RETURNING refs`, d.n, id, d.ix).Scan(&refs); {
 		case errors.Is(err, sql.ErrNoRows):
 			if d.n > 0 {
 				return fmt.Errorf("interactions: payload item %d is gone", id)
@@ -498,17 +498,23 @@ func errBlobCorrupt(id int64, why string) error {
 }
 
 // readForm reads and opens item id of b's task: its stored form and digest.
+//
+// Every statement that names an item by id names its task too: ids are not AUTOINCREMENT (item 8
+// gives id INTEGER PRIMARY KEY), so the id of a freed item can be given to another task's next one,
+// and a reference that outlived its item, or was moved, must never read, count or free that item.
+// Only the error tells the two apart: an id another task holds is a damaged reference
+// (errFieldCorrupt), one no task holds is gone.
 func readForm(e execer, b *fieldBox, id int64) (form, digest []byte, err error) {
-	var ix string
 	var data []byte
-	switch err := e.QueryRow(`SELECT ix, digest, data FROM ix_blob WHERE id=?`, id).Scan(&ix, &digest, &data); {
+	switch err := e.QueryRow(`SELECT digest, data FROM ix_blob WHERE id=? AND ix=?`, id, b.ix).Scan(&digest, &data); {
 	case errors.Is(err, sql.ErrNoRows):
+		var n int
+		if e.QueryRow(`SELECT COUNT(*) FROM ix_blob WHERE id=?`, id).Scan(&n) == nil && n > 0 {
+			return nil, nil, errBlobCorrupt(id, "belongs to another task")
+		}
 		return nil, nil, errBlobGone(id, "is gone")
 	case err != nil:
 		return nil, nil, err
-	}
-	if ix != b.ix {
-		return nil, nil, errBlobCorrupt(id, "belongs to another task")
 	}
 	form, err = b.openField(ColBlob, data)
 	return form, digest, err
@@ -568,7 +574,7 @@ func (r *blobReader) value(id int64) ([]byte, error) {
 	}
 	if !r.ok[id] {
 		if digest == nil {
-			if err := r.e.QueryRow(`SELECT digest FROM ix_blob WHERE id=?`, id).Scan(&digest); err != nil {
+			if err := r.e.QueryRow(`SELECT digest FROM ix_blob WHERE id=? AND ix=?`, id, r.b.ix).Scan(&digest); err != nil {
 				return nil, errBlobGone(id, "is gone")
 			}
 		}
@@ -668,7 +674,7 @@ func (w *wtx) sweepBlobs() error {
 		for _, id := range ids {
 			ix := zero[id]
 			var refs int64
-			switch err := w.QueryRow(`SELECT refs FROM ix_blob WHERE id=?`, id).Scan(&refs); {
+			switch err := w.QueryRow(`SELECT refs FROM ix_blob WHERE id=? AND ix=?`, id, ix).Scan(&refs); {
 			case errors.Is(err, sql.ErrNoRows):
 				continue
 			case err != nil:
@@ -696,7 +702,7 @@ func (w *wtx) sweepBlobs() error {
 					return err
 				}
 			}
-			if _, err := w.Exec(`DELETE FROM ix_blob WHERE id=?`, id); err != nil {
+			if _, err := w.Exec(`DELETE FROM ix_blob WHERE id=? AND ix=?`, id, ix); err != nil {
 				return err
 			}
 			for _, s := range segs {

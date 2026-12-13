@@ -3,6 +3,7 @@ package interactions
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 )
@@ -209,5 +210,67 @@ func TestACountIsWrittenOncePerTransaction(t *testing.T) {
 		return err
 	}); n != 0 {
 		t.Fatalf("a reference removed and added again made %d row writes", n)
+	}
+}
+
+// Item ids are not AUTOINCREMENT, so a freed item's id goes to the next item stored, of any task.
+// Every statement that names an item by id names its task too: a reference of task A that outlived
+// its item is refused as damaged (never task B's bytes, never ErrNotFound) and neither frees nor
+// counts task B's item under the same id.
+func TestAReusedIDNeverReachesAnotherTask(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, ix := range []string{"a", "b"} {
+		if err := s.Create(New{ID: ix, Role: RoleOutbound, PeerAID: "p", Goal: "g"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boxA, boxB := mustBox(s, "a"), mustBox(s, "b")
+	var stale, reused int64
+	if err := s.Update(func(t *Tx) error {
+		var err error
+		stale, err = t.tx.putBlob(boxA, noise(4<<10))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(t *Tx) error { return t.tx.releaseBlob("a", stale) }); err != nil {
+		t.Fatal(err)
+	}
+	bBytes := append([]byte("b "), noise(4<<10)...)
+	if err := s.Update(func(t *Tx) error {
+		var err error
+		reused, err = t.tx.putBlob(boxB, bBytes)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if reused != stale {
+		t.Fatalf("the store gave task b id %d, not the freed %d: the case this test is about does not arise", reused, stale)
+	}
+	if _, err := newBlobReader(s.db, boxA).value(stale); !errors.Is(err, errFieldCorrupt) {
+		t.Fatalf("task a's stale reference reads %v, want a damaged reference", err)
+	}
+	// Task a's stale reference is released twice and counted once: task b's item is untouched.
+	if err := s.Update(func(t *Tx) error {
+		if err := t.tx.releaseBlob("a", stale); err != nil {
+			return err
+		}
+		return t.tx.releaseBlob("a", stale)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(t *Tx) error { return t.tx.addRefs("a", stale, 1) }); err == nil {
+		t.Fatal("a reference added to task a's freed item")
+	}
+	var refs int64
+	if err := s.db.QueryRow(`SELECT refs FROM ix_blob WHERE id=? AND ix='b'`, reused).Scan(&refs); err != nil || refs != 1 {
+		t.Fatalf("task b's item: refs %d (%v), want 1", refs, err)
+	}
+	if v, err := newBlobReader(s.db, boxB).value(reused); err != nil || !bytes.Equal(v, bBytes) {
+		t.Fatalf("task b's item reads %d bytes (%v)", len(v), err)
 	}
 }
