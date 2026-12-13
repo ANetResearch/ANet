@@ -63,8 +63,8 @@ type Stack struct {
 
 // peerConn is one connection to a remote endpoint.
 type peerConn struct {
-	c     *iroh.Conn
-	id    EndpointID
+	c  *iroh.Conn
+	id EndpointID
 
 	mu       sync.Mutex
 	active   int // streams open, both directions

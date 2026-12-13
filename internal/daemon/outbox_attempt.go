@@ -1222,7 +1222,7 @@ func (d *Daemon) confirmOutbox(id int64, o seal.Outcome, n seal.Note, counter st
 	if err != nil || row == nil {
 		return err
 	}
-	d.noteConfirmedV2(row.ToAID, vers, d.nowMS()) // credential v2: the probe and the PeerCred (peercred.go)
+	d.noteConfirmedV2(row.ToAID, vers, o, d.nowMS()) // credential v2: the probe and the PeerCred, accepting dacks only (peercred.go)
 	d.outboxMem.forgetRow(id)
 	d.count(counter)
 	if o == seal.OutcomeRefused {

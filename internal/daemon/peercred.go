@@ -264,7 +264,11 @@ func (d *Daemon) grantV2For(to string, dec GrantDecision, capExp uint64, oneShot
 	}
 	out.mbox = seal.MboxList(entries...)
 	if !oneShotEnv && rule5Contact(dec) {
-		if pc := d.peerCredToIssue(db, to, capExp, now); pc != nil {
+		ts := dec.MsgTS
+		if ts == 0 || ts > now {
+			ts = now
+		}
+		if pc := d.peerCredToIssue(db, to, capExp, ts, now); pc != nil {
 			if b, err := pc.Marshal(); err == nil {
 				out.peer, out.cred = pc, b
 			}
@@ -306,11 +310,15 @@ func (d *Daemon) peerStack() nodesvc.PeerStack {
 	return d.host.Peer()
 }
 
-// peerCredToIssue is the PeerCred a rule-5 grant to `to` carries now: the last one issued, while
-// it has 2 days left, names the current endpoint and relay and (when it had direct addresses) the
-// current direct set; else a fresh one of 7 days (at most capExp). nil while the peer stack does
-// not run or has no locator.
-func (d *Daemon) peerCredToIssue(db *sql.DB, to string, capExp, now uint64) *seal.PeerCred {
+// peerCredToIssue is the PeerCred a rule-5 grant to `to` carries in a message of inner time ts,
+// sealed now: the last one issued, while it has 2 days left, is within ts + 14 days, names the
+// current endpoint and relay and (when it had direct addresses) the current direct set; else a
+// fresh one with exp = ts + 7 days (at most capExp), 4.2.3. exp is counted from the message time,
+// not the sealing time, because the recipient checks it against the message time (security
+// review M-2). nil while the peer stack does not run or has no locator, and when a fresh one
+// would not outlive the validity margin (a version sealed again near the end of its message's
+// life carries no key 7).
+func (d *Daemon) peerCredToIssue(db *sql.DB, to string, capExp, ts, now uint64) *seal.PeerCred {
 	st := d.peerStack()
 	if st == nil {
 		return nil
@@ -326,11 +334,11 @@ func (d *Daemon) peerCredToIssue(db *sql.DB, to string, capExp, now uint64) *sea
 	var last []byte
 	_ = db.QueryRow(`SELECT cred FROM issued WHERE peer = ?`, to).Scan(&last)
 	if old, err := seal.UnmarshalPeerCred(last); err == nil && len(last) > 0 &&
-		old.Exp >= now+peerCredRefreshMS && old.Exp <= capExp && old.Exp <= now+seal.PeerCredMaxLifetimeMS &&
+		old.Exp >= now+peerCredRefreshMS && old.Exp <= capExp && old.Exp <= ts+seal.PeerCredMaxLifetimeMS &&
 		bytes.Equal(old.ID, fresh.ID) && old.Relay == fresh.Relay && (len(old.Direct) == 0 || sameDirect(old.Direct, fresh.Direct)) {
 		return old
 	}
-	fresh.Exp = min(now+peerCredLifeMS, capExp)
+	fresh.Exp = min(ts+peerCredLifeMS, capExp)
 	if fresh.Exp <= now+capValidMarginMS {
 		return nil
 	}
@@ -401,13 +409,23 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// noteConfirmedV2 is called when an outbox row to peer is confirmed by the peer's dack, with the
-// versions it had. A dack confirms one version, and the outbox does not keep which; so the probe
-// counts as confirmed, and a PeerCred as confirmed, only when every version carried it (the
-// confirmed PeerCred's exp is the earliest of them).
-func (d *Daemon) noteConfirmedV2(peer string, vers []interactions.OutboxVer, now uint64) {
+// noteConfirmedV2 is called when an outbox row to peer is confirmed by the peer's dack with outcome
+// o, with the versions it had. Only an accepting dack (seal.OutcomeProcessed) confirms anything: a
+// refused envelope was never committed, so the peer learned neither key 8 nor the PeerCred, and
+// counting it would latch the gate toward no and make Reachable true for a peer that cannot admit
+// this node (security review M-1); its records are dropped. A dack confirms one version, and the
+// outbox does not keep which; so the probe counts as confirmed, and a PeerCred as confirmed, only
+// when every version carried it (the confirmed PeerCred's exp is the earliest of them).
+func (d *Daemon) noteConfirmedV2(peer string, vers []interactions.OutboxVer, o seal.Outcome, now uint64) {
 	db := d.peerDB()
 	if db == nil || len(vers) == 0 || peer == "" {
+		return
+	}
+	if o != seal.OutcomeProcessed {
+		for _, v := range vers {
+			h := sha256.Sum256(v.AckKey)
+			_, _ = db.Exec(`DELETE FROM sent WHERE ack = ? AND peer = ?`, h[:], peer)
+		}
 		return
 	}
 	probeAll, credAll := true, true
@@ -654,8 +672,22 @@ const (
 )
 
 // authorizePeerCredMsg is step 9 for anet.peercred/1: a grant-only message with an empty body and
-// no interaction, whose grant is a contact peer capability carrying a PeerCred.
+// no interaction, whose grant is a contact peer capability carrying a PeerCred, from a sender on
+// this identity's allow or trust list and not on the deny list. Anyone else is refused before the
+// shape is looked at, as an unknown sender (denied, not-allowed; both an empty refusal token):
+// a PeerCred from an unlisted AID is never usable (4.2.4), the issuer sends the type only to
+// peers in gate state yes that hold its PeerCred, and nothing of such a message is kept
+// (security review M-3).
 func (d *Daemon) authorizePeerCredMsg(m *rxMsg) *rxResult {
+	ps := d.readPeers()
+	if ps.denied(m.from) {
+		r := d.drop(dropDenied, nil)
+		return &r
+	}
+	if !ps.allowed(m.from) {
+		r := d.drop(dropNotAllowed, nil)
+		return &r
+	}
 	if len(m.body) != 0 || m.ix != "" {
 		r := d.drop(dropPeerCredBody, nil)
 		return &r

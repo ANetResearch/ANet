@@ -101,7 +101,7 @@ func confirm(d *Daemon, to string, ack byte, p *grantPlan, now uint64, more ...*
 		}
 		vers = append(vers, interactions.OutboxVer{AckKey: key})
 	}
-	d.noteConfirmedV2(to, vers, now)
+	d.noteConfirmedV2(to, vers, seal.OutcomeProcessed, now)
 }
 
 const relayTest = "https://relay.test/"
@@ -351,30 +351,51 @@ func TestPeerConfirmed(t *testing.T) {
 	}
 }
 
-// anet.peercred/1: an empty body, no interaction, a contact peer grant with key 7; anything else is
-// refused.
+// anet.peercred/1: from a sender on the allow or trust list, an empty body, no interaction, a
+// contact peer grant with key 7; anything else is refused, an unlisted or denied sender before the
+// shape is looked at (security review M-3).
 func TestAuthorizePeerCredMsg(t *testing.T) {
-	_, req, _ := registeredPair(t)
+	_, req, prov := registeredPair(t)
+	from := prov.AID()
+	allowPeers(t, req, from)
 	h := &interactions.HeldCap{}
 	pc := &seal.PeerCred{V: 1, ID: idBytes(endpointOf(1)), Relay: relayTest, Exp: 1}
 	cases := []struct {
 		m    rxMsg
 		drop string
 	}{
-		{rxMsg{typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, ""},
-		{rxMsg{typ: seal.TypePeerCred, body: []byte{0xa0}, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, dropPeerCredBody},
-		{rxMsg{typ: seal.TypePeerCred, ix: "ix-1", grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, dropPeerCredBody},
-		{rxMsg{typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true}}, dropPeerCredNoGrant},
-		{rxMsg{typ: seal.TypePeerCred}, dropPeerCredNoGrant},
+		{rxMsg{from: from, typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, ""},
+		{rxMsg{from: from, typ: seal.TypePeerCred, body: []byte{0xa0}, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, dropPeerCredBody},
+		{rxMsg{from: from, typ: seal.TypePeerCred, ix: "ix-1", grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, dropPeerCredBody},
+		{rxMsg{from: from, typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true}}, dropPeerCredNoGrant},
+		{rxMsg{from: from, typ: seal.TypePeerCred}, dropPeerCredNoGrant},
+		// A stranger: refused as an unknown sender, whatever the shape.
+		{rxMsg{from: aidOther, typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}, dropNotAllowed},
+		{rxMsg{from: aidOther, typ: seal.TypePeerCred, body: []byte{0xa0}}, dropNotAllowed},
 	}
-	for i, c := range cases {
-		r := req.authorize(&c.m, req.nowMS())
-		switch {
-		case c.drop == "" && r != nil:
-			t.Errorf("%d: refused %+v", i, r)
-		case c.drop != "" && (r == nil || r.reason != c.drop):
-			t.Errorf("%d: %+v, want %s", i, r, c.drop)
+	check := func() {
+		t.Helper()
+		for i, c := range cases {
+			r := req.authorize(&c.m, req.nowMS())
+			switch {
+			case c.drop == "" && r != nil:
+				t.Errorf("%d: refused %+v", i, r)
+			case c.drop != "" && (r == nil || r.reason != c.drop):
+				t.Errorf("%d: %+v, want %s", i, r, c.drop)
+			}
 		}
+	}
+	check()
+	if rule := ruleFor(dropNotAllowed); rule != tokEmpty {
+		t.Fatalf("an unlisted sender's anet.peercred/1 gets token rule %v", rule)
+	}
+	// On the deny list (and still on the allow list): denied.
+	if _, err := req.editPeerFile(ListDeny, from, true); err != nil {
+		t.Fatal(err)
+	}
+	m := rxMsg{from: from, typ: seal.TypePeerCred, grant: h, grantV2: &rxGrantV2{v2: true, peer: pc}}
+	if r := req.authorize(&m, req.nowMS()); r == nil || r.reason != dropDenied {
+		t.Fatalf("a denied sender: %+v", r)
 	}
 }
 
@@ -394,5 +415,97 @@ func TestAttachAndAdmissionChanged(t *testing.T) {
 	req.detachPeer()
 	if host.attached != nil {
 		t.Fatal("not detached")
+	}
+}
+
+// Security review M-1: a refusal dack confirms neither the probe nor the PeerCred; the next grant
+// still probes, and Reachable's condition stays false. Through the outbox: a delegation whose
+// versions carried the probe and key 7, confirmed with a refusal.
+func TestRefusalDackConfirmsNothing(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	to := prov.AID()
+	withStack(req, endpointOf(1), relayTest)
+	allowPeers(t, req, to)
+	ix, err := req.Delegate(context.Background(), to, "refused", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := outboxRows(t, req, ix)[0]
+	db := req.peerDB()
+	var sent int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM sent WHERE peer = ? AND probe = 1 AND cred IS NOT NULL`, to).Scan(&sent)
+	if sent == 0 {
+		t.Fatal("the delegation's version carried no probe and no PeerCred")
+	}
+	if err := req.confirmOutbox(row.ID, seal.OutcomeRefused, seal.Note{Reason: "provider_policy"}, cntDAckConfirmedHub); err != nil {
+		t.Fatal(err)
+	}
+	now := req.nowMS()
+	if req.peerConfirmed(to, endpointOf(1), now) {
+		t.Fatal("a refusal dack confirmed the PeerCred")
+	}
+	if g := req.gateOf(db, to, now); !g.probing() || g.dacked != 0 {
+		t.Fatalf("a refusal dack confirmed the probe: %+v", g)
+	}
+	_ = db.QueryRow(`SELECT COUNT(*) FROM sent WHERE peer = ?`, to).Scan(&sent)
+	if sent != 0 {
+		t.Fatalf("%d records of the refused versions kept", sent)
+	}
+	// An accepting dack of the next message confirms both.
+	ix2, err := req.Delegate(context.Background(), to, "taken", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row2 := outboxRows(t, req, ix2)[0]
+	if err := req.confirmOutbox(row2.ID, seal.OutcomeProcessed, seal.Note{}, cntDAckConfirmedHub); err != nil {
+		t.Fatal(err)
+	}
+	if !req.peerConfirmed(to, endpointOf(1), req.nowMS()) {
+		t.Fatal("an accepting dack did not confirm the PeerCred")
+	}
+	if g := req.gateOf(db, to, req.nowMS()); g.dacked == 0 {
+		t.Fatalf("an accepting dack did not confirm the probe: %+v", g)
+	}
+}
+
+// Security review M-2: a PeerCred's exp is counted from the message time. A version sealed again
+// 3 days after its ts carries exp = ts + 7 days; one sealed again 8 days after its ts carries no
+// key 7 (it would be expired) and the recipient takes the grant; a PeerCred issued in a newer
+// message is not reused in an older one beyond that message's ts + 14 days.
+func TestPeerCredExpFromMessageTime(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	to := req.AID()
+	withStack(prov, endpointOf(1), relayTest)
+	ts := prov.nowMS()
+	day := uint64(24 * 3600 * 1000)
+	plan := func(msgTS, at uint64) *grantPlan {
+		t.Helper()
+		dec := decContactPeer(at)
+		dec.MsgTS = msgTS
+		p, err := prov.planGrant(to, dec, at)
+		if err != nil || p == nil {
+			t.Fatalf("plan: %v %v", p, err)
+		}
+		in := &seal.SealedInner{From: prov.AID(), Grant: p.Grant, TS: msgTS}
+		if _, _, err := seal.CheckGrant(in, keySetOf(t, prov), at); err != nil {
+			t.Fatalf("the recipient refuses the grant of a message of ts %d sealed at %d: %v", msgTS, at, err)
+		}
+		return p
+	}
+	if p := plan(ts, ts+3*day); p.v2.peer == nil || p.v2.peer.Exp != ts+peerCredLifeMS {
+		t.Fatalf("sealed again at ts + 3 d: %+v, want exp ts + 7 d", p.v2.peer)
+	}
+	_, _ = prov.peerDB().Exec(`DELETE FROM issued WHERE peer = ?`, to)
+	if p := plan(ts, ts+8*day); p.v2.peer != nil || p.v2.mbox == nil {
+		t.Fatalf("sealed again at ts + 8 d: key 7 %+v, key 8 %v", p.v2.peer, p.v2.mbox)
+	}
+	// A fresh message at T issues exp T + 7 d; an old row of ts T - 8 d sealed again at T does not
+	// reuse it (T + 7 d > ts + 14 d) and gets no key 7.
+	now := ts + 20*day
+	if p := plan(now, now); p.v2.peer == nil || p.v2.peer.Exp != now+peerCredLifeMS {
+		t.Fatalf("fresh: %+v", p.v2.peer)
+	}
+	if p := plan(now-8*day, now+1000); p.v2.peer != nil {
+		t.Fatalf("an old row reused the newer PeerCred: exp %d for ts %d", p.v2.peer.Exp, now-8*day)
 	}
 }

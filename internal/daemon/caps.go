@@ -112,6 +112,7 @@ const (
 type capMsg struct {
 	Kind capMsgKind
 	IX   string
+	TS   uint64 // the message's inner ts (0: now)
 }
 
 // capRole is how this node stands in the message's interaction.
@@ -163,6 +164,10 @@ type GrantDecision struct {
 	Class  uint64
 	CapExp uint64
 	Pay    bool
+	// MsgTS is the inner ts of the message the grant travels in (0: now). A PeerCred's exp is
+	// counted from it (connectivity v2 4.2.3), so a version sealed again days after its ts keeps
+	// exp within ts + 14 days (security review M-2).
+	MsgTS uint64
 }
 
 // ruleDenied is GrantDecision.Rule for a peer on the deny list.
@@ -987,7 +992,9 @@ func (d *Daemon) grantForMessage(to string, msg capMsg, now uint64) (*grantPlan,
 	if err != nil {
 		return nil, err
 	}
-	return d.planGrant(to, grantFor(msg, rel, now), now)
+	dec := grantFor(msg, rel, now)
+	dec.MsgTS = msg.TS
+	return d.planGrant(to, dec, now)
 }
 
 // planGrant turns a decision into the grant bytes and the caps_issued write

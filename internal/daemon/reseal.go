@@ -92,7 +92,7 @@ func (d *Daemon) sealVersion(ctx context.Context, row *interactions.OutboxRow, b
 	if err != nil {
 		return nil, err
 	}
-	plan, err := d.grantForMessage(row.ToAID, capMsg{Kind: capMsgKindOf(row.Type, row.Kind), IX: row.IX}, now)
+	plan, err := d.grantForMessage(row.ToAID, capMsg{Kind: capMsgKindOf(row.Type, row.Kind), IX: row.IX, TS: row.TS}, now)
 	if err != nil {
 		return nil, err
 	}
