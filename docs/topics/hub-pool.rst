@@ -50,8 +50,10 @@ capacity again.
 
 A home hub that does not accept hub wire 4 (it answers 400
 ``wire_too_new``) predates ANetHub 0.4.0. The hub pool leaves such a hub to
-the identity, which polls it with the protocol of ANet 0.3, and tries wire 4
-again after one hour. In that mode the identity has no push delivery and no
+the identity, which polls it with the protocol of ANet 0.3. The identity
+returns to the hub pool after 10 minutes, then after intervals that double up
+to six hours, so that a hub upgraded in the meantime is used without a
+restart. While the hub refuses wire 4 the identity has no push delivery and no
 standby mailbox.
 
 Health states
@@ -116,7 +118,15 @@ and the node collects from both. The setting ``standby_hubs`` in
 The node registers the standby mailbox with ``POST /v4/mailbox/standby``,
 carrying the key history, the current key set and a fresh witness notice of
 the identity, and repeats the registration once per UTC day at a random time
-of that day.
+of that day. After a key event the registration is sent again once the witness
+has issued a notice about the new key state; it is not sent again while the
+standby hub already holds the current key history.
+
+The registration carries no withdrawn delivery credentials. After the first
+registration that a standby hub accepts, and after a registration that follows
+a gap (the hub had lost the mailbox, or its expiry had passed), the node
+queues for that hub every withdrawal that the hubs still hold, before it
+collects from the hub (counter ``standby-live-revoke``).
 
 Key sets, key history updates and withdrawn delivery credentials that the
 identity publishes at its home hub are also queued for every standby hub, in a
@@ -125,8 +135,8 @@ and are retried until the hub accepts them. Until a standby hub has confirmed
 the withdrawal of a delivery credential, an envelope it hands over under that
 credential is refused (counter ``cap-revoked-pending-standby``). A withdrawal
 that a standby hub refuses stays queued and continues to be retried at the
-longest interval; ``anet doctor`` reports it under ``standby.revocations``
-until the hub accepts it.
+longest interval, while the publications queued behind it are sent; ``anet
+doctor`` reports it under ``standby.revocations`` until the hub accepts it.
 
 Managing standby hubs
 ---------------------
@@ -160,9 +170,10 @@ standby is first drained: the node reads the standby mailbox from its start,
 passes each envelope to the receive pipeline and acknowledges what it
 accepts. It then leaves the hub with ``POST /v4/mailbox/standby:leave``. The
 hub deletes envelopes that the pipeline still defers together with the
-mailbox, and the command prints their number. If the drain fails, the node
-does not leave the hub; the registration then expires 30 days after it was
-last renewed. With ``--json`` the command prints the answer of the daemon. When
+mailbox, and the command prints their number. If the drain or the leave fails,
+the node keeps collecting from the hub and tries the drain and the leave again
+at increasing intervals until they succeed, also after a restart (the pending
+leaves are kept in ``hubq/leaving.json``). With ``--json`` the command prints the answer of the daemon. When
 the identity is not running in a node, the setting applies at its next start.
 
 Failover
@@ -257,3 +268,9 @@ token:
      - A standby hub refused a queued withdrawal; it stays queued.
    * - ``standby-left``
      - Standby mailboxes left after ``anet hub standby``.
+   * - ``standby-live-revoke``
+     - Withdrawals queued for a standby hub after its first registration, or
+       after a registration that follows a gap.
+   * - ``deferred-gone``
+     - Deferred envelopes that two consecutive requests to offer them again
+       did not return; the node no longer waits for them.
