@@ -120,11 +120,15 @@ type PeerEvent struct {
 	Locator Locator       // LocatorChanged: the new Local()
 }
 
-// PeerStats are the stack's counters (4.1.9).
+// PeerStats are the stack's counters (4.1.9), as POST /node/peer answers them under "stats".
 type PeerStats struct {
-	Conns, Streams                       int
-	DirectTx, DirectRx, RelayTx, RelayRx uint64            // bytes since Start
-	Counters                             map[string]uint64 // 4.1.9
+	Conns    int               `json:"connections"`
+	Streams  int               `json:"streams"`
+	DirectTx uint64            `json:"direct_tx_bytes"` // bytes since Start
+	DirectRx uint64            `json:"direct_rx_bytes"`
+	RelayTx  uint64            `json:"relay_tx_bytes"`
+	RelayRx  uint64            `json:"relay_rx_bytes"`
+	Counters map[string]uint64 `json:"counters"` // 4.1.9
 }
 
 // PeerIdentity is what the node needs from one hosted identity for the peer stack. The daemon

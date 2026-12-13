@@ -242,9 +242,13 @@ the token.
    * - ``POST /node/peer``
      - ``{}``
      - Endpoint ID, relay, direct addresses (``peer.direct``, after the
-       address rules, as a PeerCred issued now would carry them),
-       connections and counters, with the relay admission token counters
-       under ``peer.tokens``.
+       address rules, as a PeerCred issued now would carry them) and
+       connections, with the relay admission token counters under
+       ``peer.tokens``; while the endpoint runs, ``stats`` holds
+       ``connections``, ``streams``, the bytes sent and received on direct
+       and relayed paths (``direct_tx_bytes``, ``direct_rx_bytes``,
+       ``relay_tx_bytes``, ``relay_rx_bytes``) and the endpoint's
+       ``counters``.
    * - ``POST /node/peer/rotate``
      - ``{}``
      - ``anet node rotate-peer-key``: a new ``peer.key``, the endpoint
