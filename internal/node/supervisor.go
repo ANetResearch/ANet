@@ -643,6 +643,23 @@ func (schtasksManager) Remove(spec ServiceSpec) error {
 	return nil
 }
 
+// restartsAfter reports whether the node is started again after it ended with status code: after a
+// failure only (3.5.1). A clean end is 0; a configuration refusal (ExitConfig) would fail again.
+// The Windows task (RunRestarting) applies it as it is; systemd gets the same rule as
+// Restart=on-failure with RestartPreventExitStatus=78, launchd as KeepAlive {SuccessfulExit =
+// false} together with ServiceExitStatus.
+func restartsAfter(code int) bool { return code != ExitOK && code != ExitConfig }
+
+// ServiceExitStatus is the status the node process exits with for its end code under supervisor.
+// launchd cannot be told that a configuration refusal is final (KeepAlive {SuccessfulExit = false}
+// restarts every non-zero status, every 10 s), so there that end is reported as 0.
+func ServiceExitStatus(code int, supervisor string) int {
+	if code == ExitConfig && supervisor == SupervisorLaunchd {
+		return ExitOK
+	}
+	return code
+}
+
 // RunRestarting runs the node as a child process (exe with args, the current environment) and
 // starts it again after a non-zero exit status other than ExitConfig, at most once per 10 s; it
 // returns the child's last status. It is the Windows task's action (SuccessfulExit = false).
@@ -659,7 +676,7 @@ func RunRestarting(exe string, args []string, logf func(string, ...any)) int {
 				code = ee.ExitCode()
 			}
 		}
-		if code == ExitOK || code == ExitConfig {
+		if !restartsAfter(code) {
 			return code
 		}
 		logf("node: the node ended with status %d; starting it again", code)

@@ -68,8 +68,10 @@ Exit statuses of the node process:
    * - Status
      - Meaning
    * - ``0``
-     - Normal end: ``anet stop --all``, the last identity stopped on request,
-       or a termination signal. Not restarted.
+     - Normal end: ``anet stop --all``, the last identity stopped on request
+       (through the node, or on its own control API with ``POST /shutdown``,
+       as ANet Inbox and ANet Local stop it, also while it is still starting),
+       or a termination signal (``SIGINT``, ``SIGTERM``). Not restarted.
    * - ``2``
      - Go fatal error. Restarted.
    * - ``3``

@@ -244,7 +244,8 @@ func TestNodeCLIStandalone(t *testing.T) {
 }
 
 // A Go fatal error of the node (which recover cannot stop) is followed by a restart by the service
-// manager, and `anet stop --all` is not (8.1; second review N-12 item 1). It runs a node under a
+// manager; the last identity stopping itself and `anet stop --all` are not (8.1; second review
+// N-12 item 1; 3.5.1). It runs a node under a
 // transient systemd user unit named after a temporary home, so it is opt-in: ANET_TEST_SYSTEMD=1.
 // The unit is stopped by its exact name at the end; nothing else is touched.
 func TestNodeFatalErrorRestartedBySystemd(t *testing.T) {
@@ -345,6 +346,18 @@ func TestNodeFatalErrorRestartedBySystemd(t *testing.T) {
 	show := systemctl("show", unit, "-p", "NRestarts")
 	if !strings.Contains(show, "NRestarts=1") {
 		t.Errorf("unit restarts: %s", show)
+	}
+	// The last identity stops itself (POST /shutdown on its own control API, as ANet Inbox and ANet
+	// Local stop it): a clean end, status 0, not restarted (it once exited 3 and was).
+	if code, _ := controlCall(t, h.home, http.MethodPost, "/shutdown", map[string]any{}); code != 200 {
+		t.Fatalf("identity /shutdown: %d", code)
+	}
+	time.Sleep(5 * time.Second) // RestartSec=2: a restart would have happened
+	if node.Running(nl) {
+		t.Fatalf("the node was started again after its last identity stopped itself:\n%s", systemctl("status", unit))
+	}
+	if out, code := anet("--id", "default", "up"); code != 0 {
+		t.Fatalf("anet up again: %d\n%s", code, out)
 	}
 	// A clean stop is not restarted.
 	if out, code := anet("--id", "default", "stop", "--all"); code != 0 {
