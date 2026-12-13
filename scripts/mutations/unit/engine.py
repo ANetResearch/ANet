@@ -975,11 +975,11 @@ MUTS += [
   id='ENG-M-BLOB6', group='ENG-1a', repo='ANet',
   desc='引用数降到 0 的项不删除',
   edits=[
-   ('internal/runtime/interactions/blob.go', '''	if refs <= 0 {
-		w.blobs.zero[id] = ix
-	}''', '''	if refs < 0 {
-		w.blobs.zero[id] = ix
-	}'''),
+   ('internal/runtime/interactions/blob.go', '''		if refs <= 0 {
+			w.blobs.zero[id] = d.ix
+		}''', '''		if refs < 0 {
+			w.blobs.zero[id] = d.ix
+		}'''),
   ],
   tests=[(IX, 'TestAnItemGoesWithItsLastReference')],
   full=[IX],
