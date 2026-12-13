@@ -1,0 +1,346 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "flat",
+   "-stacks",
+   "anet",
+   "-opts",
+   "{\"workdir\":\"<scratch>\"}",
+   "-out",
+   "anet-flat.json",
+   "-scenarios",
+   "push,failover,failover-3hub,failover-7h",
+   "-outage",
+   "1m",
+   "-long-outage",
+   "10m",
+   "-probe",
+   "1m"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-13T01:18:25Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "load": [
+   3.26,
+   10.38
+  ],
+  "mode": "lab:flat",
+  "os": "linux/amd64",
+  "started": "2026-12-13T01:03:00Z"
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 583.73
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 1062.502
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "commit_to_pipeline.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 1104.005
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 45.015
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 60.231
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_commit.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 64.27
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 697.806
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 1193.952
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 1233.868
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 1647.473
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 2153.584
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "round_trip.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 50
+    },
+    "n": 50,
+    "path": "hub"
+   },
+   "value": 2651.628
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p50",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 5
+    },
+    "n": 5,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 848.098
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p95",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 5
+    },
+    "n": 5,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 1736.047
+  },
+  {
+   "stack": "anet",
+   "scenario": "push",
+   "metric": "send_to_confirmed_late_reply.p99",
+   "unit": "ms",
+   "params": {
+    "confirmed_by": {
+     "implicit": 5
+    },
+    "n": 5,
+    "path": "hub",
+    "reply_after_ms": 10000
+   },
+   "value": 1736.047
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover",
+   "metric": "sends_resume_ms",
+   "unit": "ms",
+   "params": {
+    "hubs": 2,
+    "outage_s": 60
+   },
+   "note": "from the home hub's stop to the confirmation of a message sent by an identity of that hub: only after the home hub returned",
+   "value": 93511.519
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover",
+   "metric": "mail_arrives_ms",
+   "unit": "ms",
+   "params": {
+    "hubs": 2,
+    "outage_s": 60
+   },
+   "note": "from the stop to the arrival of mail sent from another hub to an identity whose home hub is down: only after the home hub returned (the sender's waiting reason: home_unreachable)",
+   "value": 65315.762
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover",
+   "metric": "home_reconnect_ms",
+   "unit": "ms",
+   "params": {
+    "hubs": 2,
+    "outage_s": 60
+   },
+   "note": "from the start of the returned home hub to the first poll it answered or push connection it accepted",
+   "value": 116.09
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover-3hub",
+   "metric": "mail_arrives_ms",
+   "unit": "ms",
+   "params": {
+    "hubs": 3,
+    "outage_s": 60
+   },
+   "note": "from the send (after the sender's hub restarted cold) to the recipient's receipt: only after the recipient's home hub returned (the sender's waiting reason: credential_refused)",
+   "value": 91547.918
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover-3hub",
+   "metric": "confirmed_ms",
+   "unit": "ms",
+   "params": {
+    "hubs": 3,
+    "outage_s": 60
+   },
+   "value": 91835.513
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover-7h",
+   "metric": "sending_continued_s",
+   "unit": "s",
+   "params": {
+    "outage_s": 600,
+    "probe_s": 60,
+    "probes": 10
+   },
+   "note": "time from the home hub's stop to the last probe the sender got confirmed; the first probe that was not confirmed waited for: timeout",
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover-7h",
+   "metric": "sent_share",
+   "unit": "%",
+   "params": {
+    "outage_s": 600,
+    "probe_s": 60,
+    "probes": 10
+   },
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "failover-7h",
+   "metric": "received_share",
+   "unit": "%",
+   "params": {
+    "outage_s": 600,
+    "probe_s": 60,
+    "probes": 10
+   },
+   "note": "probes to the identity whose home hub is down that arrived within the probe's budget",
+   "value": 0
+  }
+ ]
+}

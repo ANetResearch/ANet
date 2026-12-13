@@ -7,7 +7,9 @@
 reads the result files of one campaign (lab-*.json, loopback.json; for the
 section "ANet end to end", anet-*.json) and prints the tables that
 docs/topics/network-bench.rst includes. With "anet" it prints only that
-section. Values are rounded for reading; the files keep them in full.
+section. Several directories may be given as "dir1,dir2": each file is
+read from the first that has it. Values are rounded for reading; the files
+keep them in full.
 """
 import json
 import math
@@ -22,9 +24,20 @@ NAT = [("cone-cone", "Cone and cone"), ("cone-sym", "Cone and symmetric"),
 ANET_MATRIX = NAT + [("matrix", "Loopback")]
 
 
+def path_of(d, name):
+    """The result file name.json in d, or in the first of several
+    directories given as "dir1,dir2" that has it (a campaign's files first,
+    earlier or provisional ones after them)."""
+    for one in d.split(","):
+        p = os.path.join(one, name + ".json")
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def load(d, name):
-    p = os.path.join(d, name + ".json")
-    if not os.path.exists(p):
+    p = path_of(d, name)
+    if p is None:
         return {}
     out = {}
     for r in json.load(open(p))["rows"]:
@@ -33,8 +46,8 @@ def load(d, name):
 
 
 def meta(d, name):
-    p = os.path.join(d, name + ".json")
-    return json.load(open(p)).get("meta", {}) if os.path.exists(p) else {}
+    p = path_of(d, name)
+    return json.load(open(p)).get("meta", {}) if p else {}
 
 
 TOPO = {"flat": "two public hosts, 20 ms per uplink", "cone-cone": "two cone NATs, 20 ms per uplink"}
@@ -356,22 +369,23 @@ def anet(d):
                "Hub writes per identity", "Memory per identity"], body, [12, 14, 13, 15, 14, 16, 16])
     if flat:
         body = []
-        for scenario, metric, label in (("failover", "sends_resume_ms", "Sending by an identity of the stopped hub"),
-                                        ("failover", "mail_arrives_ms", "Mail from another hub to an identity of the stopped hub"),
-                                        ("failover-3hub", "mail_arrives_ms", "Three hubs: mail after the sender's hub restarted cold"),
-                                        ("failover", "home_reconnect_ms", "Polling again after the hub returned")):
+        for scenario, metric, label in (("failover", "sends_resume_ms", "Sending by an identity of the stopped hub, from the stop"),
+                                        ("failover", "mail_arrives_ms", "Mail from another hub to an identity of the stopped hub, from the stop"),
+                                        ("failover-3hub", "mail_arrives_ms", "Three hubs, the sender's hub restarted cold: mail, from the send"),
+                                        ("failover", "home_reconnect_ms", "Polling again, from the hub's return")):
             v = val(flat, st, scenario, metric)
             body.append([label, ms(v), when(note_of(flat, st, scenario, metric))])
         long_ = val(flat, st, "failover-7h", "sending_continued_s")
         if long_ is not None:
             r = row_of(flat, st, "failover-7h", "sending_continued_s")
             out = r["params"].get("outage_s", 0) / 60
-            body.append([f"Sending while the home hub stays down ({out:.0f} min run)", f"{long_ / 60:.0f} min",
+            body.append([f"Sending while the home hub stays down ({out:.0f} min outage)",
+                         "none" if long_ == 0 else f"{long_ / 60:.0f} min",
                          f"{val(flat, st, 'failover-7h', 'received_share'):.0f} % of the mail to it arrived"])
         fo = row_of(flat, st, "failover", "sends_resume_ms")
         out_s = (fo or {}).get("params", {}).get("outage_s") or 0
         where, prov = setting(d, "anet-flat")
-        table(f"Hub failure ({where}, outage {out_s:.0f} s): time from the stop{prov}",
+        table(f"Hub failure ({where}, outage {out_s:.0f} s){prov}",
               ["Event", "Time", "When"], body, [50, 14, 36])
     loss = {t: load(d, "anet-" + t) for t in ("loss1", "loss5", "loss20")}
     if any(loss.values()):
