@@ -123,7 +123,47 @@ identity publishes at its home hub are also queued for every standby hub, in a
 persistent queue per hub under ``hubq`` in the data directory of the identity,
 and are retried until the hub accepts them. Until a standby hub has confirmed
 the withdrawal of a delivery credential, an envelope it hands over under that
-credential is refused (counter ``cap-revoked-pending-standby``).
+credential is refused (counter ``cap-revoked-pending-standby``). A withdrawal
+that a standby hub refuses stays queued and continues to be retried at the
+longest interval; ``anet doctor`` reports it under ``standby.revocations``
+until the hub accepts it.
+
+Managing standby hubs
+---------------------
+
+``anet hub standby`` shows and changes ``standby_hubs`` for the selected
+identity:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Command
+     - Effect
+   * - ``anet hub standby list``
+     - Shows the setting and each standby hub with its state and whether it
+       has accepted the registration.
+   * - ``anet hub standby add <url>``
+     - Adds a hub to the list (an automatic choice becomes a list of one).
+       The hub must be a roster hub with the mailbox role, other than the
+       home hub and not excluded in ``node.json``; at most two hubs are
+       listed.
+   * - ``anet hub standby remove <url>``
+     - Removes a hub from the list. Removing the automatically chosen hub
+       sets the list to ``[]``, which means no standby hub.
+   * - ``anet hub standby auto``
+     - Returns to the automatic choice.
+
+When the identity runs in a node, the change takes effect at once. A new
+standby hub is registered and the outcome is printed. A hub that is no longer a
+standby is first drained: the node reads the standby mailbox from its start,
+passes each envelope to the receive pipeline and acknowledges what it
+accepts. It then leaves the hub with ``POST /v4/mailbox/standby:leave``. The
+hub deletes envelopes that the pipeline still defers together with the
+mailbox, and the command prints their number. If the drain fails, the node
+does not leave the hub; the registration then expires 30 days after it was
+last renewed. With ``--json`` the command prints the answer of the daemon. When
+the identity is not running in a node, the setting applies at its next start.
 
 Failover
 --------
@@ -132,7 +172,18 @@ A send goes through the home hub while it is up or degraded. When the home hub
 is down, sends go through the standby hubs of the identity, then through the
 hubs in ``node.json`` ``hubs.prefer``, then through any other roster mailbox
 hub that is up. A first contact with a new peer requires a session at the home
-hub and therefore waits until the home hub is reachable again.
+hub and therefore waits until the home hub is reachable again. The delivery
+status of a message is asked at the hub that received it, and a message is
+sent again only after that hub has reported that it no longer holds it.
+
+The recipient side fails over as well. The grants that an identity issues to
+its contacts carry its standby hubs (grant key 8). Each send names the home
+hub of the recipient in ``X-ANet-Home``. When a hub answers 502
+``home_unreachable``, or when the node of the sender sees the home hub of the
+recipient as down, the next attempt names the first standby hub of the
+recipient instead, then the second, then the home hub again, in turn. An
+accepted message returns the sequence to the home hub. One-shot grants carry
+no standby hubs, so that only contacts learn them.
 
 Epoch keys of the mailbox are deleted only when every mailbox hub of the
 identity, the home hub and each standby hub, has been drained since the key
@@ -141,13 +192,20 @@ was replaced.
 Delivery status
 ===============
 
-After a send is handed to the hub, the node may open a watch connection
-(``/v4/watch``, subprotocol ``anet.watch.v4``) for that message on the
-anonymous side, without any identity header. The hub reports the state of the
-message as it changes; the node confirms each delivery token it has stored
-with ``got``. When the hub cannot answer a watch, the node falls back to
-``POST /relay/status`` on its usual schedule. When the node stops, it closes
-its watch connections spread over up to 30 seconds.
+At the first status check after a message is handed to a hub, two seconds
+later, the node opens a watch connection (``/v4/watch``, subprotocol
+``anet.watch.v4``) for that message on the anonymous side, without any identity
+header, instead of asking. The status schedule is suspended while the watch is
+open, for at most 15 minutes after the hand-over. The hub reports the state of
+the message as it changes. A ``done`` report whose delivery token verifies
+under the keys of the message confirms it (counter ``dack-confirmed-watch``),
+and the node answers with ``got``. When the watch ends without a confirmation,
+the schedule resumes; when the hub refuses the watch or closes it early (4503),
+the node asks ``POST /relay/status`` once within 60 seconds (counter
+``watch-fallback``). Each version of a message is watched once. When an
+identity stops, the node closes its watch connections one by one at random
+moments over up to 30 seconds, and ends the subscriptions of that identity
+only after the last of them has closed.
 
 Counters
 ========
@@ -185,9 +243,17 @@ token:
    * - ``standby-posted``, ``standby-failed``
      - Standby registrations accepted and refused.
    * - ``hubq-done``, ``hubq-dropped``
-     - Queued publications that a standby hub accepted or refused permanently.
+     - Queued publications that a standby hub accepted, and key sets or key
+       history updates that it refused permanently.
    * - ``cap-revoked-pending-standby``
      - An envelope was refused because a standby hub had not yet confirmed a
        withdrawal.
    * - ``hub-wire3``
      - A hub refused hub wire 4.
+   * - ``push-window-exceeded``
+     - A hub sent more undecided mail than its flow-control window allows
+       (1,000 envelopes or 16 MiB); the connection was closed.
+   * - ``hubq-revoke-refused``
+     - A standby hub refused a queued withdrawal; it stays queued.
+   * - ``standby-left``
+     - Standby mailboxes left after ``anet hub standby``.
