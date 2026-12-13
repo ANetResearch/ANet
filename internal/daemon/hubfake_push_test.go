@@ -274,6 +274,11 @@ func TestHubPoolDeliversToTheDaemonOverPush(t *testing.T) {
 	}
 	waitPool(t, "the pool attached", func() bool { return prov.poolView() != nil })
 	waitPool(t, "the push subscription", func() bool { return ch.Subscribed(prov.AID()) })
+	// anet status --json "hubs" comes from the pool: the home hub, up, over push.
+	waitPool(t, "status hubs over push", func() bool {
+		hs := prov.statusHubs()
+		return len(hs) == 1 && hs[0].Role == "home" && hs[0].Transport == "push" && hs[0].State == nodesvc.HubUp
+	})
 	id, err := req.Delegate(ctx, prov.AID(), "write a haiku about agents", nil)
 	if err != nil {
 		t.Fatal(err)
