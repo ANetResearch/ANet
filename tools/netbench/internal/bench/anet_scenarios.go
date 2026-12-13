@@ -32,11 +32,12 @@ var anetScenarios = map[string]func(*Env, string, Options) error{
 	"loss-dial":       (*Env).anetLossDial,
 	"soak":            (*Env).anetSoak,
 	"p2p-matrix":      (*Env).anetP2PMatrix,
+	"peer-throughput": (*Env).anetPeerThroughput,
 	"relay-blackhole": (*Env).anetRelayBlackhole,
 }
 
 // AnetScenarios lists them in the order of the specification.
-var AnetScenarios = []string{"push", "idle-hub", "failover", "failover-7h", "failover-3hub", "loss-dial", "soak", "relay-blackhole", "p2p-matrix"}
+var AnetScenarios = []string{"push", "idle-hub", "failover", "failover-7h", "failover-3hub", "loss-dial", "soak", "relay-blackhole", "p2p-matrix", "peer-throughput"}
 
 // LabCtl changes the namespace lab while a scenario runs (nil on the
 // loopback interface).
@@ -56,6 +57,7 @@ type msgOut struct {
 	Confirmed, Completed     float64
 	Path, Wait, State, Error string
 	ConfirmedBy              string // p2p, hub (fetched with /relay/status) or implicit (a later message of the task)
+	Raw                      map[string]any
 }
 
 func numOr(m map[string]any, k string) float64 {
@@ -79,7 +81,7 @@ func sendMsg(p *peer.Proc, conn string, args map[string]any, timeout time.Durati
 	t0, _ := peer.Num(res, "t0_us")
 	return msgOut{IX: peer.Str(res, "ix"), T0: int64(t0), Confirmed: numOr(res, "confirmed_ms"), Completed: numOr(res, "completed_ms"),
 		Path: peer.Str(res, "path"), Wait: peer.Str(res, "wait_reason"), State: peer.Str(res, "state"), Error: peer.Str(res, "error"),
-		ConfirmedBy: peer.Str(res, "confirmed_by")}, nil
+		ConfirmedBy: peer.Str(res, "confirmed_by"), Raw: res}, nil
 }
 
 // rxTimes maps interaction ids to the time (Unix microseconds) the
@@ -107,6 +109,7 @@ type hubEvent struct {
 	T0, T1 int64
 	Route  string
 	Status int
+	In     float64 // request bytes (head and body)
 }
 
 func hubEvents(r *peer.Proc, since int64, route string) ([]hubEvent, error) {
@@ -121,7 +124,8 @@ func hubEvents(r *peer.Proc, since int64, route string) ([]hubEvent, error) {
 		t0, _ := peer.Num(m, "t0_us")
 		t1, _ := peer.Num(m, "t1_us")
 		st, _ := peer.Num(m, "status")
-		out = append(out, hubEvent{T0: int64(t0), T1: int64(t1), Route: peer.Str(m, "route"), Status: int(st)})
+		in, _ := peer.Num(m, "in")
+		out = append(out, hubEvent{T0: int64(t0), T1: int64(t1), Route: peer.Str(m, "route"), Status: int(st), In: in})
 	}
 	return out, nil
 }

@@ -33,7 +33,7 @@ when they are missing.
 
 | Test | Coverage |
 |---|---|
-| `TestRealHubPath` | a real hub behind the counting front; two peers (one with two identities); `dial` with the contact exchange, `path`, `wait_direct`, `rtt`, `send`, `msg` with a late reply, `rx_log`, `hub_stats`, `hub_events`, `stats`, `node_status`; the hub stopped by its PID and started again, with a message sent while it was down delivered after its return; `close` |
+| `TestRealHubPath` | a real hub behind the counting front; two peers (one with two identities); `dial` with the contact exchange, `path`, `wait_direct`, `rtt`, `send`, `msg` with a late reply, `msg` with a 4 MiB binary attachment and the link's counters, `rx_log`, `hub_stats`, `hub_events`, `stats`, `node_status`; the hub stopped by its PID and started again, with a message sent while it was down delivered after its return; `close` |
 | `TestProxyCountsAndLogs`, `TestProxyEventRing` | counting per route, `X-Real-IP` from the connection only, the bench routes neither forwarded nor counted, the request log and its ring, 502 while the hub is down |
 | `TestBackend` | the bench capabilities, the bearer token, the receive log |
 | `TestDaemonCall`, `TestCallOutEvents` | a capability call followed on the task's event stream (against a fake control API) |
@@ -64,7 +64,8 @@ bearer token):
 |---|---|
 | `bench.hello` | public; the caller is put on the called identity's allow list, so that the reply carries a contact credential |
 | `bench.echo` | `{"data": base64}` → the same data and its byte count |
-| `bench.sink` | `{"data": base64}` → `{"bytes": n}` |
+| `bench.sink` | one binary attachment (the payload of the throughput acceptance, connectivity v2, 8.4, rev 5) → `{"bytes": n, "file_bytes": n}`; published as a public capability with `allow_only` and a files admission of exactly one file of up to 64 MiB, `application/octet-stream`, since a capability call carries files only then |
+| `bench.sink64` | `{"data": base64}` → `{"bytes": n}`: the same bytes in the arguments (the base64 variant, reported only) |
 | `bench.note` | `{"delay_ms": n}` → an answer after `n` ms, so that the delivery confirmation can only travel the status path |
 
 `peer_id` is the AID of the first identity; `addr` carries every identity's
@@ -78,7 +79,7 @@ AID and the home hub.
 | `path` | the path that delivered the last message on the handle. With peer-to-peer configured, the node's counters from `anet node peer --json` (ANet 0.4.0, section 4.1.9) decide: `direct` when `peer-bytes-direct-*` moved, `relay` when `peer-bytes-relay-*` moved; without them `direct` when the identity's `dack-confirmed-p2p` moved; otherwise `hub` |
 | `wait_direct` | `timeout` at once when no peer-to-peer path is configured |
 | `rtt` | `count` messages to `bench.echo` with `size` bytes each, one after the other; each sample runs from the request until the result arrived |
-| `send` | one `bench.sink` message carrying `bytes`; `ms` until the receiver's count arrived. The bytes travel base64 in the call's arguments (4/3 of their size in the envelope), not as a file attachment: attachments of capability calls need the files admission of a public capability |
+| `send` | one `bench.sink` message carrying `bytes` random bytes as a binary attachment (an A2A message on `/tasks/send` with the call and a raw part); `ms` until the receiver's count arrived. 0 bytes go as empty arguments to `bench.sink64` |
 | `hold` | answers `open: M`: a message path keeps no per-agent state on a connection |
 | `stats` | `rss_kb`: the sum over the identities' daemons; `conns` 0 and `wire` null with anet 0.3.x (no peer connections; the driver uses the lab's interface counters); `identities`: AID, PID and RSS of each daemon |
 
@@ -93,7 +94,7 @@ Used by the scenarios in `internal/bench/anet_scenarios.go`.
 
 | Request | Role | Arguments | Result |
 |---|---|---|---|
-| `msg` | peer | `conn`, `cap` (`echo`, `sink`, `note`), `bytes`, `delay_ms`, `wait` (`confirmed`, `completed`, `both`), `timeout_ms`, `from` | `ix`, `t0_us`, `submit_ms`, `confirmed_ms`, `completed_ms`, `path`, `confirmed_by` (`p2p`, `hub`: fetched with `/relay/status`, `implicit`: a later message of the recipient on the task), `wait_reason`, `state`; on a timeout after the message left, the same with `error` |
+| `msg` | peer | `conn`, `cap` (`echo`, `sink`: the bytes as one binary attachment, `sink64`: the bytes base64 in the arguments, `note`), `bytes`, `delay_ms`, `wait` (`confirmed`, `completed`, `both`), `timeout_ms`, `from`, `wire_dev` (follow this interface's counters in the peer's namespace, every 2 ms: lab `eth0`) | `ix`, `t0_us`, `submit_ms`, `confirmed_ms`, `completed_ms`, `path`, `attached`, `peer_tx_bytes` (the node's peer-link bytes for the message, ANet 0.4.0), `wire` (`tx_bytes`, `rx_bytes` until the confirmation, `payload_start_ms` when 64 KiB had left, `payload_end_ms` when the payload's size had left), `confirmed_by` (`p2p`, `hub`: fetched with `/relay/status`, `implicit`: a later message of the recipient on the task), `wait_reason`, `state`; on a timeout after the message left, the same with `error` |
 | `rx_log` | peer | `since_us` | the calls the backend received: `ix`, `cap`, `identity`, `caller`, `t_us`, `bytes` |
 | `node_status` | peer | `identity` | the identity's `hub`, `identity` and `delivery` sections of `/status` |
 | `peer_status` | peer | `identity` | `available` and `status`: the output of `anet node peer --json` (ANet 0.4.0); `available: false` with 0.3.x |

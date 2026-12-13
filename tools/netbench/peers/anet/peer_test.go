@@ -97,7 +97,7 @@ func TestProxyCountsAndLogs(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 	}
-	resp, err := http.Post(front.URL+"/relay/send", "application/cbor", strings.NewReader("x"))
+	resp, err := http.Post(front.URL+"/relay/send", "application/cbor", strings.NewReader(strings.Repeat("x", 100000)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +134,10 @@ func TestProxyCountsAndLogs(t *testing.T) {
 	ev := px.eventsSince(t0, "POST /relay/send", 0)
 	if len(ev) != 1 || ev[0].Status != 200 || ev[0].T1 < ev[0].T0 {
 		t.Fatalf("events %+v", ev)
+	}
+	// The request body counts: it is the envelope of POST /relay/send.
+	if ev[0].In < 100000 || routes["POST /relay/send"].In < 100000 {
+		t.Fatalf("request body not counted: event %d, route %d", ev[0].In, routes["POST /relay/send"].In)
 	}
 	if ev := px.eventsSince(time.Now().Add(time.Hour).UnixMicro(), "", 0); len(ev) != 0 {
 		t.Fatalf("events in the future: %+v", ev)
@@ -225,6 +229,14 @@ func TestBackend(t *testing.T) {
 	}
 	if code, m := call("/i/0/sink", be.token, testAID, `{"data":"`+data+`"}`); code != 200 || m["bytes"] != 10.0 {
 		t.Fatalf("sink: %d %v", code, m)
+	}
+	// A call with a file: the service module's form.
+	file := base64.StdEncoding.EncodeToString(make([]byte, 4096))
+	if code, m := call("/i/0/sink", be.token, testAID, `{"args":{},"files":[{"name":"payload.bin","mime":"application/octet-stream","data_b64":"`+file+`"}]}`); code != 200 || m["bytes"] != 4096.0 || m["file_bytes"] != 4096.0 {
+		t.Fatalf("sink with a file: %d %v", code, m)
+	}
+	if code, _ := call("/i/0/sink", be.token, testAID, `{"args":{},"files":[{"data_b64":"!!"}]}`); code != http.StatusBadRequest {
+		t.Fatalf("a bad file: %d", code)
 	}
 	if code, m := call("/i/0/sink", be.token, testAID, `{}`); code != 200 || m["bytes"] != 0.0 {
 		t.Fatalf("empty sink: %d %v", code, m)
@@ -337,6 +349,32 @@ func fakeDaemon(t *testing.T, events string, delegateStatus int) *daemon {
 		case "/delegate":
 			w.WriteHeader(delegateStatus)
 			_, _ = w.Write([]byte(`{"interaction_id":"ix_9","status":"queued"}`))
+		case "/tasks/send":
+			// The message must carry the capability call and the file
+			// as a raw part.
+			var req struct {
+				To      string `json:"to"`
+				Message struct {
+					Role  string `json:"role"`
+					ID    string `json:"messageId"`
+					Parts []struct {
+						Data     map[string]any `json:"data"`
+						Raw      []byte         `json:"raw"`
+						Filename string         `json:"filename"`
+						Media    string         `json:"mediaType"`
+					} `json:"parts"`
+				} `json:"message"`
+				Immediate bool `json:"return_immediately"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.To != testAID || !req.Immediate ||
+				req.Message.Role != "ROLE_USER" || req.Message.ID == "" || len(req.Message.Parts) != 2 ||
+				req.Message.Parts[0].Data["skill"] != "bench.sink" || len(req.Message.Parts[1].Raw) != 5 ||
+				req.Message.Parts[1].Media != "application/octet-stream" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(delegateStatus)
+			_, _ = w.Write([]byte(`{"id":"ix_10","contextId":"c","status":{"state":"TASK_STATE_SUBMITTED"}}`))
 		case "/tasks/events":
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = w.Write([]byte(events))
@@ -373,6 +411,18 @@ func TestDaemonCall(t *testing.T) {
 	d3 := fakeDaemon(t, "", 409)
 	if _, err := d3.call(context.Background(), testAID, "bench.echo", nil, "completed"); err == nil || !strings.Contains(err.Error(), "409") {
 		t.Fatalf("a refused delegation: %v", err)
+	}
+}
+
+func TestDaemonCallFile(t *testing.T) {
+	ev := "event: delivery\ndata: {\"delivery\":\"confirmed\",\"wait\":\"\"}\n\n"
+	d := fakeDaemon(t, ev, 200)
+	out, err := d.callFile(context.Background(), testAID, "bench.sink", nil, []byte("12345"), "payload.bin", "confirmed")
+	if err != nil || out.IX != "ix_10" || math.IsNaN(out.Submit) || math.IsNaN(out.Confirmed) {
+		t.Fatalf("callFile: %v %+v", err, out)
+	}
+	if _, err := fakeDaemon(t, ev, 400).callFile(context.Background(), testAID, "bench.sink", nil, []byte("12345"), "p", "confirmed"); err == nil {
+		t.Fatal("a refused send was taken")
 	}
 }
 

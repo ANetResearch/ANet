@@ -1,0 +1,618 @@
+{
+ "meta": {
+  "args": [
+   "-lab",
+   "flat",
+   "-stacks",
+   "anet",
+   "-scenarios",
+   "peer-throughput",
+   "-tp-runs",
+   "2",
+   "-opts",
+   "{\"workdir\":\"<scratch>\"}",
+   "-out",
+   "smoke-tp-flat.json"
+  ],
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "finished": "2026-12-13T11:19:42Z",
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "lab_rate": "100mbit",
+  "lab_rate_check": {
+   "rate": "100mbit",
+   "at": "2026-12-13T11:18:58.429738299Z",
+   "bytes": 16777216,
+   "results": [
+    {
+     "side": "nb-pub1",
+     "direction": "up",
+     "bytes": 16777216,
+     "ms": 1580.453,
+     "mbit_s": 84.92354643501187,
+     "steady_mbit_s": 97.8157948123208
+    },
+    {
+     "side": "nb-pub1",
+     "direction": "down",
+     "bytes": 16777216,
+     "ms": 1562.53,
+     "mbit_s": 85.89768508482298,
+     "steady_mbit_s": 100.33754033091061
+    },
+    {
+     "side": "nb-pub2",
+     "direction": "up",
+     "bytes": 16777216,
+     "ms": 1575.108,
+     "mbit_s": 85.21176041824367,
+     "steady_mbit_s": 97.51434903299509
+    },
+    {
+     "side": "nb-pub2",
+     "direction": "down",
+     "bytes": 16777216,
+     "ms": 1595.757,
+     "mbit_s": 84.10911049869539,
+     "steady_mbit_s": 95.60572703976291
+    }
+   ],
+   "pass": true
+  },
+  "load": [
+   6.96,
+   8.24
+  ],
+  "mode": "lab:flat",
+  "os": "linux/amd64",
+  "started": "2026-12-13T11:19:05Z"
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "t_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "median of the runs: submit call to the sending daemon's confirmation by dack, payload as a binary attachment",
+   "value": 5294.09
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "b_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "median: the go-iroh peer moving one stream of the envelope's size between the same places",
+   "value": 503.58500000000004
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "t_minus_b_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "value": 4790.505
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "payload_mbit_s",
+   "unit": "Mbit/s",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "on the payload: 4,194,304 x 8 bits / T",
+   "value": 6.338092476705156
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "envelope_bytes",
+   "unit": "B",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "the peer link's sent bytes for the call, or the body of POST /relay/send on the hub path",
+   "value": 4326463
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "wire_tx_bytes",
+   "unit": "B",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "the sender's link until the confirmation (lab interface counters)",
+   "value": 4360071.5
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "received_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "submit until the recipient's bench capability got the call",
+   "value": 4328.137500000001
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "split_sender_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "submit until the payload began to leave the sender's link",
+   "value": 1832.8865
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "split_transfer_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "while the payload left the sender's link",
+   "value": 437.615
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "split_receiver_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "until the recipient's bench capability got the call (on the hub path, the recipient's poll and download included)",
+   "value": 2057.6360000000004
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "split_confirm_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "until the sender held the dack",
+   "value": 965.9524999999999
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "base64_t_ms",
+   "unit": "ms",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "reported, not judged: the same bytes base64 in the arguments",
+   "value": 9510.239000000001
+  },
+  {
+   "stack": "anet",
+   "scenario": "peer-throughput",
+   "metric": "verdict",
+   "unit": "",
+   "params": {
+    "envelope_bytes": 4326463,
+    "lab_rate": "100mbit",
+    "path": "hub",
+    "payload_bytes": 4194304,
+    "runs": [
+     {
+      "b_ms": 600.149,
+      "base64_t_ms": 9988.601,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3149.128,
+      "t_ms": 4951.523,
+      "wire_rx_bytes": 39498,
+      "wire_tx_bytes": 4358093
+     },
+     {
+      "b_ms": 407.021,
+      "base64_t_ms": 9031.877,
+      "confirmed_by": "implicit",
+      "envelope_bytes": 4326463,
+      "judged": "T and T-B",
+      "pass": false,
+      "path": "hub",
+      "submit_ms": 3656.149,
+      "t_ms": 5636.657,
+      "wire_rx_bytes": 46179,
+      "wire_tx_bytes": 4362050
+     }
+    ]
+   },
+   "note": "not judged: the call took the hub path; the acceptance is a direct-path call (would be: fail, T and T-B)",
+   "value": null
+  }
+ ]
+}

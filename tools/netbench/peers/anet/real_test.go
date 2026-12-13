@@ -90,6 +90,19 @@ func TestRealHubPath(t *testing.T) {
 	if m["ok"] != true || m["confirmed_ms"] == nil || m["completed_ms"].(float64) < 3000 {
 		t.Fatalf("msg note: %v", m)
 	}
+	// The payload of the throughput acceptance: 4 MiB as a binary
+	// attachment of bench.sink (8.4, rev 5), with the link's counters
+	// followed (loopback here: lo).
+	f := a.call("msg", map[string]any{"conn": c, "cap": "sink", "bytes": 4 << 20, "wait": "both",
+		"timeout_ms": 120000, "wire_dev": "lo"})
+	if f["ok"] != true || f["bytes"] != float64(4<<20) || f["attached"] != float64(4<<20) || f["confirmed_ms"] == nil {
+		t.Fatalf("msg with an attachment: %v", f)
+	}
+	if w, _ := f["wire"].(map[string]any); w == nil || w["tx_bytes"].(float64) < 4<<20 {
+		t.Fatalf("wire of the attachment: %v", f["wire"])
+	}
+	t.Logf("4 MiB attachment through the hub: submit %v ms, confirmed %v ms, completed %v ms, wire %v",
+		f["submit_ms"], f["confirmed_ms"], f["completed_ms"], f["wire"])
 	// The second identity of B answers too (a contact exchange of its own).
 	db := b.call("dial", map[string]any{"addr": ra["addr"], "from": 1, "timeout_ms": 30000})
 	if db["ok"] != true {

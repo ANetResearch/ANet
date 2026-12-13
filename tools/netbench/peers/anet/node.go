@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -555,14 +556,22 @@ func (n *node) send(req *request) (result, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := randomB64(size)
-	if err != nil {
-		return nil, err
-	}
 	d := n.ids[c.from]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	out, err := d.call(ctx, c.to.AID, "bench.sink", map[string]any{"data": data}, "completed")
+	// The bytes as one binary attachment of bench.sink (connectivity v2,
+	// 8.3 and 8.4, rev 5); an attachment is never empty, so 0 bytes go
+	// as empty arguments to bench.sink64.
+	var out callOut
+	if size > 0 {
+		payload := make([]byte, size)
+		if _, err := rand.Read(payload); err != nil {
+			return nil, err
+		}
+		out, err = d.callFile(ctx, c.to.AID, "bench.sink", nil, payload, "payload.bin", "completed")
+	} else {
+		out, err = d.call(ctx, c.to.AID, "bench.sink64", map[string]any{"data": ""}, "completed")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("send: %w", err)
 	}
@@ -611,20 +620,33 @@ func (n *node) msg(req *request) (result, error) {
 	}
 	args := map[string]any{}
 	cp := req.Cap
+	var payload []byte
+	if cp == "sink" {
+		// bench.sink: the bytes as one binary attachment.
+		if size == 0 {
+			return nil, errors.New("msg: cap sink needs bytes (one attachment)")
+		}
+		payload = make([]byte, size)
+		if _, err := rand.Read(payload); err != nil {
+			return nil, err
+		}
+	}
 	switch cp {
-	case "", "echo", "sink":
+	case "", "echo", "sink", "sink64":
 		if cp == "" {
 			cp = "echo"
 		}
-		data, err := randomB64(size)
-		if err != nil {
-			return nil, err
+		if payload == nil {
+			data, err := randomB64(size)
+			if err != nil {
+				return nil, err
+			}
+			args["data"] = data
 		}
-		args["data"] = data
 	case "note":
 		args["delay_ms"] = float64(delay.Milliseconds())
 	default:
-		return nil, fmt.Errorf("msg: cap %q (echo, sink or note)", cp)
+		return nil, fmt.Errorf("msg: cap %q (echo, sink, sink64 or note)", cp)
 	}
 	if d.idx != c.from {
 		ex, cancel := context.WithTimeout(context.Background(), timeout)
@@ -637,12 +659,54 @@ func (n *node) msg(req *request) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	before := n.pathBefore(ctx, d)
-	out, err := d.call(ctx, c.to.AID, "bench."+cp, args, wait)
+	var ws *wireSampler
+	if req.WireDev != "" {
+		if ws, err = startWire(req.WireDev); err != nil {
+			return nil, err
+		}
+	}
+	var out callOut
+	if payload != nil {
+		out, err = d.callFile(ctx, c.to.AID, "bench.sink", nil, payload, "payload.bin", wait)
+	} else {
+		out, err = d.call(ctx, c.to.AID, "bench."+cp, args, wait)
+	}
+	if ws != nil {
+		samples := ws.finish()
+		end := time.Now()
+		if !math.IsNaN(out.Confirmed) {
+			end = out.T0.Add(time.Duration(out.Confirmed * float64(time.Millisecond)))
+		}
+		tx, rx, s0, s1 := wireSplit(samples, out.T0, end, size)
+		wire := result{"dev": req.WireDev, "tx_bytes": tx, "rx_bytes": rx, "payload_start_ms": num(s0), "payload_end_ms": num(s1)}
+		if s0 < 0 {
+			wire["payload_start_ms"] = nil
+		}
+		if s1 < 0 {
+			wire["payload_end_ms"] = nil
+		}
+		out.Wire = wire
+	}
 	res := out.result()
 	res["path"] = "unknown"
+	if payload != nil {
+		res["attached"] = len(payload)
+	}
+	if out.Wire != nil {
+		res["wire"] = out.Wire
+	}
 	if err == nil {
 		path, by, after := n.pathAfter(ctx, d, before)
 		res["path"], res["confirmed_by"] = path, by
+		if before != nil && after != nil {
+			// What the identity's node sent on its peer links for this
+			// message (ANet 0.4.0 counters): about the envelope's size.
+			for _, k := range []string{"direct", "relay"} {
+				if dv := after["node:peer-bytes-"+k+"-tx"] - before["node:peer-bytes-"+k+"-tx"]; dv > 0 {
+					res["peer_tx_bytes"] = dv
+				}
+			}
+		}
 		if d.idx == c.from {
 			n.sawPath(c, path, after)
 		}

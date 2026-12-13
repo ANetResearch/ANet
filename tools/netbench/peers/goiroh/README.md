@@ -15,12 +15,14 @@ wherever go-iroh allows, so that the two can be compared directly.
 
 | Component | Version |
 |---|---|
-| go-iroh | v0.6.1 (2026-12-05; tracks Rust iroh 1.6), pinned in `go.mod`, checksums in `go.sum` |
+| go-iroh | v0.6.1 (2026-12-05; tracks Rust iroh 1.6), pinned in `go.mod` and replaced by ANet's fork `github.com/ANetResearch/go-iroh v0.6.1-anet.2` (the transport of the anet node; the anet stack's throughput baseline B is timed with this peer), checksums in `go.sum` |
 | quic-go fork (`internal/qng`, via go-iroh) | based on quic-go v0.66.0 |
 | Go | 1.26.6 (`go.mod`) |
 | Protocol | ANet-Network-Bench peer protocol, version 1 |
 
-v0.6.1 is the newest go-iroh tag at the time of writing. The stripped binary
+v0.6.1 is the newest go-iroh tag at the time of writing; the fork adds
+ANet's patches on top of it. The measurements below were made with the
+upstream v0.6.1, before the replacement. The stripped binary
 is about 11 MB and contains the relay server.
 
 ## Build and test

@@ -14,3 +14,9 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
+
+// The go-iroh fork of ANet (github.com/ANetResearch/go-iroh, branch anet):
+// v0.6.1 with ANet's patches, the transport the anet node uses
+// (connectivity v2, 4.1); the peer throughput baseline B of 8.4 is timed
+// with it.
+replace github.com/tmc/go-iroh => github.com/ANetResearch/go-iroh v0.6.1-anet.2

@@ -86,6 +86,16 @@ never changes the host's own interfaces, routes or firewall.
 | `dual-sym` | Dual stack: IPv4 behind symmetric NATs, IPv6 as in `dual-cone` |
 | `dual-broken` | IPv4 behind symmetric NATs; IPv6 addresses whose egress the routers drop |
 
+`netbench lab up <topology> -rate 100mbit` shapes every uplink to the rate
+in each direction (netem keeps the delay and loss, a token bucket filter
+below it sets the rate, and a second one on the bridge port toward the
+uplink shapes the incoming direction) and then measures it: for each side,
+one TCP transfer of 16 MiB up to the relay host and one down, whose steady
+rate (a least-squares fit over the last 60 % of the bytes) must lie between
+85 % and 110 % of the rate, or the lab is removed again. `netbench lab check`
+repeats the measurement; `netbench run` records the rate and the check in
+the result's `meta`.
+
 While a lab is up, `netbench lab flap [10s]` cuts side A's network for the
 given time (every packet on its `eth0` is dropped; loopback keeps working)
 and `netbench lab blackhole on|off` drops every packet between the two peer
@@ -119,11 +129,13 @@ measures ANet as a whole. Besides the protocol's scenarios it has its own
 | `soak` | Two nodes and a hub for `-soak` (72 h), a message each way every `-soak-every`, a network outage of side A every `-soak-change`, one hub restart |
 | `relay-blackhole` | A delivery in flight when the direct path is black-holed after its relay path was retired (lab only) |
 | `p2p-matrix` | `-pairs` fresh pairs with `-pair-messages` messages each: the share of messages per path |
+| `peer-throughput` | The 4 MiB acceptance call of 8.4 (rev 5), `-tp-runs` times: T from the submit call to the sender's dack with the payload as a binary attachment, the bytes on the sender's link and the split of T, the base64 variant (reported only), and B, the go-iroh peer moving the envelope's size between the same places; verdict T at most 1.12 s and T - B at most 0.35 s (T - B only when B exceeds 0.77 s), judged on a direct path over links shaped to 100 Mbit/s |
 
 ```sh
 cd tools/netbench
 go build -o bin/netbench ./cmd/netbench
 ANETHUB_SRC=/path/to/ANetHub ./bin/netbench build anet   # peer-anet, anet, anet-hub (tag netbench)
+./bin/netbench build goiroh                               # the baseline B of peer-throughput
 ./bin/netbench conform -stack anet
 NETBENCH_LAB_LOCK=/path/to/lab.lock ./campaign-anet.sh   # results/anet-*.json
 python3 site/tables.py results anet

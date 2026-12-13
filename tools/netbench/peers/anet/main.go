@@ -97,6 +97,7 @@ type request struct {
 	Mode     string   `json:"mode"`
 	Peers    []string `json:"peers"`
 	Cap      string   `json:"cap"`
+	WireDev  string   `json:"wire_dev"` // msg: follow this interface's byte counters (lab: eth0)
 	DelayMS  *float64 `json:"delay_ms"`
 	Wait     string   `json:"wait"`
 	From     *float64 `json:"from"`

@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +49,9 @@ type daemon struct {
 // control port, the bench capabilities on this peer's backend, and the
 // default closed inbound policy with only bench.hello public (anyone may
 // introduce itself; everything else needs the allow list).
+// sinkFileMax bounds bench.sink's attachment: the node's own bound.
+const sinkFileMax = 64 << 20
+
 func baseConfig(ctlAddr string, idx int, be *backend) map[string]any {
 	var caps []any
 	for _, c := range benchCaps {
@@ -57,8 +63,21 @@ func baseConfig(ctlAddr string, idx int, be *backend) map[string]any {
 			"service": map[string]any{"capabilities": caps, "token_file": be.tokenFile()},
 		},
 		"inbound": map[string]any{
-			"policy":              "closed",
-			"public_capabilities": []any{map[string]any{"id": "bench.hello"}},
+			"policy": "closed",
+			"public_capabilities": []any{
+				map[string]any{"id": "bench.hello"},
+				// bench.sink takes the payload of the throughput
+				// acceptance as a binary attachment (8.4, rev 5), which a
+				// capability call carries only when the capability is
+				// published with a files admission (then every call
+				// carries exactly that many files). allow_only keeps it to
+				// the identities the contact exchange put on the allow
+				// list. The base64 variant goes to bench.sink64, which is
+				// not public.
+				map[string]any{"id": "bench.sink", "allow_only": true,
+					"per_caller_per_min": 600, "per_caller_inflight": 4, "max_inflight": 16,
+					"files": map[string]any{"count": 1, "max_bytes": sinkFileMax, "types": []any{"application/octet-stream"}}},
+			},
 		},
 	}
 }
@@ -160,6 +179,11 @@ func (d *daemon) post(ctx context.Context, path string, in, out any) (int, error
 	if err != nil {
 		return 0, err
 	}
+	return d.postRaw(ctx, path, b, out)
+}
+
+// postRaw posts a JSON body that is already encoded.
+func (d *daemon) postRaw(ctx context.Context, path string, b []byte, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.ctl+path, bytes.NewReader(b))
 	if err != nil {
 		return 0, err
@@ -280,6 +304,7 @@ type callOut struct {
 	State     string
 	Wait      string // the last waiting reason the node reported
 	Metrics   map[string]float64
+	Wire      result // the link's bytes and the payload's time on it (msg with wire_dev)
 }
 
 func (c callOut) result() result {
@@ -335,6 +360,58 @@ var terminalStates = map[string]bool{
 }
 
 // follow reads the task's server-sent events.
+// callFile is call with one binary attachment (connectivity v2, 8.4, rev
+// 5): an A2A message on /tasks/send whose parts are the capability call
+// ({"skill", "args"}) and the file as a raw part. The control request
+// carries the file base64 (JSON on the local socket); the envelope carries
+// it as bytes. The request body is built before the clock starts, so T
+// runs from the submit call, as the acceptance defines it.
+func (d *daemon) callFile(ctx context.Context, to, capability string, args map[string]any, file []byte, name, until string) (callOut, error) {
+	if args == nil {
+		args = map[string]any{}
+	}
+	mid, err := randomID()
+	if err != nil {
+		return callOut{}, err
+	}
+	body, err := json.Marshal(map[string]any{
+		"to": to,
+		"message": map[string]any{
+			"role": "ROLE_USER", "messageId": mid,
+			"parts": []any{
+				map[string]any{"data": map[string]any{"skill": capability, "args": args}},
+				map[string]any{"raw": base64.StdEncoding.EncodeToString(file), "filename": name, "mediaType": "application/octet-stream"},
+			},
+		},
+		"return_immediately": true,
+	})
+	if err != nil {
+		return callOut{}, err
+	}
+	out := callOut{T0: time.Now(), Submit: math.NaN(), Confirmed: math.NaN(), Completed: math.NaN()}
+	var task struct {
+		ID string `json:"id"`
+	}
+	if _, err := d.postRaw(ctx, "/tasks/send", body, &task); err != nil {
+		return out, err
+	}
+	out.IX = task.ID
+	out.Submit = ms(time.Since(out.T0))
+	if out.IX == "" {
+		return out, errors.New("/tasks/send answered no task id")
+	}
+	err = d.follow(ctx, &out, until)
+	return out, err
+}
+
+func randomID() (string, error) {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "nb-" + hex.EncodeToString(b), nil
+}
+
 func (d *daemon) follow(ctx context.Context, out *callOut, until string) error {
 	b, _ := json.Marshal(map[string]string{"task_id": out.IX})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.ctl+"/tasks/events", bytes.NewReader(b))

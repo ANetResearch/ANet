@@ -548,8 +548,12 @@ How a message is measured
 
 Every identity of a bench node offers capabilities that the bench peer
 serves itself through the daemon's service module: ``bench.echo`` returns
-its data, ``bench.sink`` returns the number of bytes it received, and
-``bench.note`` answers after a delay. A message is a call of one of them:
+its data, ``bench.sink`` takes one binary attachment and returns the number
+of bytes it received, ``bench.sink64`` does the same for bytes carried
+base64 in the arguments, and ``bench.note`` answers after a delay.
+``bench.sink`` is published with a files admission of one file, which a
+capability call needs to carry an attachment, and only to the identities
+on its allow list. A message is a call of one of them:
 the sending daemon seals it and hands it to its outbox, the hub stores it,
 the recipient fetches it, runs the capability and returns the result. The
 times come from three places that share one clock:
@@ -618,6 +622,15 @@ Scenarios
        retired, is black-holed; it must complete over a reopened relay path
        within 5 s
      - Lab ``cone-cone``
+   * - ``peer-throughput``
+     - One call with 4 MiB of random bytes as a binary attachment, from the
+       submit call to the sender's confirmation by dack (T); the bytes on
+       the sender's link and the split of T; the same bytes base64 in the
+       arguments (reported only); and B, the go-iroh peer moving one stream
+       of the envelope's size between the same places. Pass when T is at
+       most 1.12 s and T minus B at most 0.35 s; when B exceeds 0.77 s,
+       only the second condition is judged. Judged only on a direct path
+     - Lab ``flat``, ``cone-cone``, links shaped to 100 Mbit/s
    * - ``soak``
      - Two nodes and a hub with a message each way every minute, network
        outages of one side and a hub restart: failures and memory growth
@@ -637,7 +650,9 @@ come from development runs in the laboratory, the soak (three minutes
 instead of 72 hours) from a run on loopback, all while the load average
 was between 13 and 37. Counts that a timer sets, such as an idle node's
 requests per hour, do not depend on these conditions; times measured on
-the busy host are upper bounds of what a quiet host shows. The remaining
+the busy host are upper bounds of what a quiet host shows. The HTTP bytes
+at the hub's front in these runs leave out the request bodies; the bench
+counts them since. The remaining
 parts of the campaign (``campaign-anet.sh``) start only while the load
 average is below 4 and replace these numbers. The result files are in
 ``tools/netbench/published/2026-12-13`` (campaign) and
@@ -797,10 +812,10 @@ runs).
    57,700). Nearly all of them are ``POST /relay/poll``, each of which
    anet-hub 0.3.3 answers with a database write (``agent.last_seen_at``);
    the hub writes about 3,600 times per hour for every idle identity. The
-   polls carry 4.6 MB of HTTP per identity and hour, and 5.9 MB cross the
-   node's uplink with the TCP and IP headers, more than a hundred times the
-   50 KB per hour that the design allows an idle node of ANet 0.4.0. Each
-   identity runs its own daemon of 28 to 29 MiB.
+   polls of one identity put 5.9 MB per hour on the node's uplink, with the
+   TCP and IP headers, more than a hundred times the 50 KB per hour that
+   the design allows an idle node of ANet 0.4.0. Each identity runs its own
+   daemon of 28 to 29 MiB.
 #. **A message waits for the recipient's next poll.** From the hub's
    commit to the recipient's pipeline, half of the messages waited less
    than 584 ms and the slowest 1.1 s: a wait spread over the poll interval
@@ -835,6 +850,63 @@ Between two cone NATs every message went through the hub, as anet 0.3.9
 has no peer path in this configuration, and ``relay-blackhole`` reported
 that it does not apply: no pair reached a direct path. ``loss-dial`` and
 ``p2p-matrix`` on the other NAT topologies have no provisional numbers.
+
+Peer throughput
+---------------
+
+The acceptance of ANet 0.4.0 includes one direct-path call of 4 MiB on
+links shaped to 100 Mbit/s per uplink and direction (section 8.4 of the
+connectivity design, rev 5). The first run of ``peer-throughput`` was a
+short check of the harness in the laboratory, with two calls on a host
+whose load average was 7 to 8, so its numbers are provisional. anet 0.3.9
+has no direct path, and the call went through the hub, so the verdict is
+not judged. Its split shows where the time went on the hub path: 1.8 s
+before the payload began to leave the sender, 0.44 s to upload it to the
+hub, and 2.1 s until the recipient had polled, downloaded and processed it.
+The baseline B, go-iroh moving the 4.33 MB envelope between the same two
+hosts, took 0.50 s, below the 0.66 s that the design estimated.
+
+.. Generated: peer throughput.
+
+.. list-table:: Peer throughput: one call with a 4 MiB attachment, links shaped to 100 Mbit/s, medians (provisional)
+   :header-rows: 1
+   :widths: 18 10 12 14 12 14 20
+
+   * - Network
+     - Path
+     - T
+     - B (go-iroh)
+     - T - B
+     - On the payload
+     - Verdict
+   * - Two public hosts
+     - hub
+     - 5.3 s
+     - 504 ms
+     - 4.8 s
+     - 6.3 Mbit/s
+     - not judged, the call took the hub path; the acceptance is a direct-path call (would be: fail, T and T-B)
+
+.. list-table:: Peer throughput: bytes and the split of T (provisional)
+   :header-rows: 1
+   :widths: 16 11 11 11 11 11 13 16
+
+   * - Network
+     - Envelope
+     - Sender's link
+     - Sender
+     - Transfer
+     - Receiver
+     - Confirmation
+     - Base64 variant (not judged)
+   * - Two public hosts
+     - 4.33 MB
+     - 4.36 MB
+     - 1.8 s
+     - 438 ms
+     - 2.1 s
+     - 966 ms
+     - 9.5 s
 
 Against the targets of ANet 0.4.0
 ---------------------------------
@@ -888,6 +960,9 @@ those parts are built.
    * - Throughput of one pair (one large message)
      - Cone and cone: 0.6 Mbit/s (1 MiB) through the hub; Loopback: 1.1 Mbit/s (4 MiB) through the hub
      - at least 30 Mbit/s through the relay
+   * - Direct-path call of 4 MiB, submit to dack
+     - T 5.3 s, B 504 ms: not judged, the call took the hub path; the acceptance is a direct-path call (would be: fail, T and T-B)
+     - T at most 1.12 s (30 Mbit/s on the payload) and T - B at most 0.35 s on links shaped to 100 Mbit/s
    * - Repeated dials under 1 to 20 % loss
      - –
      - no stall; each completes or falls back within 3 s
@@ -976,6 +1051,19 @@ network while a scenario runs: an outage of one side, during which every
 packet on its uplink interface is dropped, and a black hole between the two
 peer sides that leaves the relay host reachable.
 
+For the ``anet`` stack the links are also shaped in rate (``netbench lab up
+<topology> -rate 100mbit``): on each uplink a token bucket filter below
+netem lets packets leave at 100 Mbit/s after their delay, and a second one
+on the bridge port toward the uplink shapes the incoming direction, so
+every uplink carries at most 100 Mbit/s each way and a direct path has a
+round trip of 40 ms. After shaping, the laboratory measures what it built:
+for each side one TCP transfer of 16 MiB up to the relay host and one
+down, whose steady rate must lie between 85 % and 110 % of the configured
+rate, or the laboratory is removed again. The first check measured 95.6 to
+100.3 Mbit/s on two public hosts and 98.0 to 99.3 Mbit/s behind two cone
+NATs; a TCP transfer of 16 MiB averaged about 85 Mbit/s with its slow
+start.
+
 Running it
 ==========
 
@@ -995,7 +1083,8 @@ For the ``anet`` stack, ``ANETHUB_SRC=<ANetHub checkout> ./bin/netbench
 build anet`` builds the bench peer together with ``anet`` and ``anet-hub``
 (with the build tag ``netbench``, which from ANet 0.4.0 removes the waiting
 time before a node's first relay admission and is never used for
-releases), and ``campaign-anet.sh`` runs the section
+releases), ``./bin/netbench build goiroh`` the go-iroh peer of the
+throughput baseline, and ``campaign-anet.sh`` runs the section
 :ref:`netbench-anet`; ``site/tables.py <directory> anet`` prints its
 tables.
 

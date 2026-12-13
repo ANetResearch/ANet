@@ -5,13 +5,21 @@
 # ANet 0.4.0. Results go to $CAMPAIGN_OUT (default results/) as anet-*.json,
 # which site/tables.py reads ("tables.py <dir> anet").
 #
-# Parts (CAMPAIGN_PARTS, default "flat idle loss nat soak"), each one lab
-# session of less than an hour:
+# Parts (CAMPAIGN_PARTS, default "flat idle loss nat throughput soak"), each
+# one lab session of less than an hour:
 #   flat   push, failover, failover-3hub and a short failover-7h on flat
 #   idle   idle-hub with 1, 4 and 16 identities on flat
 #   loss   loss-dial on loss1, loss5 and loss20
 #   nat    p2p-matrix on the four NAT topologies, relay-blackhole on cone-cone
+#   throughput  peer-throughput (8.4, rev 5) on flat and cone-cone: the 4 MiB
+#          call with a binary attachment, the go-iroh baseline B, the verdict
 #   soak   a short soak on cone-cone with network changes and a hub restart
+#
+# Every lab is brought up with its uplinks shaped to LAB_RATE (default
+# 100mbit, as 8.4 requires; empty for unshaped links) in each direction;
+# `lab up` measures the shaped rate and refuses a lab where it does not
+# hold. bin/ must hold peer-goiroh for the throughput part (netbench build
+# goiroh).
 #
 # Timing is meaningful only on a quiet host: before each part the script
 # waits, up to CAMPAIGN_WAIT minutes (default 30), until the 1-minute load
@@ -27,6 +35,7 @@ cd "$(dirname "$0")"
 NB=./bin/netbench
 OUT=${CAMPAIGN_OUT:-results}
 OPTS=${ANET_OPTS:-'{}'}
+RATE=${LAB_RATE-100mbit}
 MAXLOAD=${CAMPAIGN_MAX_LOAD:-4}
 WAITMIN=${CAMPAIGN_WAIT:-30}
 mkdir -p "$OUT"
@@ -48,7 +57,11 @@ part() {
   wait_quiet || { echo "campaign deferred before $name: the host is not quiet"; exit 3; }
   lock
   echo "== $name on $topo (load $(cut -d' ' -f1 /proc/loadavg))"
-  $NB lab up "$topo" || { unlock; exit 1; }
+  if [ -n "$RATE" ]; then
+    $NB lab up "$topo" -rate "$RATE" || { unlock; exit 1; }
+  else
+    $NB lab up "$topo" || { unlock; exit 1; }
+  fi
   $NB run -lab "$topo" -stacks anet -opts "$OPTS" -out "$OUT/anet-$name.json" "$@"
   rc=$?
   $NB lab down
@@ -56,7 +69,7 @@ part() {
   return $rc
 }
 
-PARTS=${CAMPAIGN_PARTS:-"flat idle loss nat soak"}
+PARTS=${CAMPAIGN_PARTS:-"flat idle loss nat throughput soak"}
 for p in $PARTS; do
   case $p in
     flat)
@@ -69,6 +82,8 @@ for p in $PARTS; do
     nat)
       for t in cone-cone cone-sym sym-sym pub-sym; do part "$t" "$t" -scenarios p2p-matrix -pairs 5 -pair-messages 5; done
       part blackhole cone-cone -scenarios relay-blackhole -pairs 2 ;;
+    throughput)
+      for t in flat cone-cone; do part "tp-$t" "$t" -scenarios peer-throughput -tp-runs "${TP_RUNS:-3}"; done ;;
     soak)
       part soak cone-cone -scenarios soak -soak "${SOAK:-30m}" -soak-every 1m -soak-change "${SOAK_CHANGE:-10m}" ;;
     *) echo "unknown part $p"; exit 2 ;;

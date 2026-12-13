@@ -146,14 +146,17 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	cw.out += headerBytes(r.Proto, "", nil) // the status line, approximately
 	in := requestHeadBytes(r)
+	var cr *countReader
 	if r.Body != nil && r.Body != http.NoBody {
-		cr := &countReader{rc: r.Body}
+		cr = &countReader{rc: r.Body}
 		r.Body = cr
-		defer func() { in += cr.n }()
 	}
 	defer func() {
 		cw.out += headerBytes("", "", cw.Header())
 		total := in + cw.hijackIn.Load()
+		if cr != nil {
+			total += cr.n // the request body (the envelope of POST /relay/send)
+		}
 		p.in.Add(total)
 		p.out.Add(cw.out + cw.hijackOut.Load())
 		p.record(event{T0: t0.UnixMicro(), T1: time.Now().UnixMicro(), Route: route, Status: cw.status,

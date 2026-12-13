@@ -64,6 +64,12 @@ type Spec struct {
 	Delay string // netem delay on each uplink, e.g. "20ms"
 	Loss  string // netem loss on each uplink, e.g. "5%"
 	V6    string // "" (IPv4 only), "firewall" (IPv6, replies only from the Internet) or "broken" (IPv6 egress dropped)
+
+	// Rate is the shaped rate of every uplink in each direction (tc, for
+	// example "100mbit"), set by `lab up -rate`; "" leaves the links
+	// unshaped. RateCheck is what the self-check measured after shaping.
+	Rate      string     `json:",omitempty"`
+	RateCheck *RateCheck `json:",omitempty"`
 }
 
 var specs = []Spec{
@@ -373,24 +379,8 @@ func buildSteps(s Spec) [][]string {
 				ns(rn.router, "iptables", "-A", "INPUT", "-i", "eth0", "-m", "conntrack", "--ctstate", "NEW,INVALID", "-j", "DROP"))
 		}
 	}
-	// Delay and loss on the uplinks the topology uses.
-	if s.Delay != "" || s.Loss != "" {
-		for _, side := range []string{s.A, s.B, "nb-relay"} {
-			up := side
-			if strings.HasPrefix(side, "nb-lan") {
-				up = "nb-nat" + strings.TrimPrefix(side, "nb-lan")
-			}
-			args := ns(up, "tc", "qdisc", "add", "dev", "eth0", "root", "netem")
-			if s.Delay != "" {
-				args = append(args, "delay", s.Delay)
-			}
-			if s.Loss != "" && side != "nb-relay" {
-				args = append(args, "loss", s.Loss)
-			}
-			args = append(args, "limit", "10000")
-			steps = append(steps, args)
-		}
-	}
+	// Delay, loss and rate on the uplinks the topology uses (shape.go).
+	steps = append(steps, linkSteps(s)...)
 	if s.V6 != "" {
 		steps = append(steps, v6Steps(s)...)
 	}
@@ -432,10 +422,24 @@ func v6Steps(s Spec) [][]string {
 }
 
 // Up builds the lab for one topology (after removing any previous lab).
-func Up(name string, log io.Writer) error {
+func Up(name string, log io.Writer) error { return UpWith(name, "", 0, log) }
+
+// UpWith builds a topology with every uplink shaped to rate in each
+// direction ("" for none). With a rate, it then measures the shaped rate
+// (CheckRate, checkBytes per transfer; 0 for 16 MiB) and removes the lab
+// again when the measurement is outside the bounds, since results on such
+// links could not be compared.
+func UpWith(name, rate string, checkBytes int64, log io.Writer) error {
 	s, err := find(name)
 	if err != nil {
 		return err
+	}
+	if rate != "" {
+		if _, err := RateBits(rate); err != nil {
+			return err
+		}
+		s.Rate = strings.ToLower(rate)
+		s.Desc += ", " + s.Rate + " per uplink and direction"
 	}
 	if err := Down(log); err != nil {
 		return err
@@ -471,7 +475,32 @@ func Up(name string, log io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(log, "lab %s is up: %s\n", s.Name, s.Desc)
-	return nil
+	if s.Rate == "" {
+		return nil
+	}
+	if checkBytes <= 0 {
+		checkBytes = 16 << 20
+	}
+	c, err := Topology{s}.CheckRate(checkBytes, log)
+	if err == nil && !c.Pass {
+		err = errors.New(c.Note)
+	}
+	if err != nil {
+		_ = Down(log)
+		return fmt.Errorf("lab %s: the shaped rate does not hold: %w", s.Name, err)
+	}
+	return SaveCheck(c)
+}
+
+// SaveCheck records a rate check in the state of the lab that is up.
+func SaveCheck(c RateCheck) error {
+	t, err := Current()
+	if err != nil {
+		return err
+	}
+	t.RateCheck = &c
+	b, _ := json.Marshal(t.Spec)
+	return os.WriteFile(stateFile(), b, 0o644)
 }
 
 // Down stops the lab's STUN responder (by its recorded PID) and removes

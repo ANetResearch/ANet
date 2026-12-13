@@ -27,11 +27,17 @@ import (
 //	             of the identity it called, so that the reply carries a
 //	             contact credential; this is the contact exchange of dial
 //	bench.echo   {"data": base64} -> {"data": the same, "bytes": n}
-//	bench.sink   {"data": base64} -> {"bytes": n}
+//	bench.sink   one binary attachment, in the service module's form for
+//	             a call with files: {"args": {...}, "files": [{"name",
+//	             "mime", "data_b64"}]} -> {"bytes": n, "file_bytes": n}
+//	             (connectivity v2, 8.4, rev 5); published with a files
+//	             admission of exactly one file
+//	bench.sink64 {"data": base64} -> {"bytes": n}: the same bytes in the
+//	             arguments (the base64 variant, reported only)
 //	bench.note   {"delay_ms": n}  -> {"ok": true} after n ms: a message
 //	             whose reply comes late, so that its confirmation can only
 //	             travel the delivery-status path
-var benchCaps = []string{"hello", "echo", "sink", "note"}
+var benchCaps = []string{"hello", "echo", "sink", "sink64", "note"}
 
 const maxNoteDelay = 10 * time.Minute
 
@@ -114,6 +120,14 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var args struct {
 		Data    *string  `json:"data"`
 		DelayMS *float64 `json:"delay_ms"`
+		// A call with files: the arguments move under "args" and the files
+		// follow, base64 on this local socket only (module/service).
+		Args  json.RawMessage `json:"args"`
+		Files []struct {
+			Name    string `json:"name"`
+			Mime    string `json:"mime"`
+			DataB64 string `json:"data_b64"`
+		} `json:"files"`
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 256<<20))
 	if err != nil {
@@ -126,14 +140,34 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	n := 0
+	n, fileBytes := 0, -1
+	if args.Files != nil {
+		fileBytes = 0
+		for _, f := range args.Files {
+			raw, err := base64.StdEncoding.DecodeString(f.DataB64)
+			if err != nil {
+				writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "bad_file"})
+				return
+			}
+			fileBytes += len(raw)
+		}
+		n = fileBytes
+		if len(args.Args) > 0 {
+			var inner struct {
+				DelayMS *float64 `json:"delay_ms"`
+			}
+			if json.Unmarshal(args.Args, &inner) == nil {
+				args.DelayMS = inner.DelayMS
+			}
+		}
+	}
 	if args.Data != nil {
 		raw, err := base64.StdEncoding.DecodeString(*args.Data)
 		if err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "bad_data"})
 			return
 		}
-		n = len(raw)
+		n += len(raw)
 	}
 	caller := r.Header.Get("X-ANet-Caller")
 	b.record(rxEvent{IX: r.Header.Get("X-ANet-Call"), Cap: parts[2], Identity: idx, Caller: caller, T: t.UnixMicro(), Bytes: n})
@@ -155,8 +189,12 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data = *args.Data
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]any{"data": data, "bytes": n})
-	case "sink":
-		writeJSONStatus(w, http.StatusOK, map[string]any{"bytes": n})
+	case "sink", "sink64":
+		out := map[string]any{"bytes": n}
+		if fileBytes >= 0 {
+			out["file_bytes"] = fileBytes
+		}
+		writeJSONStatus(w, http.StatusOK, out)
 	case "note":
 		d := time.Duration(0)
 		if args.DelayMS != nil && *args.DelayMS > 0 {

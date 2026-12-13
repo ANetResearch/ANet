@@ -211,6 +211,8 @@ func run(args []string) error {
 	pairs := fs.Int("pairs", 5, "p2p-matrix and relay-blackhole: fresh pairs")
 	pairMsgs := fs.Int("pair-messages", 5, "p2p-matrix: messages per pair")
 	matrixBytes := fs.String("matrix-bytes", "4MiB", "p2p-matrix: one larger message on the first pair (0 for none)")
+	tpBytes := fs.String("tp-bytes", "4MiB", "peer-throughput: the payload (the acceptance size is 4MiB)")
+	tpRuns := fs.Int("tp-runs", 3, "peer-throughput: calls, each with its own go-iroh baseline")
 	retireWait := fs.Duration("retire-wait", 35*time.Second, "relay-blackhole: wait after the direct path, for the relay path's retirement")
 	_ = fs.Parse(args)
 
@@ -231,6 +233,10 @@ func run(args []string) error {
 	if o.MatrixBytes == 0 {
 		o.MatrixBytes = -1
 	}
+	if o.ThroughputBytes, err = bench.ParseSize(*tpBytes); err != nil {
+		return err
+	}
+	o.ThroughputRuns = *tpRuns
 	for _, s := range strings.Split(*sizes, ",") {
 		n, err := bench.ParseSize(strings.TrimSpace(s))
 		if err != nil {
@@ -260,6 +266,8 @@ func run(args []string) error {
 	mode := "loopback"
 	var counter func(string, int) (float64, float64, error)
 	var lc bench.LabCtl
+	var labRate string
+	var labCheck *lab.RateCheck
 	if *labTopo != "" {
 		t, err := lab.Load(*labTopo)
 		if err != nil {
@@ -267,11 +275,13 @@ func run(args []string) error {
 		}
 		place = t.Place
 		mode = "lab:" + *labTopo
+		labRate, labCheck = t.Rate, t.RateCheck
 		counter = t.Counters
 		lc = t
 	}
 	e := env(place, opts)
 	e.Counter = counter
+	e.LabRate = labRate
 	if lc != nil {
 		e.Lab = lc
 	}
@@ -297,6 +307,10 @@ func run(args []string) error {
 		*out = filepath.Join(root(), "results", started.Format("20060102-150405")+".json")
 	}
 	m := meta(started, mode, args)
+	if labRate != "" {
+		// The shaped rate of every uplink and what the self-check measured.
+		m["lab_rate"], m["lab_rate_check"] = labRate, labCheck
+	}
 	if l := loadAvg(); l >= 0 && loadStart >= 0 {
 		// Timing on a busy host is not comparable (campaign-anet.sh starts
 		// only below 4): the 1-minute load average at the start and the end.
@@ -377,14 +391,68 @@ func report(args []string) error {
 
 func labCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("lab: up <topology> | down | status | topologies | flap [duration] | blackhole on|off")
+		return errors.New("lab: up <topology> [-rate 100mbit] | check [-bytes 16MiB] | down | status | topologies | flap [duration] | blackhole on|off")
 	}
 	switch args[0] {
 	case "up":
 		if len(args) < 2 {
-			return errors.New("lab up <topology>")
+			return errors.New("lab up <topology> [-rate 100mbit] [-check-bytes 16MiB]")
 		}
-		return lab.Up(args[1], os.Stderr)
+		fs := flag.NewFlagSet("lab up", flag.ContinueOnError)
+		rate := fs.String("rate", "", "shape every uplink to this rate in each direction (tc rate, e.g. 100mbit) and measure it")
+		checkBytes := fs.String("check-bytes", "16MiB", "bytes per transfer of the rate check")
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+		n, err := bench.ParseSize(*checkBytes)
+		if err != nil {
+			return err
+		}
+		return lab.UpWith(args[1], *rate, n, os.Stderr)
+	case "check":
+		fs := flag.NewFlagSet("lab check", flag.ContinueOnError)
+		size := fs.String("bytes", "16MiB", "bytes per transfer")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		n, err := bench.ParseSize(*size)
+		if err != nil {
+			return err
+		}
+		t, err := lab.Current()
+		if err != nil {
+			return err
+		}
+		c, err := t.CheckRate(n, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if err := lab.SaveCheck(c); err != nil {
+			return err
+		}
+		if !c.Pass {
+			return errors.New(c.Note)
+		}
+		fmt.Fprintf(os.Stderr, "rate check passed: %s\n", c.Rate)
+		return nil
+	case "probe-listen", "probe-connect":
+		// The two ends of one rate-check transfer (internal: started by
+		// lab up and lab check inside the namespaces).
+		if len(args) != 5 {
+			return fmt.Errorf("lab %s <addr> send|recv <bytes> <timeout-seconds>", args[0])
+		}
+		n, err := strconv.ParseInt(args[3], 10, 64)
+		if err != nil {
+			return err
+		}
+		secs, err := strconv.Atoi(args[4])
+		if err != nil {
+			return err
+		}
+		if args[0] == "probe-listen" {
+			return lab.ProbeListen(args[1], args[2], n, time.Duration(secs)*time.Second, os.Stdout)
+		}
+		return lab.ProbeConnect(args[1], args[2], n, time.Duration(secs)*time.Second, os.Stdout)
 	case "down":
 		return lab.Down(os.Stderr)
 	case "status":

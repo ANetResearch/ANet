@@ -47,6 +47,8 @@ type Env struct {
 	Counter func(role string, n int) (tx, rx float64, err error)
 	// Lab changes the namespace lab during a scenario (nil on the loopback).
 	Lab LabCtl
+	// LabRate is the shaped rate of the lab's links ("" when unshaped).
+	LabRate string
 
 	// StartTimeout bounds one start request (default 3 minutes: a hub-based
 	// peer starts daemons and registers them at its hub first).
@@ -267,22 +269,24 @@ type Options struct {
 	RelayRuns int           // fresh endpoint pairs in the relay scenario
 
 	// The anet scenarios (anet_scenarios.go).
-	Messages     int           // push: messages with an immediate reply
-	NoReply      int           // push: messages whose reply comes after NoReplyDelay
-	NoReplyDelay time.Duration // push: how late that reply comes
-	IdentitySets []int         // idle-hub: identities per node
-	HubIdle      time.Duration // idle-hub: counting window
-	IdleSettle   time.Duration // idle-hub: wait after the node is up, before counting
-	Outage       time.Duration // failover*: how long the home hub stays down
-	Probe        time.Duration // failover-7h: interval between probes
-	Dials        int           // loss-dial: dials to the known peer
-	SoakFor      time.Duration // soak: length of the run
-	SoakEvery    time.Duration // soak: interval between messages
-	SoakChange   time.Duration // soak: interval between network changes (lab)
-	Pairs        int           // p2p-matrix, relay-blackhole: fresh pairs
-	PairMessages int           // p2p-matrix: messages per pair
-	MatrixBytes  int64         // p2p-matrix: size of one larger message on the first pair (negative: none)
-	RetireWait   time.Duration // relay-blackhole: wait after the direct path, for the relay path's retirement
+	Messages        int           // push: messages with an immediate reply
+	NoReply         int           // push: messages whose reply comes after NoReplyDelay
+	NoReplyDelay    time.Duration // push: how late that reply comes
+	IdentitySets    []int         // idle-hub: identities per node
+	HubIdle         time.Duration // idle-hub: counting window
+	IdleSettle      time.Duration // idle-hub: wait after the node is up, before counting
+	Outage          time.Duration // failover*: how long the home hub stays down
+	Probe           time.Duration // failover-7h: interval between probes
+	Dials           int           // loss-dial: dials to the known peer
+	SoakFor         time.Duration // soak: length of the run
+	SoakEvery       time.Duration // soak: interval between messages
+	SoakChange      time.Duration // soak: interval between network changes (lab)
+	Pairs           int           // p2p-matrix, relay-blackhole: fresh pairs
+	PairMessages    int           // p2p-matrix: messages per pair
+	MatrixBytes     int64         // p2p-matrix: size of one larger message on the first pair (negative: none)
+	ThroughputBytes int64         // peer-throughput: the payload (default 4 MiB, the acceptance size)
+	ThroughputRuns  int           // peer-throughput: calls per run, each with its own baseline (default 3)
+	RetireWait      time.Duration // relay-blackhole: wait after the direct path, for the relay path's retirement
 }
 
 // AnetDefaults fills the anet scenario options that are zero with the
@@ -320,6 +324,10 @@ func (o *Options) AnetDefaults() {
 	if o.MatrixBytes == 0 {
 		o.MatrixBytes = 4 << 20
 	}
+	if o.ThroughputBytes <= 0 {
+		o.ThroughputBytes = ThroughputPayload
+	}
+	def(&o.ThroughputRuns, 3)
 	defD(&o.RetireWait, 35*time.Second)
 	if o.Timeout == 0 {
 		o.Timeout = 15 * time.Second

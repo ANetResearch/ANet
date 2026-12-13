@@ -222,7 +222,10 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 			return nil, err
 		}
 		path := "hub"
-		if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+		switch {
+		case strings.HasSuffix(os.Args[0], "peer-goiroh"):
+			path = "direct" // the fake standing in for the go-iroh peer
+		case os.Getenv("NETBENCH_FAKE_P2P") == "1":
 			path = "relay"
 		}
 		return map[string]any{"conn": c, "ms": float64(time.Since(t0).Microseconds()) / 1000, "path": path}, nil
@@ -264,6 +267,18 @@ func (f *fakePeer) do(op string, req map[string]any) (map[string]any, error) {
 		}
 		if req["cap"] == "note" {
 			time.Sleep(50 * time.Millisecond)
+		}
+		if req["cap"] == "sink" {
+			// The attachment call: a transfer the fake pretends took 300 ms.
+			time.Sleep(30 * time.Millisecond)
+			b, _ := req["bytes"].(float64)
+			res["submit_ms"], res["attached"] = 5.0, b
+			if os.Getenv("NETBENCH_FAKE_P2P") == "1" {
+				res["peer_tx_bytes"] = b + 3000
+			}
+			if dev, _ := req["wire_dev"].(string); dev != "" {
+				res["wire"] = map[string]any{"dev": dev, "tx_bytes": b + 90000, "rx_bytes": 70000.0, "payload_start_ms": 10.0, "payload_end_ms": 25.0}
+			}
 		}
 		el := float64(time.Since(t0).Microseconds()) / 1000
 		res["confirmed_ms"], res["completed_ms"] = el, el+1

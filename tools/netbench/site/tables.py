@@ -305,6 +305,13 @@ def anet_targets(d):
         w5 = val(bh, st, "relay-blackhole", "completed_within_5s")
         bh_txt = "–" if w5 is None else f"{w5:.0f} % within 5 s, maximum {ms(val(bh, st, 'relay-blackhole', 'complete_after_blackhole.p99'))}"
     node_kb = val(idle, st, "idle-hub", "node_kb_per_h.i1")
+    tp = load(d, "anet-tp-flat") or load(d, "anet-tp-cone-cone")
+    if tp:
+        t_ = val(tp, st, "peer-throughput", "t_ms")
+        b_ = val(tp, st, "peer-throughput", "b_ms")
+        tp_txt = f"T {ms(t_)}, B {ms(b_)}: {tp_verdict(tp)}"
+    else:
+        tp_txt = "–"
     rows = [
         ["Hub HTTP requests per idle node per hour, 1 identity", v(idle, "idle-hub", "requests_per_h.i1"), "at most 12"],
         ["Same, 16 identities", v(idle, "idle-hub", "requests_per_h.i16"), "at most 12, plus one WebSocket per mailbox hub"],
@@ -321,6 +328,8 @@ def anet_targets(d):
         ["First delivery through the relay, P50", matrix("first_delivery_relay.p50", ms), "at most 300 ms"],
         ["Throughput of one pair (one large message)", matrix("send", lambda x: f"{x:.1f} Mbit/s"),
          "at least 30 Mbit/s through the relay"],
+        ["Direct-path call of 4 MiB, submit to dack", tp_txt,
+         "T at most 1.12 s (30 Mbit/s on the payload) and T - B at most 0.35 s on links shaped to 100 Mbit/s"],
         ["Repeated dials under 1 to 20 % loss", stalls_txt, "no stall; each completes or falls back within 3 s"],
         ["Relay path after a stable direct path", matrix("relay_retired.max", lambda x: f"closed after {x:.0f} s"),
          "closed within 35 s of the direct path's selection"],
@@ -332,6 +341,53 @@ def anet_targets(d):
     prov = setting(d, "anet-flat")[1] or setting(d, "anet-idle")[1]
     table(f"Acceptance numbers of ANet 0.4.0 and the baseline measured here{prov}",
           ["Measure", "anet 0.3.9 and anet-hub 0.3.3, measured", "Target for 0.4.0"], rows, [34, 36, 30])
+
+
+TP_NETS = [("flat", "Two public hosts"), ("cone-cone", "Cone and cone")]
+
+
+def tp_verdict(rows):
+    """The verdict row of peer-throughput as a phrase."""
+    r = row_of(rows, "anet", "peer-throughput", "verdict")
+    if r is None:
+        return "–"
+    v = r.get("value")
+    note = r.get("note") or ""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return note.replace("not judged: ", "not judged, ") if note else "not judged"
+    judged = "T-B only" if "T-B only" in note else "T and T-B"
+    return ("pass" if v == 1 else "fail") + f" ({judged})"
+
+
+def anet_throughput(d):
+    """The peer throughput acceptance of 8.4 (rev 5): anet-tp-<network>.json."""
+    st = "anet"
+    files = [(t, name, load(d, "anet-tp-" + t)) for t, name in TP_NETS]
+    files = [f for f in files if f[2]]
+    if not files:
+        return
+    v = lambda rows, m: val(rows, st, "peer-throughput", m)
+    prov = setting(d, "anet-tp-" + files[0][0])[1]
+    rates = {meta(d, "anet-tp-" + t).get("lab_rate") or "" for t, _, _ in files}
+    rate = rates.pop() if len(rates) == 1 else ""
+    link = f"links shaped to {rate.replace('mbit', ' Mbit/s')}" if rate else "links not shaped"
+    body = []
+    for t, name, rows in files:
+        r = row_of(rows, st, "peer-throughput", "t_ms") or {}
+        path = r.get("params", {}).get("path", "–")
+        body.append([name, path, ms(v(rows, "t_ms")), ms(v(rows, "b_ms")), ms(v(rows, "t_minus_b_ms")),
+                     fmt(v(rows, "payload_mbit_s"), "Mbit/s", 1), tp_verdict(rows)])
+    table(f"Peer throughput: one call with a 4 MiB attachment, {link}, medians{prov}",
+          ["Network", "Path", "T", "B (go-iroh)", "T - B", "On the payload", "Verdict"], body, [18, 10, 12, 14, 12, 14, 20])
+    body = []
+    for t, name, rows in files:
+        mb = lambda m: fmt((v(rows, m) or 0) / 1e6 if v(rows, m) is not None else None, "MB", 2)
+        body.append([name, mb("envelope_bytes"), mb("wire_tx_bytes"), ms(v(rows, "split_sender_ms")),
+                     ms(v(rows, "split_transfer_ms")), ms(v(rows, "split_receiver_ms")), ms(v(rows, "split_confirm_ms")),
+                     ms(v(rows, "base64_t_ms"))])
+    table(f"Peer throughput: bytes and the split of T{prov}",
+          ["Network", "Envelope", "Sender's link", "Sender", "Transfer", "Receiver", "Confirmation",
+           "Base64 variant (not judged)"], body, [16, 11, 11, 11, 11, 11, 13, 16])
 
 
 def anet(d):
@@ -440,6 +496,7 @@ if __name__ == "__main__":
     d = sys.argv[1] if len(sys.argv) > 1 else "results"
     if len(sys.argv) > 2 and sys.argv[2] == "anet":
         anet(d)
+        anet_throughput(d)
         anet_targets(d)
     else:
         main(d)
