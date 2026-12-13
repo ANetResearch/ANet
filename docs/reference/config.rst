@@ -578,7 +578,11 @@ The data directory is ``<home>/``, ``<home>/ids/<name>/`` or the directory named
    * - ``payees.allow``
      - The payee list for automatic payments.
    * - ``interactions.db``
-     - The store of tasks and the evidence chain. The SQLite ``user_version`` is 3.
+     - The store of tasks and the evidence chain. The SQLite ``user_version`` is 4. The
+       payloads of outgoing messages are kept in their own table, so that recording an attempt
+       or a status does not rewrite them. A 0.3 store (``user_version`` 3) is converted at the
+       first start, in one transaction that is repeated after an interruption; a 0.3 release
+       then refuses the directory with ``datadir_too_new``.
    * - ``enc_keys.cbor``
      - The encryption key ring; the format version ``v`` is 2.
    * - ``modules/<name>/``

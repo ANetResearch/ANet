@@ -100,10 +100,10 @@ func columns(t *testing.T, db *sql.DB, table string) []string {
 	return out
 }
 
-// A new store is created whole, at user_version 3 (core CORE-V4): with the
-// cancel tombstones and the refused table's reason column (DLV §3.1,
-// DLV-ST-10). Reopening it changes nothing.
-func TestAFreshStoreIsVersion3(t *testing.T) {
+// A new store is created whole, at user_version 4 (core CORE-V4, connectivity v2 4.4.5): with the
+// cancel tombstones, the refused table's reason column (DLV §3.1, DLV-ST-10) and outbox_blob.
+// Reopening it changes nothing.
+func TestAFreshStoreIsVersion4(t *testing.T) {
 	dir := t.TempDir()
 	s, err := interactions.Open(dir)
 	if err != nil {
@@ -116,12 +116,15 @@ func TestAFreshStoreIsVersion3(t *testing.T) {
 	}
 	s.Close()
 	db := readOnly(t, dir)
-	if interactions.SchemaVersion != 3 {
-		t.Fatalf("SchemaVersion %d, want 3 (core CORE-V4)", interactions.SchemaVersion)
+	if interactions.SchemaVersion != 4 {
+		t.Fatalf("SchemaVersion %d, want 4 (core CORE-V4, connectivity v2 4.4.5)", interactions.SchemaVersion)
 	}
 	var v int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
-		t.Fatalf("user_version %d (%v), want 3", v, err)
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 4 {
+		t.Fatalf("user_version %d (%v), want 4", v, err)
+	}
+	if got, want := columns(t, db, "outbox_blob"), []string{"data", "part", "row_id"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("outbox_blob columns %v, want %v", got, want)
 	}
 	if got, want := columns(t, db, "cancel_tomb"), []string{"exp", "from_aid", "ix"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("cancel_tomb columns %v, want %v", got, want)
@@ -148,8 +151,9 @@ func TestAFreshStoreIsVersion3(t *testing.T) {
 
 // A store an earlier anet wrote — v0.1 and v0.2 set no user_version, and
 // any value below 3 is not this version's — is refused, not converted
-// (core CORE-V4, FS-S1, DLV-ST-10); so is one a newer anet wrote, with the
-// user_version above 3, but as ErrNewerStore and never as ErrOldStore: its
+// (core CORE-V4, FS-S1, DLV-ST-10); version 3 is migrated (schema3_test.go);
+// one a newer anet wrote, with the user_version above 4, is refused too,
+// but as ErrNewerStore and never as ErrOldStore: its
 // next step is to upgrade, not to move the data away. The refusal writes
 // nothing: the file keeps its bytes and its time, and no -wal or -shm file
 // appears.
@@ -161,7 +165,7 @@ func TestOpenRefusesAnEarlierStore(t *testing.T) {
 	}{
 		{0, true, interactions.ErrOldStore}, {0, false, interactions.ErrOldStore}, {1, true, interactions.ErrOldStore},
 		{2, true, interactions.ErrOldStore}, {2, false, interactions.ErrOldStore},
-		{4, true, interactions.ErrNewerStore}, {4, false, interactions.ErrNewerStore}, {1 << 30, true, interactions.ErrNewerStore},
+		{5, true, interactions.ErrNewerStore}, {5, false, interactions.ErrNewerStore}, {1 << 30, true, interactions.ErrNewerStore},
 	} {
 		t.Run(fmt.Sprintf("user_version %d wal %v", tc.version, tc.wal), func(t *testing.T) {
 			dir := t.TempDir()
@@ -209,8 +213,8 @@ func TestCheckStoreTakesNoStoreAsNew(t *testing.T) {
 	}
 	s.Close()
 	var v int
-	if err := readOnly(t, dir).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 3 {
-		t.Fatalf("user_version %d (%v), want 3", v, err)
+	if err := readOnly(t, dir).QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 4 {
+		t.Fatalf("user_version %d (%v), want 4", v, err)
 	}
 	if err := interactions.CheckStore(dir); err != nil {
 		t.Fatalf("a v0.3.0 store: %v", err)

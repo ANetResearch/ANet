@@ -299,10 +299,17 @@ func (s *Store) NowMS() int64 { return s.nowMS() }
 // storeFile is the store's file in its directory.
 const storeFile = "interactions.db"
 
-// SchemaVersion is the PRAGMA user_version of a v0.3.0 store (core CORE-V4). A new store gets it
-// together with its whole schema, in one transaction (createSchema); a store with any other value
-// was written by an earlier anet and is refused.
-const SchemaVersion = 3
+// SchemaVersion is the PRAGMA user_version of the store this version writes (core CORE-V4, amended
+// by connectivity v2 4.4.5). A new store gets it together with its whole schema, in one transaction
+// (createSchema). Version 4 keeps the outbox payloads in outbox_blob; a version-3 store (0.3.x) is
+// migrated to it at open, in one transaction (migrate3). A store with any other value below it was
+// written by an earlier anet and is refused. A 0.3.x binary refuses a version-4 store as newer
+// (datadir_too_new); there is no downgrade.
+const SchemaVersion = 4
+
+// migratableVersion is the one earlier version that is migrated at open: the 0.3.x store, whose
+// outbox rows hold their payloads (connectivity v2 4.4.5 item 6).
+const migratableVersion = 3
 
 // ErrOldStore is a store an earlier anet wrote: its user_version is below SchemaVersion (0 for v0.1
 // and v0.2, which set none). v0.3.0 does not convert one (core CORE-V4); the daemon refuses to start and
@@ -316,9 +323,9 @@ var ErrOldStore = errors.New("interactions: the store was written by an earlier 
 var ErrNewerStore = errors.New("interactions: the store was written by a newer anet, which this version cannot open")
 
 // CheckStore says whether this version can open the store in dir, and writes nothing: nil when
-// there is no store yet, when the file holds no schema (a creation that never committed) and for
-// a v0.3.0 store; an error wrapping ErrOldStore for a store an earlier anet wrote, ErrNewerStore
-// for one a newer anet wrote. The daemon asks
+// there is no store yet, when the file holds no schema (a creation that never committed), for a
+// store of SchemaVersion and for a 0.3.x store (version 3, migrated at open); an error wrapping
+// ErrOldStore for a store an earlier anet wrote, ErrNewerStore for one a newer anet wrote. The daemon asks
 // before it starts (FS-S1), so a data directory it refuses is left exactly as it was: the file is
 // read with SQLite's immutable flag, which takes no lock and makes no -wal or -shm file.
 func CheckStore(dir string) error {
@@ -358,11 +365,12 @@ func schemaState(e execer) (version, objects int, err error) {
 	return version, objects, err
 }
 
-// judgeSchema is nil for a v0.3.0 store and for a file with no schema yet, ErrNewerStore for a
-// user_version above SchemaVersion, and ErrOldStore for anything else.
+// judgeSchema is nil for a store of SchemaVersion, for a 0.3.x store (migratableVersion) and for a
+// file with no schema yet, ErrNewerStore for a user_version above SchemaVersion, and ErrOldStore
+// for anything else.
 func judgeSchema(version, objects int) error {
 	switch {
-	case version == SchemaVersion || (version == 0 && objects == 0):
+	case version == SchemaVersion || version == migratableVersion || (version == 0 && objects == 0):
 		return nil
 	case version > SchemaVersion:
 		return fmt.Errorf("%w (user_version %d, this version writes %d)", ErrNewerStore, version, SchemaVersion)
@@ -394,7 +402,8 @@ var schema = [][]string{
 
 // createSchema gives a file with no schema the whole of schema and user_version SchemaVersion, in
 // one transaction: a store is complete or empty, so a creation cut short cannot leave a file the
-// next start would take for an earlier anet's store. A v0.3.0 store is left as it is.
+// next start would take for an earlier anet's store. A version-3 store is migrated (migrate3), also
+// in one transaction; a store of SchemaVersion is left as it is.
 func (s *Store) createSchema() error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -416,6 +425,15 @@ func (s *Store) createSchema() error {
 	if err := judgeSchema(version, objects); err != nil {
 		return err
 	}
+	if version == migratableVersion {
+		if err := migrate3(tx); err != nil {
+			return fmt.Errorf("interactions: migrate the store from version %d: %w", version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("interactions: commit the migration: %w", err)
+		}
+		return nil
+	}
 	for _, part := range schema {
 		for _, q := range part {
 			if _, err := tx.Exec(q); err != nil {
@@ -431,6 +449,37 @@ func (s *Store) createSchema() error {
 	}
 	return nil
 }
+
+// migrate3 converts a version-3 store to SchemaVersion in tx (connectivity v2 4.4.5 item 6): it
+// creates outbox_blob, copies every row's body (part 1) and envelope (part 2) into it byte for byte
+// (the body stays data-key ciphertext under its label, so nothing is decrypted or encrypted again),
+// sets both columns to NULL and sets user_version. The caller commits; a crash before the commit
+// leaves the version-3 store as it was, and the next open runs the step again. secure_delete
+// overwrites the pages the columns freed.
+func migrate3(tx *sql.Tx) error {
+	steps := []string{
+		outboxBlobTable,
+		// OR IGNORE skips a NULL (data is NOT NULL): no predicate names an encrypted column (FS-L3).
+		fmt.Sprintf(`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) SELECT id, %d, body FROM outbox`, blobBody),
+		fmt.Sprintf(`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) SELECT id, %d, envelope FROM outbox`, blobEnvelope),
+		`UPDATE outbox SET body=NULL, envelope=NULL`,
+		fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion),
+	}
+	for i, q := range steps {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+		if migrateStepDone != nil {
+			if err := migrateStepDone(i); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// migrateStepDone, when set (tests), runs after each step of migrate3; an error aborts it.
+var migrateStepDone func(step int) error
 
 // interactionSchema is the interaction table, its conversation log and attachments. The content
 // columns — interaction goal, request_doc, result, result_meta and review; message body and

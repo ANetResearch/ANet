@@ -72,8 +72,10 @@ Compatibility is defined per surface, each with its own version that is checked 
      - version 1, path ``/v1``
      - ``/v0`` answers 426 ``c1_version``.
    * - Data directory
-     - ``user_version = 3``, ``enc_keys.cbor`` ``v = 2``, ``anet.identity/2``
-     - An older data directory is refused with ``identity_v02``, a newer one with ``datadir_too_new``.
+     - ``user_version = 4``, ``enc_keys.cbor`` ``v = 2``, ``anet.identity/2``
+     - A 0.3 store (``user_version = 3``) is converted at the first start of 0.4, in one transaction;
+       a 0.3 release then refuses the directory with ``datadir_too_new``. An older data directory is
+       refused with ``identity_v02``, a newer one with ``datadir_too_new``.
    * - Configuration
      - the keys of :doc:`reference/config`
      - A removed key stops the daemon (``config_key_removed``).

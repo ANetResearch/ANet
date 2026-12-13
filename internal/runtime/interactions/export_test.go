@@ -1,6 +1,11 @@
 package interactions
 
-import "errors"
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+)
 
 // SetPruneBatch sets the batch size of PruneTerminal for a test and returns
 // the function that restores it.
@@ -96,4 +101,39 @@ func (s *Store) CancelTombCount() (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM cancel_tomb`).Scan(&n)
 	return n, err
+}
+
+// DowngradeToVersion3 turns the closed version-4 store in dir into the version-3 store 0.3.x
+// writes: each payload back in its outbox column, no outbox_blob, user_version 3. Version 3's
+// schema is version 4's without outbox_blob, so the result is what 0.3.x would have left.
+func DowngradeToVersion3(dir string) error {
+	db, err := sql.Open("sqlite", filepath.Join(dir, storeFile))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		fmt.Sprintf(`UPDATE outbox SET body=(SELECT data FROM outbox_blob WHERE row_id=outbox.id AND part=%d),
+		   envelope=(SELECT data FROM outbox_blob WHERE row_id=outbox.id AND part=%d)`, blobBody, blobEnvelope),
+		`DROP TABLE outbox_blob`,
+		`PRAGMA user_version = 3`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SetMigrateStepDone runs fn after each step of the version-3 migration and returns the function
+// that restores the hook.
+func SetMigrateStepDone(fn func(step int) error) (restore func()) {
+	old := migrateStepDone
+	migrateStepDone = fn
+	return func() { migrateStepDone = old }
 }

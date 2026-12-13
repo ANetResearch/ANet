@@ -22,7 +22,7 @@ MUTS = [
   id='ENG-M2', group='ENG-1a', repo='ANet',
   desc='传输非当前版本：新版本不替换行上的信封，重传仍发最早的字节',
   edits=[
-   ('internal/runtime/interactions/outbox.go', '''`UPDATE outbox SET envelope=?, cur_ver=?, sealed_kid=?''', '''`UPDATE outbox SET envelope=COALESCE(envelope, ?), cur_ver=?, sealed_kid=?'''),
+   ('internal/runtime/interactions/outbox.go', '''`INSERT OR REPLACE INTO outbox_blob(row_id,part,data) VALUES(?,?,?)`,''', '''`INSERT OR IGNORE INTO outbox_blob(row_id,part,data) VALUES(?,?,?)`,'''),
   ],
   tests=[(D, 'TestET9_ARetransmissionSendsTheCurrentVersion')],
   full=[D],
@@ -121,11 +121,8 @@ MUTS = [
   id='ENG-M24', group='ENG-1a', repo='ANet',
   desc='确认或放弃删除行时不删除其版本',
   edits=[
-   ('internal/runtime/interactions/outbox.go', '''	if _, err := t.tx.Exec(`DELETE FROM outbox_ver WHERE row_id=?`, id); err != nil {
-		return false, err
-	}''', '''	if _, err := t.tx.Exec(`SELECT 1 WHERE ?`, id); err != nil {
-		return false, err
-	}'''),
+   ('internal/runtime/interactions/outbox.go', '''		`DELETE FROM outbox_ver WHERE row_id=?`,
+		`DELETE FROM outbox_blob WHERE row_id=?`,''', '''		`DELETE FROM outbox_blob WHERE row_id=?`,'''),
   ],
   tests=[(IX, 'TestARowGoesWithItsVersionsAndTheirKeys')],
   full=[IX],
@@ -921,5 +918,34 @@ MUTS += [
   ],
   tests=[(D, 'TestADirectPathThatRefusesAOneShotBacksOff')],
   full=[D],
+ ),
+ # ---- connectivity v2 4.4.5: outbox payloads in outbox_blob
+ dict(
+  id='ENG-M-BLOB1', group='ENG-1a', repo='ANet',
+  desc='删除行时不删除其载荷（outbox_blob 留下信封与正文）',
+  edits=[
+   ('internal/runtime/interactions/outbox.go', '''		`DELETE FROM outbox_blob WHERE row_id=?`,
+		`DELETE FROM outbox WHERE id=?`,''', '''		`DELETE FROM outbox WHERE id=?`,'''),
+  ],
+  tests=[(IX, 'TestOutboxPayloadsLiveInOutboxBlob')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB2', group='ENG-1a', repo='ANet',
+  desc='迁移不清空旧列：载荷在行里与 outbox_blob 里各留一份',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		`UPDATE outbox SET body=NULL, envelope=NULL`,''', '''		`UPDATE outbox SET kind=kind`,'''),
+  ],
+  tests=[(IX, 'TestMigrationFromVersion3')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB3', group='ENG-1a', repo='ANet',
+  desc='迁移不复制信封：已封装的行迁移后没有信封',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''SELECT id, %d, envelope FROM outbox`, blobEnvelope),''', '''SELECT id, %d, envelope FROM outbox WHERE 0`, blobEnvelope),'''),
+  ],
+  tests=[(IX, 'TestMigrationFromVersion3')],
+  full=[IX],
  ),
 ]
