@@ -63,6 +63,7 @@ func helpSections() []helpSection {
 			{"hub-register <url> [--name N] [--caps a,b] [--recovery-file F] [--new-recovery]", "接入 hub；准入制 hub 会打印一行 anet-hub admit，发给运营者即可，批准后自动完成", "join a hub; a hub that admits by AID prints an anet-hub admit line to send its operator, and joining then finishes on its own", true},
 			{"hub-register <url> --passphrase-later", "现在接入 hub，恢复口令稍后用 anet identity protect 设置", "join now and set the recovery passphrase later with anet identity protect", false},
 			{"hub-leave [<url>]", "离开一个已不再使用的 hub", "leave a hub you no longer use", false},
+			{"hub standby list|add <url>|remove <url>|auto [--json]", "备用 hub：主 hub 不可达时代收邮件的 roster hub（缺省自动选择一个）", "standby hubs: roster hubs that hold mail while the home hub is unreachable (one is chosen automatically by default)", false},
 			{"visibility <hub-local|federated|public>", "你的目录条目可以传到多远", "how far your directory entry travels", false},
 			{"profile set [--summary S] [--readme S|@file]", "发布你的 agent 的自述（不含价格）", "publish your agent's self-description (no prices)", false},
 			{"profile show", "查看当前的自述", "show the current self-description", false},

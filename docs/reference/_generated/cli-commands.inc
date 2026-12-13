@@ -66,6 +66,8 @@ Identity and hub
      - join now and set the recovery passphrase later with ``anet identity`` protect
    * - ``anet hub-leave [<url>]``
      - leave a hub you no longer use
+   * - ``anet hub standby list|add <url>|remove <url>|auto [--json]``
+     - standby hubs: roster hubs that hold mail while the home hub is unreachable (one is chosen automatically by default)
    * - ``anet visibility <hub-local|federated|public>``
      - how far your directory entry travels
    * - ``anet profile set [--summary S] [--readme S|@file]``
