@@ -470,6 +470,56 @@ func TestRefusalDackConfirmsNothing(t *testing.T) {
 	}
 }
 
+// A delegation confirmed by the peer's answer (ENG-C2) confirms the probe and the PeerCred it carried,
+// as a processed dack would: a requester whose delegations are answered before their dack arrives
+// still becomes Reachable (4.4.1, SR-13). An answer to another task confirms nothing of this one.
+func TestImplicitConfirmationConfirmsThePeerCred(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	to := prov.AID()
+	withStack(req, endpointOf(1), relayTest)
+	allowPeers(t, req, to)
+	ix, err := req.Delegate(context.Background(), to, "answered", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := req.peerDB()
+	var sent int
+	_ = db.QueryRow(`SELECT COUNT(*) FROM sent WHERE peer = ? AND probe = 1 AND cred IS NOT NULL`, to).Scan(&sent)
+	if sent == 0 {
+		t.Fatal("the delegation's version carried no probe and no PeerCred")
+	}
+	implicit := func(from string) implicitSet {
+		t.Helper()
+		var c implicitSet
+		if err := req.ix.Update(func(tx *interactions.Tx) error {
+			var err error
+			c, err = req.confirmImplicitTx(tx, ix, from)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req.implicitConfirmed(ix, c)
+		return c
+	}
+	if c := implicit(aidOther); c.n != 0 || req.peerConfirmed(to, endpointOf(1), req.nowMS()) {
+		t.Fatalf("a message from someone else confirmed %d delegation(s) or the PeerCred", c.n)
+	}
+	if c := implicit(to); c.n != 1 {
+		t.Fatalf("the peer's answer confirmed %d delegation(s), want 1", c.n)
+	}
+	now := req.nowMS()
+	if !(transportPart{req}).PeerConfirmed(to, endpointOf(1)) {
+		t.Fatal("the answered delegation did not confirm the PeerCred")
+	}
+	if g := req.gateOf(db, to, now); g.dacked == 0 {
+		t.Fatalf("the answered delegation did not confirm the probe: %+v", g)
+	}
+	_ = db.QueryRow(`SELECT COUNT(*) FROM sent WHERE peer = ?`, to).Scan(&sent)
+	if sent != 0 {
+		t.Fatalf("%d records of the confirmed versions kept", sent)
+	}
+}
+
 // Security review M-2: a PeerCred's exp is counted from the message time. A version sealed again
 // 3 days after its ts carries exp = ts + 7 days; one sealed again 8 days after its ts carries no
 // key 7 (it would be expired) and the recipient takes the grant; a PeerCred issued in a newer

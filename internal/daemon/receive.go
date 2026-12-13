@@ -1557,7 +1557,7 @@ func rxPermanent(reason string, err error) error { return &rxPermanentErr{reason
 // delegation to the sender (item 2) and the sender's KEL and key set (item
 // 7).
 func (d *Daemon) commitRx(m *rxMsg, fn func(*interactions.Tx) error) rxResult {
-	implicit := 0
+	var implicit implicitSet
 	ps := d.readPeers()
 	err := d.ix.Update(func(tx *interactions.Tx) error {
 		claimed, err := tx.ClaimReplay(m.from, m.mid, m.exp)

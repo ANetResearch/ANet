@@ -794,8 +794,8 @@ func TestOnlyThePeerConfirmsADelegationImplicitly(t *testing.T) {
 		t.Helper()
 		var n int
 		if err := req.ix.Update(func(tx *interactions.Tx) error {
-			var err error
-			n, err = req.confirmImplicitTx(tx, id, from)
+			c, err := req.confirmImplicitTx(tx, id, from)
+			n = c.n
 			return err
 		}); err != nil {
 			t.Fatal(err)
