@@ -9,6 +9,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/tmc/go-iroh/iroh"
+	"github.com/tmc/go-iroh/netaddr"
+
 	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
 
@@ -73,5 +76,34 @@ func TestLocalAdvertisesBoundAddrs(t *testing.T) {
 	}
 	if l, ok := start(false).Local(); ok || len(l.Direct) != 0 {
 		t.Fatalf("without peer.lan: Local() = %v, %v; want no direct address", l, ok)
+	}
+}
+
+// The path kind follows go-iroh's selected path (review of c1cb86cf): a selected validated IP path
+// is direct, wherever it started; a selected relayed path, or none selected, is the relay, also for
+// a connection whose initial path was direct and that fell back to the relay.
+func TestSelectedDirectFollowsTheSelectedPath(t *testing.T) {
+	ip := netip.MustParseAddrPort("8.8.8.8:4000")
+	direct := iroh.PathInfo{ID: 0, Validated: true, HasAddr: true, Addr: netaddr.IPAddr{Addr: ip}}
+	ru, err := netaddr.ParseRelayURL("https://relay.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayed := iroh.PathInfo{ID: 1, Validated: true, HasAddr: true, Relayed: true, Addr: netaddr.RelayAddr{URL: ru}}
+	sel := func(p iroh.PathInfo) iroh.PathInfo { p.Selected = true; return p }
+	for _, c := range []struct {
+		name  string
+		paths []iroh.PathInfo
+		want  bool
+	}{
+		{"initial direct path selected", []iroh.PathInfo{sel(direct), relayed}, true},
+		{"fell back to the relay", []iroh.PathInfo{direct, sel(relayed)}, false},
+		{"nothing selected", []iroh.PathInfo{direct, relayed}, false},
+		{"selected but not validated", []iroh.PathInfo{sel(iroh.PathInfo{ID: 0, HasAddr: true, Addr: netaddr.IPAddr{Addr: ip}})}, false},
+	} {
+		got, ok := selectedDirect(c.paths)
+		if ok != c.want || (ok && got != ip) {
+			t.Errorf("%s: %v %v, want direct %v", c.name, got, ok, c.want)
+		}
 	}
 }

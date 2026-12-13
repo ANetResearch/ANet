@@ -596,17 +596,24 @@ func (s *Stack) pathLoop(ctx context.Context, pc *peerConn) {
 	}
 }
 
-// initialDirect returns the address of the connection's initial path (ID 0) when it is a validated
-// IP address: a connection dialled to a direct address, or accepted from one, sends there from the
-// start, without the move from the relay that DirectRoute reports.
-func initialDirect(paths []iroh.PathInfo) (netip.AddrPort, bool) {
+// selectedDirect returns the address of the path go-iroh has selected for application data when
+// that path is a validated direct (IP) path: a connection dialled to a direct address, or accepted
+// from one, sends there from the start, without the move from the relay that DirectRoute reports.
+// When the selected path is relayed, or none is selected, the connection is on the relay: a
+// connection whose initial path was direct and that fell back to the relay counts as relayed
+// (review of c1cb86cf).
+func selectedDirect(paths []iroh.PathInfo) (netip.AddrPort, bool) {
 	for _, p := range paths {
-		if p.ID != 0 || !p.HasAddr || !p.Validated {
+		if !p.Selected {
 			continue
+		}
+		if p.Relayed || !p.HasAddr || !p.Validated {
+			return netip.AddrPort{}, false
 		}
 		if ip, ok := p.Addr.(netaddr.IPAddr); ok && ip.Addr.IsValid() {
 			return ip.Addr, true
 		}
+		return netip.AddrPort{}, false
 	}
 	return netip.AddrPort{}, false
 }
@@ -618,7 +625,7 @@ func (s *Stack) notePath(pc *peerConn) {
 	var rtt time.Duration
 	route, direct := pc.c.DirectRoute()
 	if !direct {
-		route, direct = initialDirect(pc.c.Paths())
+		route, direct = selectedDirect(pc.c.Paths())
 	}
 	if direct {
 		kind = nodesvc.PathDirect
