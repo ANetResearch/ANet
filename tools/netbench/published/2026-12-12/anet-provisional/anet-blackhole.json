@@ -1,0 +1,61 @@
+{
+ "meta": {
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "os": "linux/amd64",
+  "mode": "lab:cone-cone",
+  "provisional": "provisional: development runs in the laboratory while the host's 1-minute load average was 4 or more (see runs[].load), with short windows; campaign-anet.sh replaces these numbers",
+  "runs": [
+   {
+    "started": "2026-12-12T17:53:21Z",
+    "finished": "2026-12-12T17:55:09Z",
+    "args": [
+     "-lab",
+     "cone-cone",
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "idle-hub,p2p-matrix,relay-blackhole",
+     "-identities",
+     "1",
+     "-hub-idle",
+     "60s",
+     "-idle-settle",
+     "10s",
+     "-pairs",
+     "1",
+     "-pair-messages",
+     "2",
+     "-matrix-bytes",
+     "1MiB",
+     "-retire-wait",
+     "5s",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/labfunc.json"
+    ],
+    "load": [
+     21.35,
+     29.05
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "relay-blackhole",
+   "metric": "applicable",
+   "unit": "bool",
+   "params": {
+    "retire_wait_s": 5,
+    "runs": 1
+   },
+   "note": "no pair reached a direct path, so there was no direct path to black-hole",
+   "value": 0
+  }
+ ]
+}

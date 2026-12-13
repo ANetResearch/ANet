@@ -148,17 +148,35 @@ func (e *Env) start(stack, role string, n int, args map[string]any) (*peer.Proc,
 	for k, v := range args {
 		a[k] = v
 	}
-	timeout := e.StartTimeout
-	if timeout <= 0 {
-		timeout = 3 * time.Minute
-	}
-	res, err := p.Call(context.Background(), "start", a, timeout)
+	res, err := p.Call(context.Background(), "start", a, startBudget(e.StartTimeout, a))
 	if err != nil {
 		p.Stop()
 		return nil, err
 	}
 	p.PeerID, p.Addr = peer.Str(res, "peer_id"), peer.Str(res, "addr")
 	return p, nil
+}
+
+// startBudget is how long a start request may take: StartTimeout (default
+// 3 minutes), and for a peer that starts many identities (the anet stack's
+// option "identities") the peer's own bound of 60 s plus 15 s per identity,
+// plus a minute, since each identity registers at its hub.
+func startBudget(base time.Duration, args map[string]any) time.Duration {
+	if base <= 0 {
+		base = 3 * time.Minute
+	}
+	o, _ := args["opts"].(map[string]any)
+	var n float64
+	switch v := o["identities"].(type) {
+	case int:
+		n = float64(v)
+	case float64:
+		n = v
+	}
+	if b := time.Duration(120+15*n) * time.Second; n > 0 && b > base {
+		return b
+	}
+	return base
 }
 
 func stopAll(ps []*peer.Proc) {

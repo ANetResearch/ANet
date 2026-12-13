@@ -210,6 +210,18 @@ def when(note):
     return ""
 
 
+def anet_send(rows):
+    """The p2p-matrix row of the larger message, whatever its size: (size
+    label, Mbit/s, path)."""
+    for (sc, m), r in rows.get("anet", {}).items():
+        if sc == "p2p-matrix" and m.startswith("send.") and r.get("value") is not None:
+            v = r["value"]
+            if isinstance(v, float) and math.isnan(v):
+                continue
+            return m[5:].replace("MiB", " MiB").replace("KiB", " KiB"), v, r.get("params", {}).get("path")
+    return None
+
+
 def anet_targets(d):
     """Section 8.4 of the connectivity design: every acceptance row with the
     value this bench measured on the configuration under test ("–" where the
@@ -236,17 +248,25 @@ def anet_targets(d):
                 x = val(nat[t], st, "p2p-matrix", metric)
                 note = note_of(nat[t], st, "p2p-matrix", metric).replace(
                     "not measured: no peer-to-peer configuration", "does not apply, no peer-to-peer configuration")
-                if x is not None and metric.startswith("send."):
-                    path = (row_of(nat[t], st, "p2p-matrix", metric) or {}).get("params", {}).get("path")
-                    out.append(f"{name}: {f(x)}" + (f" through the {path}" if path else ""))
+                if metric == "send":
+                    snd = anet_send(nat[t])
+                    if snd:
+                        size, x, path = snd
+                        out.append(f"{name}: {f(x)} ({size})" + (f" through the {path}" if path else ""))
                     continue
                 out.append(f"{name}: " + (f(x) if x is not None else (note or "–")))
+        # The same phrase for every network is said once.
+        texts = {o.split(": ", 1)[1] for o in out}
+        if len(out) > 1 and len(texts) == 1:
+            names = ", ".join(o.split(": ", 1)[0].lower() for o in out)
+            return f"{texts.pop()} ({names})"
         return "; ".join(out) or "–"
 
     stalls = [val(loss[t], st, "loss-dial", "stalls") for t in loss]
     stalls_txt = "–" if any(x is None for x in stalls) else f"{int(sum(stalls))} stalls in {len(stalls)} runs"
     direct = [(name, val(nat[t], st, "p2p-matrix", "share.direct")) for t, name in NAT if t in ("cone-cone", "pub-sym")]
-    direct_txt = "–" if any(x is None for _, x in direct) else "; ".join(f"{n}: {x:.0f} % of messages" for n, x in direct)
+    direct_txt = "–" if all(x is None for _, x in direct) else "; ".join(
+        f"{n}: " + ("–" if x is None else f"{x:.0f} % of messages") for n, x in direct)
     long_ = val(flat, st, "failover-7h", "sending_continued_s")
     long_out = ((row_of(flat, st, "failover-7h", "sending_continued_s") or {}).get("params", {}).get("outage_s") or 0) / 60
     if long_ is None:
@@ -286,13 +306,13 @@ def anet_targets(d):
         ["Sending during a long outage of the home hub", long_txt, "continues for at least 5.5 h, then stops"],
         ["Direct paths, cone and cone / public and symmetric", direct_txt, "5 of 5 pairs, direct within 1 s"],
         ["First delivery through the relay, P50", matrix("first_delivery_relay.p50", ms), "at most 300 ms"],
-        ["Throughput of one pair (4 MiB message)", matrix("send.4MiB", lambda x: f"{x:.1f} Mbit/s"),
+        ["Throughput of one pair (one large message)", matrix("send", lambda x: f"{x:.1f} Mbit/s"),
          "at least 30 Mbit/s through the relay"],
         ["Repeated dials under 1 to 20 % loss", stalls_txt, "no stall; each completes or falls back within 3 s"],
         ["Relay path after a stable direct path", matrix("relay_retired.max", lambda x: f"closed after {x:.0f} s"),
          "closed within 35 s of the direct path's selection"],
         ["Delivery in flight when the direct path is black-holed", bh_txt, "completes over the reopened relay path within 5 s"],
-        ["Idle node's own traffic (node uplink)", fmt(node_kb, "KB/h", 1), "at most 50 KB/h with a relay connection"],
+        ["Idle node's own traffic (node uplink)", fmt(node_kb, "KB/h"), "at most 50 KB/h with a relay connection"],
         ["Hub with 10,000 subscribed idle nodes", "not measured here: load test of ANetHub 0.4.0",
          "at most 1 GiB, at most 1 CPU core-second per second"],
     ]
@@ -377,9 +397,9 @@ def anet(d):
             body.append([name] + [fmt(val(rows, st, "p2p-matrix", "share." + p), "%")
                                   for p in ("direct", "relay", "hub")]
                         + [ms(val(rows, st, "p2p-matrix", "first_delivery.p50")),
-                           fmt(val(rows, st, "p2p-matrix", "send.4MiB"), "Mbit/s", 1)])
+                           (lambda x: "–" if not x else f"{x[1]:.1f} Mbit/s ({x[0]})")(anet_send(rows))])
         table(f"Paths that delivered, by network (fresh pairs, a few messages each){prov}",
-              ["Network", "Direct", "Relay", "Hub", "First delivery, P50", "4 MiB message"], body, [24, 12, 12, 12, 20, 20])
+              ["Network", "Direct", "Relay", "Hub", "First delivery, P50", "One large message"], body, [24, 12, 12, 12, 20, 20])
     soak = load(d, "anet-soak")
     if soak:
         r = row_of(soak, st, "soak", "messages")

@@ -628,14 +628,16 @@ Baseline: anet 0.3.9 on the hub path
 -------------------------------------
 
 The numbers in this section are **provisional**. They come from
-development runs on loopback, without the laboratory's delay, loss or NAT,
-on a host that was busy throughout (1-minute load average between 13 and
-37), and with short windows: an idle window of one minute instead of an
-hour, a hub outage of 20 seconds instead of one minute, a long outage of
-two minutes instead of seven hours, and a soak of three minutes instead of
-72 hours. Counts that a timer sets, such as an idle node's requests per
-hour, do not depend on these conditions; times measured on the busy host
-are upper bounds of what a quiet host shows. The laboratory campaign
+development runs on a host that was busy throughout (1-minute load average
+between 13 and 37), with short windows. The idle node, the paths between
+two cone NATs and the black hole ran in the laboratory, with an idle window
+of one minute instead of an hour. The message times, the hub failures and
+the soak ran on loopback, without the laboratory's delay, loss or NAT, with
+a hub outage of 20 seconds instead of one minute, a long outage of two
+minutes instead of seven hours, and a soak of three minutes instead of 72
+hours. Counts that a timer sets, such as an idle node's requests per hour,
+do not depend on these conditions; times measured on the busy host are
+upper bounds of what a quiet host shows. The laboratory campaign
 (``campaign-anet.sh``) replaces them; it starts only while the load
 average is below 4. The result files are in
 ``tools/netbench/published/2026-12-12/anet-provisional``.
@@ -671,7 +673,7 @@ average is below 4. The result files are in
      - 1.7 s
      - 1.7 s
 
-.. list-table:: Idle node (loopback): what one node costs its hub per hour (provisional)
+.. list-table:: Idle node (two public hosts, 20 ms per uplink): what one node costs its hub per hour (provisional)
    :header-rows: 1
    :widths: 12 14 13 15 14 16 16
 
@@ -683,25 +685,25 @@ average is below 4. The result files are in
      - Hub writes per identity
      - Memory per identity
    * - 1
-     - 3,656
-     - 3,656
-     - 4,564 KB
-     - –
-     - 3,596
-     - 27.9 MiB
+     - 3,650
+     - 3,650
+     - 4,557 KB
+     - 5,949 KB
+     - 3,590
+     - 28.3 MiB
    * - 4
-     - 14,508
-     - 3,627
-     - 18,202 KB
-     - –
-     - 3,597
-     - 28.6 MiB
+     - 14,637
+     - 3,659
+     - 18,272 KB
+     - 23,244 KB
+     - 3,600
+     - 28.1 MiB
    * - 16
-     - 57,623
-     - 3,601
-     - 72,663 KB
-     - –
-     - 3,601
+     - 57,496
+     - 3,594
+     - 72,503 KB
+     - 91,840 KB
+     - 3,594
      - 28.8 MiB
 
 .. list-table:: Hub failure (loopback, outage 20 s): time from the stop (provisional)
@@ -736,13 +738,37 @@ average is below 4. The result files are in
      - Relay
      - Hub
      - First delivery, P50
-     - 4 MiB message
+     - One large message
+   * - Cone and cone
+     - 0 %
+     - 0 %
+     - 100 %
+     - 944 ms
+     - 0.6 Mbit/s (1 MiB)
+   * - Cone and symmetric
+     - –
+     - –
+     - –
+     - –
+     - –
+   * - Symmetric and symmetric
+     - –
+     - –
+     - –
+     - –
+     - –
+   * - Public and symmetric
+     - –
+     - –
+     - –
+     - –
+     - –
    * - Loopback
      - 0 %
      - 0 %
      - 100 %
      - 856 ms
-     - 1.1 Mbit/s
+     - 1.1 Mbit/s (4 MiB)
 
 .. list-table:: Soak (loopback): two nodes and a hub for 3 min, a message each way every 20 s, no network outages of one side, 1 hub restart (provisional)
    :header-rows: 1
@@ -764,13 +790,15 @@ average is below 4. The result files are in
      - 0.5 MiB
 
 #. **An idle identity costs its hub one request per second.** One idle
-   identity made 3,656 hub requests per hour, and a node with 16 identities
-   57,623, or 3,601 per identity, as the design estimated (3,606 and
+   identity made 3,650 hub requests per hour, and a node with 16 identities
+   57,496, or 3,594 per identity, as the design estimated (3,606 and
    57,700). Nearly all of them are ``POST /relay/poll``, each of which
    anet-hub 0.3.3 answers with a database write (``agent.last_seen_at``);
    the hub writes about 3,600 times per hour for every idle identity. The
-   polls carry 4.6 MB of HTTP per identity and hour. Each identity runs its
-   own daemon of 28 to 29 MiB.
+   polls carry 4.6 MB of HTTP per identity and hour, and 5.9 MB cross the
+   node's uplink with the TCP and IP headers, more than a hundred times the
+   50 KB per hour that the design allows an idle node of ANet 0.4.0. Each
+   identity runs its own daemon of 28 to 29 MiB.
 #. **A message waits for the recipient's next poll.** From the hub's
    commit to the recipient's pipeline, half of the messages waited less
    than 454 ms and the slowest about 1.1 s: a wait spread evenly over the
@@ -791,19 +819,20 @@ average is below 4. The result files are in
    that its knowledge of the recipient was cold, 22.5 seconds. During the
    long outage none of the identity's messages was delivered and none
    reached it. The returned hub served its identities again within 88 ms.
-#. **Large messages are slow through the mailbox.** A 4 MiB message,
-   carried base64 in the arguments of a capability call, took 29 seconds
-   from the request to the recipient's answer (1.1 Mbit/s) on the busy
-   host; how much of that the load caused, the laboratory campaign will
-   show.
+#. **Large messages are slow through the mailbox.** A message of 1 MiB
+   between two cone NATs in the laboratory took 14 seconds from the request
+   to the recipient's answer (0.6 Mbit/s), and one of 4 MiB on loopback 29
+   seconds (1.1 Mbit/s). The data travels base64 in the arguments of a
+   capability call; how much of the time the host's load caused, the
+   laboratory campaign will show.
 #. **No message was lost** in the short soak, through a hub restart, and
    memory grew by less than 1 MiB in each process. Slow leaks need the
    72-hour run.
 
-The scenarios that need the laboratory (``loss-dial``, ``p2p-matrix`` on
-the NAT topologies, ``relay-blackhole``, the node's own traffic from the
-interface counters) have no provisional numbers. On the hub path,
-``relay-blackhole`` does not apply: no pair reaches a direct path.
+Between two cone NATs every message went through the hub, as anet 0.3.9
+has no peer path in this configuration, and ``relay-blackhole`` reported
+that it does not apply: no pair reached a direct path. ``loss-dial`` and
+``p2p-matrix`` on the other NAT topologies have no provisional numbers.
 
 Against the targets of ANet 0.4.0
 ---------------------------------
@@ -822,13 +851,13 @@ those parts are built.
      - anet 0.3.9 and anet-hub 0.3.3, measured
      - Target for 0.4.0
    * - Hub HTTP requests per idle node per hour, 1 identity
-     - 3,656
+     - 3,650
      - at most 12
    * - Same, 16 identities
-     - 57,623
+     - 57,496
      - at most 12, plus one WebSocket per mailbox hub
    * - Hub database writes per idle identity per hour
-     - 3,596 (derived from the polls)
+     - 3,590 (derived from the polls)
      - at most 1
    * - Push traffic per idle connection
      - no push channel: the node polls
@@ -849,25 +878,25 @@ those parts are built.
      - none during an outage of 2 min
      - continues for at least 5.5 h, then stops
    * - Direct paths, cone and cone / public and symmetric
-     - –
+     - Cone and cone: 0 % of messages; Public and symmetric: –
      - 5 of 5 pairs, direct within 1 s
    * - First delivery through the relay, P50
-     - Loopback: no first delivery took the relay path
+     - no first delivery took the relay path (cone and cone, loopback)
      - at most 300 ms
-   * - Throughput of one pair (4 MiB message)
-     - Loopback: 1.1 Mbit/s through the hub
+   * - Throughput of one pair (one large message)
+     - Cone and cone: 0.6 Mbit/s (1 MiB) through the hub; Loopback: 1.1 Mbit/s (4 MiB) through the hub
      - at least 30 Mbit/s through the relay
    * - Repeated dials under 1 to 20 % loss
      - –
      - no stall; each completes or falls back within 3 s
    * - Relay path after a stable direct path
-     - Loopback: does not apply, no peer-to-peer configuration
+     - does not apply, no peer-to-peer configuration (cone and cone, loopback)
      - closed within 35 s of the direct path's selection
    * - Delivery in flight when the direct path is black-holed
-     - –
+     - does not apply: no pair reached a direct path
      - completes over the reopened relay path within 5 s
    * - Idle node's own traffic (node uplink)
-     - –
+     - 5,949 KB/h
      - at most 50 KB/h with a relay connection
    * - Hub with 10,000 subscribed idle nodes
      - not measured here: load test of ANetHub 0.4.0

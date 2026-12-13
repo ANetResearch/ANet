@@ -281,3 +281,18 @@ func TestAnetDefaults(t *testing.T) {
 		t.Fatal("a negative late-reply count must mean none")
 	}
 }
+
+func TestStartBudget(t *testing.T) {
+	if b := startBudget(0, nil); b != 3*time.Minute {
+		t.Fatal(b)
+	}
+	if b := startBudget(20*time.Second, map[string]any{"opts": map[string]any{"identities": 1}}); b != 135*time.Second {
+		t.Fatal(b)
+	}
+	if b := startBudget(3*time.Minute, map[string]any{"opts": map[string]any{"identities": 16.0}}); b != 360*time.Second {
+		t.Fatal(b)
+	}
+	if b := startBudget(10*time.Minute, map[string]any{"opts": map[string]any{"identities": 16}}); b != 10*time.Minute {
+		t.Fatal(b)
+	}
+}

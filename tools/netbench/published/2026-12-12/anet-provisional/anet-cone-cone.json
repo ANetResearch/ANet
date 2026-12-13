@@ -1,0 +1,165 @@
+{
+ "meta": {
+  "cpu": "Intel(R) Xeon(R) CPU E5-2603 v4 @ 1.70GHz",
+  "cpus": 8,
+  "go": "go1.26.6",
+  "kernel": "6.8.0-142-generic",
+  "os": "linux/amd64",
+  "mode": "lab:cone-cone",
+  "provisional": "provisional: development runs in the laboratory while the host's 1-minute load average was 4 or more (see runs[].load), with short windows; campaign-anet.sh replaces these numbers",
+  "runs": [
+   {
+    "started": "2026-12-12T17:53:21Z",
+    "finished": "2026-12-12T17:55:09Z",
+    "args": [
+     "-lab",
+     "cone-cone",
+     "-stacks",
+     "anet",
+     "-scenarios",
+     "idle-hub,p2p-matrix,relay-blackhole",
+     "-identities",
+     "1",
+     "-hub-idle",
+     "60s",
+     "-idle-settle",
+     "10s",
+     "-pairs",
+     "1",
+     "-pair-messages",
+     "2",
+     "-matrix-bytes",
+     "1MiB",
+     "-retire-wait",
+     "5s",
+     "-opts",
+     "{\"workdir\":\"<scratch>\"}",
+     "-out",
+     "<scratch>/labfunc.json"
+    ],
+    "load": [
+     21.35,
+     29.05
+    ]
+   }
+  ]
+ },
+ "rows": [
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "send.1MiB",
+   "unit": "Mbit/s",
+   "params": {
+    "bytes": 1048576,
+    "ms": 13834.436,
+    "path": "hub"
+   },
+   "value": 0.6063570643573761
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "share.direct",
+   "unit": "%",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "share.relay",
+   "unit": "%",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "share.hub",
+   "unit": "%",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "value": 100
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "share.failed",
+   "unit": "%",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "value": 0
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "first_delivery.p50",
+   "unit": "ms",
+   "params": {
+    "messages": 2,
+    "n": 1,
+    "pairs": 1
+   },
+   "value": 944.35
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "first_delivery.p95",
+   "unit": "ms",
+   "params": {
+    "messages": 2,
+    "n": 1,
+    "pairs": 1
+   },
+   "value": 944.35
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "first_delivery.p99",
+   "unit": "ms",
+   "params": {
+    "messages": 2,
+    "n": 1,
+    "pairs": 1
+   },
+   "value": 944.35
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "first_delivery_relay.p50",
+   "unit": "ms",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "note": "no first delivery took the relay path",
+   "value": null
+  },
+  {
+   "stack": "anet",
+   "scenario": "p2p-matrix",
+   "metric": "relay_retired.max",
+   "unit": "s",
+   "params": {
+    "messages": 2,
+    "pairs": 1
+   },
+   "note": "not measured: no peer-to-peer configuration",
+   "value": null
+  }
+ ]
+}
