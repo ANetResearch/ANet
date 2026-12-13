@@ -387,21 +387,53 @@ func (d *Daemon) setPoolView(v nodesvc.IdentityHubs) {
 // receiveLoop receives the mailbox of hubURL: through the node's hub pool when the binary has
 // one (until ctx ends, then detached), else with the relay poll loop.
 func (d *Daemon) receiveLoop(ctx context.Context, hubURL string) {
-	if d.host != nil && d.host.Hubs().Status().Available {
-		if d.attachPool(ctx, hubURL) {
-			wire3 := d.watchPoolHome(ctx)
-			d.setPoolView(nil)
-			d.host.Hubs().Detach(d.host.Name())
-			if !wire3 {
-				return
-			}
-			d.logger().Printf("anet: %s does not speak hub wire 4; this identity polls it over wire 3", hubURL)
+	wait := poolReattachFirst
+	for d.host != nil && d.host.Hubs().Status().Available {
+		if !d.attachPool(ctx, hubURL) {
+			break
 		}
+		attached := time.Now()
+		wire3 := d.watchPoolHome(ctx)
+		d.setPoolView(nil)
+		d.host.Hubs().Detach(d.host.Name())
+		if !wire3 {
+			return
+		}
+		if time.Since(attached) >= poolReattachMax {
+			wait = poolReattachFirst // it spoke wire 4 for a long while: a new episode
+		}
+		// The home hub refused hub wire 4: the relay poll loop of wire 3 runs, and the pool is
+		// tried again after a back-off, so that an upgraded hub is used without a restart
+		// (review N-4).
+		d.logger().Printf("anet: %s does not speak hub wire 4; this identity polls it over wire 3 and tries the hub pool again in %s",
+			hubURL, wait.Round(time.Second))
+		rctx, cancel := context.WithTimeout(ctx, jitterDuration(wait))
+		d.relayLoop(rctx)
+		cancel()
 		if ctx.Err() != nil {
 			return
 		}
+		wait = min(2*wait, poolReattachMax)
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	d.relayLoop(ctx)
+}
+
+// poolReattachFirst and poolReattachMax bound the back-off between tries of the hub pool after
+// the home hub refused hub wire 4 (variables for tests).
+var (
+	poolReattachFirst = 10 * time.Minute
+	poolReattachMax   = 6 * time.Hour
+)
+
+// jitterDuration is d plus or minus 10 %.
+func jitterDuration(d time.Duration) time.Duration {
+	if d <= 0 {
+		return d
+	}
+	return d - d/10 + time.Duration(randUint64(uint64(d/5)+1))
 }
 
 // poolWire3Check is how often an attached identity looks whether its home hub refused wire 4.
