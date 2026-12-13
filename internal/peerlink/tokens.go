@@ -239,20 +239,58 @@ func (c *TokenClient) Kick() {
 // Rotate records a rotation of the peer key: the old endpoint is withdrawn at every hub that
 // admitted it, and the new key is admitted with the next step.
 //
-// The old key is kept in its own file until no admission names it (tokenplan.go), so the caller
-// calls Rotate before it replaces peer.key: a crash in between leaves a kept key equal to the
-// current one, which the next start discards.
-func (c *TokenClient) Rotate(newKey ed25519.PrivateKey) {
-	c.load()
+// Rotate is PrepareRotate followed at once by finish(true).
+func (c *TokenClient) Rotate(newKey ed25519.PrivateKey) { c.PrepareRotate(newKey)(true) }
+
+// PrepareRotate keeps the current key in its own file until no admission names it (tokenplan.go),
+// without switching to newKey: the caller calls it before it replaces peer.key, and calls finish
+// once the new peer.key is durably written (true) or could not be written (false). A crash before
+// finish leaves a kept key equal to the current peer.key, which the next start discards, or the
+// old key beside the new peer.key, which the next start withdraws. finish(false) removes the kept
+// file and leaves the client on the current key, so the endpoint still in use is not withdrawn.
+func (c *TokenClient) PrepareRotate(newKey ed25519.PrivateKey) (finish func(written bool)) {
+	c.load() // before the kept file exists: loading it afterwards would discard it as current
 	c.mu.Lock()
 	old := c.cfg.Key
-	c.cfg.Key = newKey
-	if old != nil && !old.Equal(newKey) {
-		c.keepWithdrawKey(old)
-		c.old = append(c.old, old)
+	kept := old != nil && !old.Equal(newKey)
+	if kept {
+		kept = c.keepWithdrawKey(old)
 	}
 	c.mu.Unlock()
-	c.Kick()
+	var once sync.Once
+	return func(written bool) {
+		once.Do(func() {
+			c.mu.Lock()
+			switch {
+			case !written:
+				if kept && !c.holdsOld(old) {
+					c.dropWithdrawKey(old)
+				}
+			case c.cfg.Key.Equal(old):
+				c.cfg.Key = newKey
+				if old != nil && !old.Equal(newKey) {
+					if !kept {
+						c.keepWithdrawKey(old) // retried: a crash now still withdraws it at the next start
+					}
+					c.old = append(c.old, old)
+				}
+			}
+			c.mu.Unlock()
+			if written {
+				c.Kick()
+			}
+		})
+	}
+}
+
+// holdsOld reports whether k is already among the keys to withdraw (its kept file then stays).
+func (c *TokenClient) holdsOld(k ed25519.PrivateKey) bool {
+	for _, o := range c.old {
+		if o.Equal(k) {
+			return true
+		}
+	}
+	return false
 }
 
 // Disable withdraws the endpoint everywhere and stops issuing and redeeming (peer.enabled false).

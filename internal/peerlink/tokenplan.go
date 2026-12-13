@@ -203,9 +203,9 @@ func (c *TokenClient) withdrawPath(k ed25519.PrivateKey) string {
 }
 
 // keepWithdrawKey writes k's file before the rotation takes effect.
-func (c *TokenClient) keepWithdrawKey(k ed25519.PrivateKey) {
+func (c *TokenClient) keepWithdrawKey(k ed25519.PrivateKey) bool {
 	if c.cfg.Dir == "" || len(k) != ed25519.PrivateKeySize {
-		return
+		return false
 	}
 	b, err := (&peerwire.PeerKeyFile{V: peerwire.PeerKeyFileVersion, Seed: bytes.Clone(k.Seed()),
 		Created: uint64(c.now().UnixMilli())}).Marshal()
@@ -215,6 +215,7 @@ func (c *TokenClient) keepWithdrawKey(k ed25519.PrivateKey) {
 	if err != nil {
 		c.logf("node: an endpoint key to withdraw could not be kept: %v", err)
 	}
+	return err == nil
 }
 
 // dropWithdrawKey removes k's file once no admission names its endpoint.

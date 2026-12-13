@@ -176,10 +176,15 @@ type PeerCredWatcher interface {
 }
 
 // PeerTokenRotator is the token client's side of a rotation of the peer key: the old endpoint is
-// withdrawn at every hub that admitted it and the new one admitted (4.3.2). It keeps the old key
-// before it returns, so the caller calls it before it replaces peer.key.
+// withdrawn at every hub that admitted it and the new one admitted (4.3.2). The caller calls
+// PrepareRotate before it replaces peer.key: the current key is then durably kept for withdrawal,
+// but the client stays on it. Once peer.key durably holds newKey the caller calls finish(true),
+// which switches the client to newKey and withdraws the old endpoint; when peer.key could not be
+// written it calls finish(false), which drops the kept key, so the endpoint still in use is not
+// withdrawn. A crash before finish leaves a kept key that equals the current peer.key (discarded
+// at the next start) or the old key beside the new peer.key (withdrawn at the next start).
 type PeerTokenRotator interface {
-	Rotate(newKey ed25519.PrivateKey)
+	PrepareRotate(newKey ed25519.PrivateKey) (finish func(written bool))
 }
 
 // PeerSpoolDir is where, under an identity's data directory, the peer stack spools a large inbound

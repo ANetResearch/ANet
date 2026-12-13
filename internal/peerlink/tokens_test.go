@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -267,6 +268,63 @@ func TestTokenClientRotateAndDisable(t *testing.T) {
 	b.step()
 	if b.iss.HitCount("/v4/peer/tokens")+b.iss.HitCount("/v4/peer/admit") != hits {
 		t.Fatal("requests after Disable")
+	}
+}
+
+// A rotation whose peer.key write fails is rolled back: the client stays on the key in use, the
+// kept file is removed, and neither this client nor one started afterwards withdraws the endpoint
+// (review R-1). Before finish(true) the client is not yet on the new key; after it, the old
+// endpoint is withdrawn.
+func TestTokenClientRotationSwitchesOnlyAfterTheWrite(t *testing.T) {
+	b := newTokenBench(t)
+	b.step()
+	b.advance(time.Hour)
+	b.step()
+	inUse := b.c.cfg.Key
+	endpoint := b.endpoint()
+	if b.iss.Admitted(endpoint) == 0 {
+		t.Fatal("not admitted")
+	}
+	kept := func() int {
+		ents, _ := os.ReadDir(b.dir)
+		n := 0
+		for _, e := range ents {
+			if strings.HasPrefix(e.Name(), withdrawPrefix) {
+				n++
+			}
+		}
+		return n
+	}
+	finish := b.c.PrepareRotate(newKey(t))
+	if kept() != 1 {
+		t.Fatalf("the key in use was not kept durably before peer.key changes: %d files", kept())
+	}
+	b.step() // a step between prepare and finish still runs on the key in use
+	if !b.c.cfg.Key.Equal(inUse) || b.iss.Admitted(endpoint) == 0 {
+		t.Fatal("the client switched before peer.key was written")
+	}
+	finish(false)
+	finish(true) // a second call does nothing
+	if !b.c.cfg.Key.Equal(inUse) || kept() != 0 {
+		t.Fatalf("not rolled back: key switched %v, kept files %d", !b.c.cfg.Key.Equal(inUse), kept())
+	}
+	b.advance(time.Minute)
+	b.step()
+	b.restart(half)
+	b.advance(time.Minute)
+	b.step()
+	if b.iss.Admitted(endpoint) == 0 || b.iss.HitCount("/v4/peer/withdraw") != 0 {
+		t.Fatal("the endpoint still in use was withdrawn after a failed rotation")
+	}
+	next := newKey(t)
+	finish = b.c.PrepareRotate(next)
+	finish(true)
+	if !b.c.cfg.Key.Equal(next) {
+		t.Fatal("not switched after the write")
+	}
+	b.step()
+	if b.iss.Admitted(endpoint) != 0 || b.iss.Admitted(b.endpoint()) == 0 {
+		t.Fatal("after the rotation the old endpoint is not withdrawn or the new one not admitted")
 	}
 }
 

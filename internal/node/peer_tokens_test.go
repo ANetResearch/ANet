@@ -81,12 +81,34 @@ func (s *rotStack) Start(ctx context.Context, cfg nodesvc.PeerConfig) error {
 }
 func (s *rotStack) Close() error { s.closed.Store(true); return nil }
 
+// rotTokens records the two phases of a rotation: the key prepared, then the finish with what
+// peer.key held at that moment.
 type rotTokens struct {
 	stubTokens
-	rotated chan ed25519.PrivateKey
+	path     string
+	prepared chan ed25519.PrivateKey
+	rotated  chan ed25519.PrivateKey // finish(true): the key the client switched to
+	rolled   chan ed25519.PrivateKey // finish(false)
+	onDisk   chan []byte             // peer.key when finish was called
 }
 
-func (r rotTokens) Rotate(k ed25519.PrivateKey) { r.rotated <- k }
+func newRotTokens(path string) rotTokens {
+	return rotTokens{path: path, prepared: make(chan ed25519.PrivateKey, 1), rotated: make(chan ed25519.PrivateKey, 1),
+		rolled: make(chan ed25519.PrivateKey, 1), onDisk: make(chan []byte, 1)}
+}
+
+func (r rotTokens) PrepareRotate(k ed25519.PrivateKey) func(bool) {
+	r.prepared <- k
+	return func(written bool) {
+		b, _ := os.ReadFile(r.path)
+		r.onDisk <- b
+		if written {
+			r.rotated <- k
+		} else {
+			r.rolled <- k
+		}
+	}
+}
 
 // anet node rotate-peer-key: a new peer.key, the old stack closed and a new one started with the
 // new key, the token client told before peer.key changes, and the endpoint ID in the status.
@@ -94,7 +116,7 @@ func TestNodeRotatePeerKey(t *testing.T) {
 	l := testHome(t, "default")
 	first := &rotStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}}
 	var stacks []*rotStack
-	tok := rotTokens{rotated: make(chan ed25519.PrivateKey, 1)}
+	tok := newRotTokens(l.PeerKeyPath())
 	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: first,
 		NewPeer: func() nodesvc.PeerStack {
 			s := &rotStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}}
@@ -128,12 +150,59 @@ func TestNodeRotatePeerKey(t *testing.T) {
 		if !rk.Equal(k) {
 			t.Fatal("the token client got another key")
 		}
+		if disk := <-tok.onDisk; !bytes.Equal(disk, after) {
+			t.Fatal("the token client switched before peer.key held the new key")
+		}
 	default:
 		t.Fatal("the token client was not told")
 	}
 	p := tn.Status().Peer
 	if p.State != "running" || p.Endpoint == oldID || p.Endpoint != endpointText(id) {
 		t.Fatalf("status after the rotation: %+v (was %s)", p, oldID)
+	}
+}
+
+// A failed peer.key write rolls the token client back: it was prepared with the new key but never
+// switched to it, so the endpoint still in use is not withdrawn (review R-1); the stack keeps
+// running with the old key.
+func TestNodeRotatePeerKeyWriteFailureRollsBack(t *testing.T) {
+	l := testHome(t, "default")
+	first := &rotStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}}
+	tok := newRotTokens(l.PeerKeyPath())
+	restarted := false
+	tn := startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: first,
+		NewPeer: func() nodesvc.PeerStack { restarted = true; return &rotStack{} },
+		PeerStarted: func(context.Context, string, ed25519.PrivateKey, nodesvc.HubPool, bool) nodesvc.PeerTokens {
+			return tok
+		},
+	})
+	<-first.started
+	before, _ := os.ReadFile(l.PeerKeyPath())
+	oldID := tn.Status().Peer.Endpoint
+	defer func(w func(string, []byte) error) { writePeerKey = w }(writePeerKey)
+	writePeerKey = func(string, []byte) error { return errors.New("disk full") }
+	if _, err := tn.rotatePeerKey(); !errors.Is(err, errRotateKeyWrite) {
+		t.Fatalf("rotate with a failing write: %v", err)
+	}
+	prepared := <-tok.prepared
+	select {
+	case k := <-tok.rolled:
+		if !k.Equal(prepared) {
+			t.Fatal("rolled back another key")
+		}
+	default:
+		t.Fatal("the token client was not rolled back")
+	}
+	select {
+	case <-tok.rotated:
+		t.Fatal("the token client switched to a key peer.key does not hold")
+	default:
+	}
+	if after, _ := os.ReadFile(l.PeerKeyPath()); !bytes.Equal(before, after) {
+		t.Fatal("peer.key changed")
+	}
+	if first.closed.Load() || restarted || tn.Status().Peer.Endpoint != oldID {
+		t.Fatalf("the stack was restarted: closed %v, new stack %v", first.closed.Load(), restarted)
 	}
 }
 

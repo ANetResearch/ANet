@@ -36,6 +36,9 @@ var (
 )
 
 // rotatePeerKey is anet node rotate-peer-key. It returns the new endpoint ID.
+// writePeerKey writes peer.key durably (a test seam).
+var writePeerKey = writePrivate
+
 func (n *Node) rotatePeerKey() (nodesvc.EndpointID, error) {
 	n.rotateMu.Lock()
 	defer n.rotateMu.Unlock()
@@ -55,15 +58,18 @@ func (n *Node) rotatePeerKey() (nodesvc.EndpointID, error) {
 		return id, err
 	}
 	key := f.PrivateKey()
-	// The token client keeps the old key for withdrawal before peer.key changes (a crash in
-	// between leaves a kept key equal to the current one, which it discards).
+	// The token client keeps the old key for withdrawal before peer.key changes, and switches to
+	// the new key only once peer.key durably holds it (nodesvc.PeerTokenRotator).
+	finish := func(bool) {}
 	if r, ok := n.tokensNow().(nodesvc.PeerTokenRotator); ok {
-		r.Rotate(key)
+		finish = r.PrepareRotate(key)
 	}
-	if err := writePrivate(n.l.PeerKeyPath(), b); err != nil {
+	if err := writePeerKey(n.l.PeerKeyPath(), b); err != nil {
+		finish(false)
 		n.logf("node: rotate-peer-key: %v", oneLine(err))
 		return id, fmt.Errorf("%w: %v", errRotateKeyWrite, err)
 	}
+	finish(true)
 	old := n.peerNow()
 	n.setPeerState("restarting")
 	_ = old.Close()
