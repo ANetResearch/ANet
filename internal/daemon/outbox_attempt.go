@@ -375,7 +375,7 @@ func (d *Daemon) attemptRowLocked(ctx context.Context, id int64, noBackoff bool)
 			return err
 		}
 		now := d.nowMS()
-		hub := d.configuredHub()
+		hub := d.outboxHub()
 		rv, vv := rowView(row), d.verViews(id, vers, hub, now)
 		if noBackoff {
 			rv.NextAt = 0

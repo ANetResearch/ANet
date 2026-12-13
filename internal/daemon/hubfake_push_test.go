@@ -520,3 +520,74 @@ func TestPoolSignGateAndPin(t *testing.T) {
 		t.Fatalf("the roster's pin was refused: %v", err)
 	}
 }
+
+// The outbox learns the delivery over the watch channel (3.2): a delegation from an identity
+// attached to a pool is confirmed by the done frame of its watch, with got, and no
+// /relay/status is asked.
+func TestOutboxLearnsDeliveryOverTheWatch(t *testing.T) {
+	srv := newFakeHub(t)
+	ch := enableFakePush(t, srv)
+	ctx := context.Background()
+	req := buildPoolDaemon(t, srv.URL, startTestPool(t))
+	prov := buildPoolDaemon(t, srv.URL, startTestPool(t))
+	joinTestGroup(t, req, false)
+	joinTestGroup(t, prov, true)
+	allowPeers(t, prov, req.AID())
+	if err := req.RegisterWithHub(ctx, srv.URL, "Alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", []string{"haiku"}); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "both attached", func() bool { return req.poolView() != nil && prov.poolView() != nil })
+	waitPool(t, "the provider subscribed", func() bool { return ch.Subscribed(prov.AID()) })
+	if _, err := req.Delegate(ctx, prov.AID(), "write a haiku", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the delivery confirmed over the watch", func() bool {
+		req.rxStats.mu.Lock()
+		defer req.rxStats.mu.Unlock()
+		return req.rxStats.m[cntDAckConfirmedWatch] > 0
+	})
+	waitPool(t, "got for the confirmed version", func() bool {
+		return ch.Count(func(c *hubpooltest.Channels) int { return c.Gots }) > 0
+	})
+	for _, r := range hubRequests(t, srv.URL) {
+		if r.path == hubapi.RelayStatusPath {
+			t.Fatal("a /relay/status was asked while the watch carried the status")
+		}
+	}
+}
+
+// A watch the hub closes with 4503 (its first via_hub ask failed, rev 5) falls back to one
+// /relay/status within the spread, which confirms the delivery.
+func TestWatch4503FallsBackToRelayStatus(t *testing.T) {
+	old := watchFallbackSpreadMS
+	watchFallbackSpreadMS = 300
+	t.Cleanup(func() { watchFallbackSpreadMS = old })
+	srv := newFakeHub(t)
+	ch := enableFakePush(t, srv)
+	ch.SetWatchFail(4503)
+	ctx := context.Background()
+	req := buildPoolDaemon(t, srv.URL, startTestPool(t))
+	prov := buildPoolDaemon(t, srv.URL, startTestPool(t))
+	joinTestGroup(t, req, false)
+	joinTestGroup(t, prov, true)
+	allowPeers(t, prov, req.AID())
+	if err := req.RegisterWithHub(ctx, srv.URL, "Alice", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := prov.RegisterWithHub(ctx, srv.URL, "Bakery Bot", []string{"haiku"}); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "both attached", func() bool { return req.poolView() != nil && prov.poolView() != nil })
+	waitPool(t, "the provider subscribed", func() bool { return ch.Subscribed(prov.AID()) })
+	if _, err := req.Delegate(ctx, prov.AID(), "write a haiku", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitPool(t, "the delivery confirmed by /relay/status", func() bool {
+		req.rxStats.mu.Lock()
+		defer req.rxStats.mu.Unlock()
+		return req.rxStats.m[cntDAckConfirmedHub] > 0 && req.rxStats.m[cntWatchFallback] > 0
+	})
+}

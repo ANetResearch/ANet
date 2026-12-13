@@ -85,6 +85,10 @@ type statusResult struct {
 // task shows (ENG-D1, DLV-W-21c). Versions whose queries fail for an hour
 // count as unknown (ENG-D5, verViews).
 func (d *Daemon) queryOutbox(ctx context.Context, row *interactions.OutboxRow, stored []interactions.OutboxVer, hub string) bool {
+	if d.watchOutbox(row, stored, hub) {
+		// The hub's watch channel carries the status now (hubpool_watch.go).
+		return false
+	}
 	now := d.nowMS()
 	views := d.verViews(row.ID, stored, hub, now)
 	keys := ackKeysOf(stored)
