@@ -97,6 +97,10 @@ func (d *Daemon) holdDelegate(m *rxMsg) rxResult {
 		PeerRK: m.rk,
 	}
 	res := d.commitRx(m, func(tx *interactions.Tx) error {
+		// The held DelegateReq carries the TaskDoc, which an approval's task
+		// stores: named, the held item references it, and the task takes
+		// the TaskDoc's item over (connectivity v2 4.4.5 item 10).
+		tx.NameParts(m.ix, m.tdBytes)
 		if err := tx.PutPending(item, pendingMaxTotal, pendingMaxPerPeer); err != nil {
 			if errors.Is(err, interactions.ErrPendingFull) {
 				return &rxPermanentErr{reason: dropRefusedPrefix + reasonPendingFull, err: err,
