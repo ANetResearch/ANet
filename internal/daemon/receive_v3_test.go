@@ -5,6 +5,7 @@ package daemon
 // E-T16, E-T17, E-T22, E-T23, E-T29; DLV T8, T11, T13, T19, T27).
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -732,7 +733,9 @@ func TestDLVT19_AnAlteredCopyIsNotAnsweredRefused(t *testing.T) {
 	}
 	env := onlyQueuedEnvelope(t, srv, prov.AID())
 	clearMailbox(t, srv, prov.AID())
-	outer, err := seal.ParseOuter(env)
+	// The outer's CT may share the envelope's memory (ANetCore v0.17.4): the bit is flipped in a
+	// copy, so that the original goes in unchanged afterwards.
+	outer, err := seal.ParseOuter(bytes.Clone(env))
 	if err != nil {
 		t.Fatal(err)
 	}
