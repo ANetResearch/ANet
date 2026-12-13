@@ -354,3 +354,14 @@ type StandbyLine struct {
 	State      HubState `json:"state"`
 	Registered bool     `json:"registered"`
 }
+
+// SharedFetch is the part of an identity's view that reads an anonymous answer every identity at
+// the same hub shares (idle cost per node, 3.1, 8.4): GET /hub/kels and GET /x402/issuance/head at
+// the identity's home hub. The pool fetches each once per hub and serves it to every identity for
+// maxAge; neither request is signed and neither answer depends on the identity. The pool's view
+// implements it next to IdentityHubs.
+type SharedFetch interface {
+	// SharedGet answers GET route at the home hub: from the pool's copy when it is at most maxAge
+	// old, else from one fetch that concurrent callers share. Only the 200 answers are kept.
+	SharedGet(ctx context.Context, route string, maxAge time.Duration) (status int, body []byte, err error)
+}

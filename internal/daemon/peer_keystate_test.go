@@ -87,7 +87,7 @@ func TestHubKELSetExtendOnly(t *testing.T) {
 	ctx := context.Background()
 	sync := func(why string) bool {
 		t.Helper()
-		changed, err := d.syncHubKELs(ctx)
+		changed, err := d.syncHubKELs(ctx, 0)
 		if err != nil {
 			t.Fatalf("%s: %v", why, err)
 		}
@@ -667,7 +667,7 @@ func TestThePaymentSeamHandsOnAPeerHubsKeyHistory(t *testing.T) {
 	h.setHubKEL(p.AID(), p.KEL())
 	// The earlier question used this minute's read of the list; a node that holds nothing asks again on its own
 	// schedule, so the entry is read through the sync the loop makes.
-	if _, err := d.syncHubKELs(context.Background()); err != nil {
+	if _, err := d.syncHubKELs(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
 	kel, ok := seam.PeerHubKEL(p.AID())

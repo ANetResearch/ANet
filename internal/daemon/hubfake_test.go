@@ -651,6 +651,10 @@ func (h *fakeHub) handler() http.Handler {
 	// unconnected — the real hub answers these, so this one does too.
 	mux.HandleFunc("GET /hub/identity", h.hIdentity)
 	mux.HandleFunc("GET /hub/kels", h.hHubKELs)
+	mux.HandleFunc("GET /x402/issuance/head", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"seq":1,"id":"head-1"}`))
+	})
 	mux.HandleFunc("GET /agents/{aid}/kel", h.hAgentKEL)
 	mux.HandleFunc("POST "+hubapi.KELPushPath, h.hKELPush)
 	mux.HandleFunc("POST /x402/settle", h.hSettle)

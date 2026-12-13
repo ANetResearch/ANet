@@ -50,6 +50,8 @@ type fakeID struct {
 	signErr    error
 	signs      []string // actions signed
 	material   nodesvc.StandbyMaterial
+	// materialErr, when set, is StandbyMaterial's answer (no notice about the tip yet).
+	materialErr error
 }
 
 func newFakeID(t *testing.T, name, home, homeAID string) *fakeID {
@@ -153,6 +155,9 @@ func (f *fakeID) Released(_ string, id uint64) {
 func (f *fakeID) StandbyMaterial() (nodesvc.StandbyMaterial, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.materialErr != nil {
+		return nodesvc.StandbyMaterial{}, f.materialErr
+	}
 	return f.material, nil
 }
 

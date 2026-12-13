@@ -130,6 +130,9 @@ func (h *hub) passNotice(s *subscription, notice, noticeErr string) {
 		s.m.noteNotice(h.p.now())
 	}
 	s.m.id.Notice(h.pinned(), b, noticeErr)
+	if b != nil {
+		s.m.noticeHanded()
+	}
 }
 
 // runLongPoll serves every identity of the hub by long poll until until (the next WebSocket

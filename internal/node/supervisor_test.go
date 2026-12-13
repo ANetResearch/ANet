@@ -293,3 +293,52 @@ func TestServiceRemove(t *testing.T) {
 		t.Errorf("a second remove: %v", err)
 	}
 }
+
+// restartedBy is what each service manager does with a status of the node process, given the
+// settings this package installs (checked against them below): systemd Restart=on-failure with
+// RestartPreventExitStatus=78 restarts a non-zero status other than 78; launchd KeepAlive
+// {SuccessfulExit = false} restarts every non-zero status; the Windows task runs RunRestarting.
+func restartedBy(supervisor string, status int) bool {
+	switch supervisor {
+	case SupervisorSystemd:
+		return status != 0 && status != ExitConfig
+	case SupervisorLaunchd:
+		return status != 0
+	default:
+		return restartsAfter(status)
+	}
+}
+
+// The ends of the node and what each service manager does with them (3.5.1): restarted after a
+// failure only. Clean ends (the last identity stopped by request or by itself, anet stop --all,
+// SIGINT or SIGTERM) exit 0 (exit_test.go) and are never restarted; a configuration refusal is not
+// restarted either; a failed last identity, a node-layer panic and a Go fatal error are.
+func TestServiceManagersRestartAfterFailureOnly(t *testing.T) {
+	args, _ := systemdRunArgs(testSpec("/h/.anet"))
+	line := strings.Join(args, " ")
+	if !strings.Contains(line, "-p Restart=on-failure") || !strings.Contains(line, "-p RestartPreventExitStatus=78") {
+		t.Fatalf("systemd settings changed; restartedBy must follow:\n%s", line)
+	}
+	plist := string(launchdPlist(testSpec("/Users/x/.anet"), "/Users/x/.anet/node/launchd.log"))
+	if !strings.Contains(plist, "<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>") {
+		t.Fatalf("launchd settings changed; restartedBy must follow:\n%s", plist)
+	}
+	ends := []struct {
+		name    string
+		code    int
+		restart bool
+	}{
+		{"clean end", ExitOK, false},
+		{"configuration refused", ExitConfig, false},
+		{"last identity failed", ExitFailed, true},
+		{"node-layer panic", ExitPanic, true},
+		{"Go fatal error", 2, true},
+	}
+	for _, sup := range []string{SupervisorSystemd, SupervisorLaunchd, SupervisorSchtasks} {
+		for _, e := range ends {
+			if got := restartedBy(sup, ServiceExitStatus(e.code, sup)); got != e.restart {
+				t.Errorf("%s, %s (status %d): restarted %v, want %v", sup, e.name, ServiceExitStatus(e.code, sup), got, e.restart)
+			}
+		}
+	}
+}

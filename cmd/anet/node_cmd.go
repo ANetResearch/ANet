@@ -112,10 +112,7 @@ func runNodeDaemon(layout daemon.Layout, rest []string) int {
 	}
 	// launchd cannot be told that a configuration refusal is final: it would start the node
 	// again every 10 s. Under launchd that end is reported as a normal one.
-	if code == node.ExitConfig && sup == node.SupervisorLaunchd {
-		code = 0
-	}
-	return code
+	return node.ServiceExitStatus(code, sup)
 }
 
 // nodeBanner prints what `anet daemon` printed before the node: the selected identity's AID,
