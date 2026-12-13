@@ -951,11 +951,11 @@ MUTS += [
  # ---- connectivity v2 4.4.5 items 8-14: payload items in ix_blob (schema 5)
  dict(
   id='ENG-M-BLOB4', group='ENG-1a', repo='ANet',
-  desc='载荷项不按摘要去重：同一字节再存一份',
+  desc='载荷项不按摘要查已存的项：别的事务存过的字节再存一份',
   edits=[
    ('internal/runtime/interactions/blob.go', '''b.ix, d).Scan(&id); {''', '''b.ix, d[:0]).Scan(&id); {'''),
   ],
-  tests=[(IX, 'TestALargeGoalIsStoredOnce|TestEachSideHoldsThePayloadOnce')],
+  tests=[(IX, 'TestAHeldDelegationPassesItsItemsToItsTask|TestAnItemAtZeroIsTakenOverInItsTransaction')],
   full=[IX],
  ),
  dict(
