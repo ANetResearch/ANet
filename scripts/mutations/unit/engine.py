@@ -1071,4 +1071,57 @@ MUTS += [
   tests=[(D, 'TestATextTasksPayloadIsStoredOnce')],
   full=[D],
  ),
+ # ---- 4.4.5 hot path: counts written once, payload-free metadata reads, outer parsed once
+ dict(
+  id='ENG-M-BLOB16', group='ENG-1a', repo='ANet',
+  desc='每次加减引用都立即改写项的行（大项整行重写）',
+  edits=[
+   ('internal/runtime/interactions/blob.go', '''	w.blobs.delta[id] = refDelta{ix: ix, n: d.n + n}
+	return nil''', '''	w.blobs.delta[id] = refDelta{ix: ix, n: d.n + n}
+	return w.flushRefs()'''),
+  ],
+  tests=[(IX, 'TestACountIsWrittenOncePerTransaction')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB17', group='ENG-1a', repo='ANet',
+  desc='Head 读载荷：元数据读取又解密并核对 4 MiB 的 TaskDoc',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		return openHead(tx, ix)''', '''		return openIX(tx, ix)'''),
+  ],
+  tests=[(IX, 'TestHeadsReadNoPayload')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB18', group='ENG-1a', repo='ANet',
+  desc='MessageHeads 读消息正文',
+  edits=[
+   ('internal/runtime/interactions/interactions.go', '''		out, err = messageLog(tx, interactionID, false)''', '''		out, err = messageLog(tx, interactionID, true)'''),
+  ],
+  tests=[(IX, 'TestHeadsReadNoPayload')],
+  full=[IX],
+ ),
+ dict(
+  id='ENG-M-BLOB19', group='ENG-1a', repo='ANet',
+  desc='Delivery 不按出站行置 pending：与 Project 所述不同',
+  edits=[
+   ('internal/a2ashape/stored/delivery.go', '''		p.metas[i] = a2ashape.DecodeObject([]byte(msg.Metadata))
+		p.setDelivery(i)
+	}
+	p.deliveryMeta(m)''', '''		p.metas[i] = a2ashape.DecodeObject([]byte(msg.Metadata))
+	}
+	p.deliveryMeta(m)'''),
+  ],
+  tests=[('ANet:./internal/a2ashape/stored', 'TestDeliveryIsWhatProjectStates')],
+  full=['ANet:./internal/a2ashape/stored'],
+ ),
+ dict(
+  id='ENG-M-BLOB20', group='ENG-1a', repo='ANet',
+  desc='noteDelivery 不看出站行：排队中的消息不报 pending',
+  edits=[
+   ('internal/daemon/delivery_notify.go', '''Messages: msgs, Outbox: d.outboxMsgs(ixID)},''', '''Messages: msgs},'''),
+  ],
+  tests=[(D, 'TestRC5DeliveryEventAndProjection|TestRC5StatusDelivery|TestTasksEventsStreamsTaskPreviewAndDelivery')],
+  full=[D],
+ ),
 ]
