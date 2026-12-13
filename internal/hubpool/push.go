@@ -451,6 +451,11 @@ func (c *pushConn) sendSub(cs *connSub) {
 		c.subFailed(cs, "", 0)
 		return
 	}
+	if cs.s.m.ctx.Err() != nil {
+		// The identity is closing (Detach is under way): nothing more is signed for it.
+		cs.state, cs.retryAt = csFailed, now.Add(time.Hour)
+		return
+	}
 	cs.s.load(c.hubAID)
 	sig, err := cs.s.m.id.Sign(nodesvc.SignRequest{Action: relayauth.ActionPush, HubAID: c.hubAID,
 		Method: http.MethodGet, PathAndQuery: PushPath, Body: body, HubURL: c.h.key, RosterPinned: c.h.inRoster()})

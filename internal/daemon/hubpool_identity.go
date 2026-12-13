@@ -119,11 +119,35 @@ func (p *poolIdentity) StandbyHubs() (bool, []string) {
 	return false, append([]string(nil), s.URLs...)
 }
 
+// errIdentityClosing: the identity's daemon is closing; the pool's request is not served.
+var errIdentityClosing = errors.New("anet: this identity is closing")
+
+// enter admits one call of the pool into the daemon; false once Close has begun. Detach can keep
+// the identity subscribed for a while after its daemon began to close (review R-4 note), so a
+// call admitted is counted in bgWG, which Close waits for before it closes the store, exactly as
+// goBackground admits a background loop. Each true is followed by exit.
+func (p *poolIdentity) enter() bool {
+	d := p.d
+	d.bgMu.Lock()
+	defer d.bgMu.Unlock()
+	if d.ctx.Err() != nil {
+		return false
+	}
+	d.bgWG.Add(1)
+	return true
+}
+
+func (p *poolIdentity) exit() { p.d.bgWG.Done() }
+
 // Sign signs one request of the pool. The outbound gate applies as to the daemon's own signed
 // requests (KEL D-1): with a notice too old, the push subscription, the poll and its ack still
 // go, as their answers bring the fresh notice that opens the gate again.
 func (p *poolIdentity) Sign(req nodesvc.SignRequest) (nodesvc.Signature, error) {
 	d := p.d
+	if !p.enter() {
+		return nodesvc.Signature{}, errIdentityClosing // nothing is signed for a closing daemon
+	}
+	defer p.exit()
 	if req.HubAID == "" {
 		return nodesvc.Signature{}, errors.New("anet: no pinned hub AID to sign for")
 	}
@@ -163,15 +187,21 @@ func (p *poolIdentity) Sign(req nodesvc.SignRequest) (nodesvc.Signature, error) 
 }
 
 func (p *poolIdentity) NoteTSStale(hubAID string, floor uint64) bool {
-	if floor > math.MaxInt64 {
+	if floor > math.MaxInt64 || !p.enter() {
 		return false
 	}
+	defer p.exit()
 	return p.d.noteTSStale(hubAID, int64(floor))
 }
 
 // Mail runs the receive pipeline on one row at its arrival, as the relay loop does (pollHubOnce).
 func (p *poolIdentity) Mail(ctx context.Context, item nodesvc.MailItem) (nodesvc.MailDecision, error) {
 	d := p.d
+	if ctx.Err() != nil || !p.enter() {
+		// A closing daemon decides nothing: the row stays at the hub for the next run.
+		return nodesvc.MailDecision{Verdict: nodesvc.MailDefer}, nil
+	}
+	defer p.exit()
 	r := d.receiveEnvelopeVia(ctx, item.Env, rxPath{acceptedAt: item.AcceptedAt})
 	if !r.ack() {
 		return nodesvc.MailDecision{Verdict: nodesvc.MailDefer}, nil
@@ -213,6 +243,10 @@ func (p *poolIdentity) Cursor(hubAID string) uint64 {
 }
 
 func (p *poolIdentity) SetCursor(hubAID string, after uint64) error {
+	if !p.enter() {
+		return errIdentityClosing
+	}
+	defer p.exit()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.loadCursorsLocked()
@@ -232,6 +266,10 @@ func (p *poolIdentity) SetCursor(hubAID string, after uint64) error {
 
 // Notice passes a notice of the home hub to the gate, as a poll answer's would be.
 func (p *poolIdentity) Notice(_ string, notice []byte, noticeErr string) {
+	if !p.enter() {
+		return
+	}
+	defer p.exit()
 	n := ""
 	if notice != nil {
 		n = hubapi.B64(notice)
@@ -240,19 +278,27 @@ func (p *poolIdentity) Notice(_ string, notice []byte, noticeErr string) {
 }
 
 func (p *poolIdentity) Drained(hubAID string, asOf uint64) {
+	if !p.enter() {
+		return
+	}
+	defer p.exit()
 	p.d.drain.markDrained(poolDrainKey(hubAID), asOf)
 }
 
 func (p *poolIdentity) Held(hubAID string, id uint64, kid []byte) {
-	if id <= math.MaxInt64 {
-		p.d.drain.hold(poolDrainKey(hubAID), int64(id), kid)
+	if id > math.MaxInt64 || !p.enter() {
+		return
 	}
+	defer p.exit()
+	p.d.drain.hold(poolDrainKey(hubAID), int64(id), kid)
 }
 
 func (p *poolIdentity) Released(hubAID string, id uint64) {
-	if id <= math.MaxInt64 {
-		p.d.drain.release(poolDrainKey(hubAID), int64(id))
+	if id > math.MaxInt64 || !p.enter() {
+		return
 	}
+	defer p.exit()
+	p.d.drain.release(poolDrainKey(hubAID), int64(id))
 }
 
 func (p *poolIdentity) Context() context.Context { return p.d.ctx }
@@ -263,6 +309,10 @@ func (p *poolIdentity) QueueDir() string { return filepath.Join(p.d.layout.Root,
 // witness notice (3.3.6).
 func (p *poolIdentity) StandbyMaterial() (nodesvc.StandbyMaterial, error) {
 	d := p.d
+	if !p.enter() {
+		return nodesvc.StandbyMaterial{}, errIdentityClosing
+	}
+	defer p.exit()
 	if d.enc == nil {
 		return nodesvc.StandbyMaterial{}, errors.New("anet: no key ring")
 	}
