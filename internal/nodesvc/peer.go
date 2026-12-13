@@ -164,6 +164,15 @@ type TokenHub struct {
 // D3) asks it where to keep the endpoint admitted and under which confirmed key to request
 // tokens. The pool implements no token-key rule of its own: TokenKey is fedroster's
 // TokenKeyLog.Confirmed over the log it persists in hubs.json (3.4.3, rev 4 F-4).
+// PeerSpoolDir is where, under an identity's data directory, the peer stack spools a large inbound
+// envelope (4.1.7), each in a file named PeerSpoolPrefix plus a random suffix that it removes when
+// the envelope is decided. A file left by a crashed process is removed when the identity attaches
+// to the node's peer admission (security review L-5).
+const (
+	PeerSpoolDir    = "spool/peer"
+	PeerSpoolPrefix = "in-"
+)
+
 type PeerTokenHubs interface {
 	// TokenHubs lists the hubs of TokenHub, in roster order.
 	TokenHubs() []TokenHub

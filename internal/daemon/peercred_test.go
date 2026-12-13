@@ -9,6 +9,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -507,5 +509,55 @@ func TestPeerCredExpFromMessageTime(t *testing.T) {
 	}
 	if p := plan(now-8*day, now+1000); p.v2.peer != nil {
 		t.Fatalf("an old row reused the newer PeerCred: exp %d for ts %d", p.v2.peer.Exp, now-8*day)
+	}
+}
+
+// Security review L-4: an envelope over the peer link whose sender's held PeerCred names another
+// endpoint (or none) is counted; the pipeline is not changed by it.
+func TestLinkSourceMismatchCounted(t *testing.T) {
+	_, req, prov := registeredPair(t)
+	req.host = &stubHost{}
+	now := prov.nowMS()
+	withStack(prov, endpointOf(1), relayTest)
+	g, _ := issueNow(t, prov, req.AID(), decContactPeer(now), now)
+	receiveGrant(t, req, prov, g, now)
+	allowPeers(t, req, prov.AID())
+	if _, ok := (transportPart{req}).PeerCred(prov.AID()); !ok {
+		t.Fatal("no usable PeerCred held")
+	}
+	via := func(ep nodesvc.EndpointID) context.Context {
+		return context.WithValue(context.Background(), linkSourceKey{}, ep)
+	}
+	req.checkLinkSource(context.Background(), prov.AID(), now) // the hub path: nothing to compare
+	req.checkLinkSource(via(endpointOf(1)), prov.AID(), now)
+	if n := counter(req, cntPeerLinkSenderMismatch); n != 0 {
+		t.Fatalf("%d mismatches for the sender's own endpoint", n)
+	}
+	req.checkLinkSource(via(endpointOf(2)), prov.AID(), now)
+	req.checkLinkSource(via(endpointOf(1)), aidOther, now) // no PeerCred held from this sender
+	if n := counter(req, cntPeerLinkSenderMismatch); n != 2 {
+		t.Fatalf("%d mismatches, want 2", n)
+	}
+}
+
+// Security review L-5: spool files a crashed process left are removed when the identity attaches.
+func TestStaleSpoolRemovedAtAttach(t *testing.T) {
+	_, req, _ := registeredPair(t)
+	dir := filepath.Join(req.layout.Root, filepath.FromSlash(nodesvc.PeerSpoolDir))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, nodesvc.PeerSpoolPrefix+"123")
+	other := filepath.Join(dir, "keep")
+	_ = os.WriteFile(stale, []byte("x"), 0o600)
+	_ = os.WriteFile(other, []byte("x"), 0o600)
+	req.host = &stubHost{}
+	req.attachPeer(req.ctx)
+	defer req.detachPeer()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatal("a stale spool file was kept")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatal("a file that is not a spool file was removed")
 	}
 }

@@ -35,7 +35,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,6 +79,9 @@ const (
 	cntGateNo           = "peer-gate-no"
 	cntPeerCredOlder    = "peer-cred-older-ignored"
 	cntPeerCredReplaced = "peer-cred-replaced"
+	// cntPeerLinkSenderMismatch: an envelope over the peer link whose sender's held PeerCred names
+	// another endpoint, or none (L-4).
+	cntPeerLinkSenderMismatch = "peer-link-sender-mismatch"
 )
 
 // peerDBFile is the store of credential v2 in the identity's data directory.
@@ -590,12 +595,32 @@ func (p peerIdentity) PeerAdmitted() []nodesvc.EndpointID { return p.d.peerAdmit
 
 // PeerReceive runs the identity's receive pipeline on an envelope that arrived over a peer link;
 // the node calls it under this identity's safego owner (D1 review F-6) with the 10 s limit.
-func (p peerIdentity) PeerReceive(ctx context.Context, _ nodesvc.EndpointID, env []byte) ([]byte, error) {
-	dack, err := p.d.Inbound().Receive(ctx, env)
+func (p peerIdentity) PeerReceive(ctx context.Context, from nodesvc.EndpointID, env []byte) ([]byte, error) {
+	dack, err := p.d.Inbound().Receive(context.WithValue(ctx, linkSourceKey{}, from), env)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", nodesvc.ErrTemporary, err)
 	}
 	return dack, nil
+}
+
+// linkSourceKey carries, in the receive pipeline's context, the authenticated remote endpoint of
+// the peer link an envelope arrived on.
+type linkSourceKey struct{}
+
+// checkLinkSource compares the endpoint an envelope arrived from over the peer link with the
+// endpoint of the PeerCred held from its authenticated sender, and counts a mismatch
+// (peer-link-sender-mismatch). An admitted endpoint may hand over envelopes of any sender (a
+// contact relaying others' mail); the pipeline still applies in full, so the count is defence in
+// depth only, for the operator to see (security review L-4).
+func (d *Daemon) checkLinkSource(ctx context.Context, sender string, now uint64) {
+	from, ok := ctx.Value(linkSourceKey{}).(nodesvc.EndpointID)
+	if !ok {
+		return
+	}
+	loc, held := d.peerCredOf(sender, d.readPeers(), now)
+	if !held || loc.ID != from {
+		d.count(cntPeerLinkSenderMismatch)
+	}
 }
 
 // attachPeer registers the identity with the node's peer admission and dispatch, and keeps its
@@ -604,6 +629,7 @@ func (d *Daemon) attachPeer(ctx context.Context) {
 	if d.host == nil || d.identityRefusesInbound() || d.peerDB() == nil {
 		return
 	}
+	d.removeStaleSpool()
 	d.host.AttachPeer(peerIdentity{d})
 	d.goBackground(func() {
 		t := time.NewTicker(peerAdmissionEvery)
@@ -617,6 +643,22 @@ func (d *Daemon) attachPeer(ctx context.Context) {
 			}
 		}
 	})
+}
+
+// removeStaleSpool removes the spool files of large peer deliveries a crashed process left under
+// this identity's data directory (security review L-5). Nothing can be spooled for the identity
+// before it attaches, so every file there is stale.
+func (d *Daemon) removeStaleSpool() {
+	dir := filepath.Join(d.layout.Root, filepath.FromSlash(nodesvc.PeerSpoolDir))
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), nodesvc.PeerSpoolPrefix) && e.Type().IsRegular() {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // peerAdmissionChanged tells the node that the admitted set may have changed.

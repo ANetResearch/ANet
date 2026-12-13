@@ -31,6 +31,8 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANetCore/peerwire"
+
+	"github.com/ANetResearch/ANet/internal/nodesvc"
 )
 
 // stream is one bidirectional QUIC stream as the protocol uses it (iroh.Stream, memStream).
@@ -158,12 +160,12 @@ func (r *responder) readBody(cfg *Config, s stream, d *peerwire.LinkDeliver) ([]
 	if dir == "" {
 		return nil, errNoSpool
 	}
-	dir = filepath.Join(dir, "spool", "peer")
+	dir = filepath.Join(dir, filepath.FromSlash(nodesvc.PeerSpoolDir))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, errNoSpool
 	}
 	_ = os.Chmod(dir, 0o700)
-	f, err := os.CreateTemp(dir, "in-*")
+	f, err := os.CreateTemp(dir, nodesvc.PeerSpoolPrefix+"*")
 	if err != nil {
 		return nil, errNoSpool
 	}

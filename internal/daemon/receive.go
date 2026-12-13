@@ -526,6 +526,7 @@ func (d *Daemon) receiveEnvelopeVia(ctx context.Context, env []byte, path rxPath
 	}
 
 	// Step 9.
+	d.checkLinkSource(ctx, m.from, now) // peercred.go: defence in depth for the peer link (L-4)
 	if ares := d.authorize(m, now); ares != nil {
 		return d.expireTransient(ares.at(rxStep9), m, now)
 	}
