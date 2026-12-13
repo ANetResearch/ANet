@@ -139,3 +139,75 @@ func mustBox(s *Store, ix string) *fieldBox {
 	}
 	return b
 }
+
+// An UPDATE of an item's row rewrites the whole row, its bytes included, so a transaction writes
+// each item's count once, whatever number of references it adds and removes (connectivity v2 4.4.5;
+// the cost the outbox had in ENG-S1): three values that embed one part are four inserts and one
+// count, and a reference removed and added again in one transaction writes nothing.
+func TestACountIsWrittenOncePerTransaction(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Create(New{ID: "ix", Role: RoleOutbound, PeerAID: "p", Goal: "g"}); err != nil {
+		t.Fatal(err)
+	}
+	part := noise(256 << 10)
+	b := mustBox(s, "ix")
+	changes := func(tx *sql.Tx) int64 {
+		var n int64
+		if err := tx.QueryRow(`SELECT total_changes()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	run := func(fn func(w *wtx) error) int64 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		w := newWtx(tx)
+		c0 := changes(tx)
+		if err := fn(w); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.sweepBlobs(); err != nil {
+			t.Fatal(err)
+		}
+		n := changes(tx) - c0
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var ids []int64
+	n := run(func(w *wtx) error {
+		w.remember("ix", &piece{data: part})
+		for i := range 3 {
+			id, err := w.putBlob(b, append(append([]byte{byte(i)}, part...), byte(i)))
+			if err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return nil
+	})
+	if n != 5 {
+		t.Fatalf("three values that embed one part made %d row writes, want 4 inserts and 1 count", n)
+	}
+	var partID, refs int64
+	if err := s.db.QueryRow(`SELECT id, refs FROM ix_blob WHERE id < ? ORDER BY id DESC LIMIT 1`, ids[0]).Scan(&partID, &refs); err != nil || refs != 3 {
+		t.Fatalf("the part has %d references (%v), want 3", refs, err)
+	}
+	if n := run(func(w *wtx) error {
+		if err := w.releaseBlob("ix", ids[0]); err != nil {
+			return err
+		}
+		_, err := w.putBlob(b, append(append([]byte{0}, part...), 0))
+		return err
+	}); n != 0 {
+		t.Fatalf("a reference removed and added again made %d row writes", n)
+	}
+}

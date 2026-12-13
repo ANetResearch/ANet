@@ -614,6 +614,9 @@ func migrate4(w *wtx) error {
 	if err := moveOutboxBodies(w, boxes); err != nil {
 		return fmt.Errorf("outbox: %w", err)
 	}
+	if err := w.flushRefs(); err != nil { // identical values share an item
+		return err
+	}
 	if err := stepDone(stepMoveOutbox); err != nil {
 		return err
 	}

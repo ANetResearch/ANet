@@ -82,6 +82,16 @@ type piece struct {
 type blobState struct {
 	pieces map[string][]*piece // by task
 	zero   map[int64]string    // items whose count reached 0, with their task
+	// delta is the change of each item's count that the transaction has not written yet: a count
+	// is written once per transaction (flushRefs), because an UPDATE of an item's row rewrites
+	// the whole row, its bytes included.
+	delta map[int64]refDelta
+}
+
+// refDelta is a change of an item's count, with the item's task.
+type refDelta struct {
+	ix string
+	n  int64
 }
 
 // wtx is a write transaction: the database transaction and the items written in it.
@@ -93,7 +103,7 @@ type wtx struct {
 }
 
 func newWtx(tx *sql.Tx) *wtx {
-	return &wtx{Tx: tx, blobs: blobState{pieces: map[string][]*piece{}, zero: map[int64]string{}}}
+	return &wtx{Tx: tx, blobs: blobState{pieces: map[string][]*piece{}, zero: map[int64]string{}, delta: map[int64]refDelta{}}}
 }
 
 // NameParts names bytes that values written later in this transaction for task ix embed
@@ -133,13 +143,13 @@ func (w *wtx) putBlob(b *fieldBox, v []byte) (int64, error) {
 	ps := w.blobs.pieces[b.ix]
 	for _, p := range ps {
 		if p.id != 0 && bytes.Equal(p.digest, d) {
-			return p.id, w.addRefs(p.id, 1)
+			return p.id, w.addRefs(b.ix, p.id, 1)
 		}
 	}
 	var id int64
 	switch err := w.QueryRow(`SELECT id FROM ix_blob WHERE ix=? AND digest=?`, b.ix, d).Scan(&id); {
 	case err == nil:
-		if err := w.addRefs(id, 1); err != nil {
+		if err := w.addRefs(b.ix, id, 1); err != nil {
 			return 0, err
 		}
 		w.remember(b.ix, &piece{id: id, data: v, digest: d, depth: -1})
@@ -165,14 +175,46 @@ func (w *wtx) putBlob(b *fieldBox, v []byte) (int64, error) {
 	return p.id, nil
 }
 
-// addRefs adds n references to item id.
-func (w *wtx) addRefs(id, n int64) error {
-	res, err := w.Exec(`UPDATE ix_blob SET refs=refs+? WHERE id=?`, n, id)
-	if err != nil {
-		return err
+// addRefs adds n references to item id of task ix, written before the transaction commits
+// (flushRefs).
+func (w *wtx) addRefs(ix string, id, n int64) error {
+	d := w.blobs.delta[id]
+	w.blobs.delta[id] = refDelta{ix: ix, n: d.n + n}
+	return nil
+}
+
+// flushRefs writes the counts the transaction changed, each item's once, and records the items
+// whose count is then 0. A change that nets to nothing writes nothing: an approval that takes a
+// held delegation's items over, for one, leaves them untouched.
+func (w *wtx) flushRefs() error {
+	if len(w.blobs.delta) == 0 {
+		return nil
 	}
-	if k, err := res.RowsAffected(); err != nil || k != 1 {
-		return fmt.Errorf("interactions: payload item %d is gone (%v)", id, err)
+	ids := make([]int64, 0, len(w.blobs.delta))
+	for id := range w.blobs.delta {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	delta := w.blobs.delta
+	w.blobs.delta = map[int64]refDelta{}
+	for _, id := range ids {
+		d := delta[id]
+		if d.n == 0 {
+			continue
+		}
+		var refs int64
+		switch err := w.QueryRow(`UPDATE ix_blob SET refs=refs+? WHERE id=? RETURNING refs`, d.n, id).Scan(&refs); {
+		case errors.Is(err, sql.ErrNoRows):
+			if d.n > 0 {
+				return fmt.Errorf("interactions: payload item %d is gone", id)
+			}
+			continue // gone with its task's data key
+		case err != nil:
+			return err
+		}
+		if refs <= 0 {
+			w.blobs.zero[id] = d.ix
+		}
 	}
 	return nil
 }
@@ -217,7 +259,7 @@ func (w *wtx) storePiece(b *fieldBox, p *piece, refs int64) error {
 		counts[s.p.id]++
 	}
 	for id, n := range counts {
-		if err := w.addRefs(id, n); err != nil {
+		if err := w.addRefs(b.ix, id, n); err != nil {
 			return err
 		}
 	}
@@ -589,17 +631,7 @@ func (w *wtx) releaseBlob(ix string, id int64) error {
 	if id == 0 {
 		return nil
 	}
-	var refs int64
-	switch err := w.QueryRow(`UPDATE ix_blob SET refs=refs-1 WHERE id=? RETURNING refs`, id).Scan(&refs); {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil
-	case err != nil:
-		return err
-	}
-	if refs <= 0 {
-		w.blobs.zero[id] = ix
-	}
-	return nil
+	return w.addRefs(ix, id, -1)
 }
 
 // releaseRefs is releaseBlob for every id of refs.
@@ -619,7 +651,13 @@ func (w *wtx) releaseRefs(ix string, refs ...sql.NullInt64) error {
 // The caller commits next.
 func (w *wtx) sweepBlobs() error {
 	boxes := map[string]*fieldBox{}
-	for len(w.blobs.zero) > 0 {
+	for {
+		if err := w.flushRefs(); err != nil {
+			return err
+		}
+		if len(w.blobs.zero) == 0 {
+			return nil
+		}
 		ids := make([]int64, 0, len(w.blobs.zero))
 		for id := range w.blobs.zero {
 			ids = append(ids, id)
@@ -668,7 +706,6 @@ func (w *wtx) sweepBlobs() error {
 			}
 		}
 	}
-	return nil
 }
 
 // purgeBlobs deletes every item of task ix, in the transaction that deletes its data key: none of
@@ -678,6 +715,11 @@ func (w *wtx) purgeBlobs(ix string) error {
 	for id, x := range w.blobs.zero {
 		if x == ix {
 			delete(w.blobs.zero, id)
+		}
+	}
+	for id, d := range w.blobs.delta {
+		if d.ix == ix {
+			delete(w.blobs.delta, id)
 		}
 	}
 	_, err := w.Exec(`DELETE FROM ix_blob WHERE ix=?`, ix)
