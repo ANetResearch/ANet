@@ -103,6 +103,10 @@ multicast and reserved ranges are always refused. Private ranges (RFC 1918, uniq
 100.64.0.0/10) are allowed only with ``peer.lan`` set to ``true`` in ``node.json``, which is meant
 for a laboratory on one network and not for a node on the internet.
 
+A PeerCred carries at most four direct addresses, IPv6 first: the addresses of the host's interfaces
+at the endpoint's port that pass these rules, then the reflexive address the relay observed, when the
+network mapping does not vary by destination. ``anet node peer`` shows the current list.
+
 
 Building without peer-to-peer
 -----------------------------

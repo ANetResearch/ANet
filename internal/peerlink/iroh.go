@@ -796,8 +796,10 @@ func (s *Stack) configuredRelay(u string) string {
 }
 
 // Local is this node's locator after the address rules (4.1.5): the home relay while it is
-// connected, and at most four advertised direct addresses, IPv6 first. The QAD reflexive IPv4
-// address is advertised only when the net report says the mapping does not vary by destination.
+// connected, and at most four advertised direct addresses, IPv6 first: the addresses bound
+// locally (items 1 and 2; private ones only with peer.lan), then what go-iroh learned. The QAD
+// reflexive IPv4 address is advertised only when the net report says the mapping does not vary
+// by destination.
 func (s *Stack) Local() (Locator, bool) {
 	ep := s.endpoint()
 	if ep == nil {
@@ -807,12 +809,51 @@ func (s *Stack) Local() (Locator, bool) {
 	if st := ep.HomeRelayStatus().Current(); st != nil && st.IsConnected() {
 		l.Relay = s.configuredRelay(st.URL.String())
 	}
-	cands := ep.Addr().IPAddrs()
+	cands := append(boundAddrs(ep.LocalAddr(), hostAddrs()), ep.Addr().IPAddrs()...)
 	if rep, ok := ep.NetReport(); ok && rep.GlobalV4.IsValid() && rep.MappingVariesByDestV4 != nil && *rep.MappingVariesByDestV4 {
 		cands = removeAddr(cands, rep.GlobalV4)
 	}
 	l.Direct = s.o.rule.advertised(cands)
 	return l, l.Relay != "" || len(l.Direct) > 0
+}
+
+// hostAddrs lists the host's unicast interface addresses (a variable for the tests).
+var hostAddrs = func() []netip.Addr {
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range as {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok {
+				out = append(out, ip.Unmap())
+			}
+		}
+	}
+	return out
+}
+
+// boundAddrs is the direct addresses the socket at local is reachable on: local itself when it is
+// bound to one address, otherwise every interface address at its port (IPv4 only for an IPv4
+// socket; a dual-stack socket takes both). The address rules are applied by the caller.
+func boundAddrs(local netip.AddrPort, host []netip.Addr) []netip.AddrPort {
+	if !local.IsValid() || local.Port() == 0 {
+		return nil
+	}
+	if !local.Addr().IsUnspecified() {
+		return []netip.AddrPort{local}
+	}
+	v4Only := local.Addr().Is4()
+	var out []netip.AddrPort
+	for _, ip := range host {
+		ip = ip.Unmap()
+		if !ip.IsValid() || (v4Only && !ip.Is4()) {
+			continue
+		}
+		out = append(out, netip.AddrPortFrom(ip, local.Port()))
+	}
+	return out
 }
 
 func removeAddr(list []netip.AddrPort, a netip.AddrPort) []netip.AddrPort {
