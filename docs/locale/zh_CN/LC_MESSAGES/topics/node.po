@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ANet 0.3\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 21:55+0000\n"
+"POT-Creation-Date: 2026-12-13 03:41+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -132,7 +132,7 @@ msgstr "节点进程的退出状态："
 msgid "Status"
 msgstr "状态"
 
-#: ../../topics/node.rst:69 ../../topics/node.rst:178
+#: ../../topics/node.rst:69 ../../topics/node.rst:180
 msgid "Meaning"
 msgstr "含义"
 
@@ -142,39 +142,44 @@ msgstr ""
 
 #: ../../topics/node.rst:71
 msgid ""
-"Normal end: ``anet stop --all``, the last identity stopped on request, or"
-" a termination signal. Not restarted."
-msgstr "正常结束：``anet stop --all``、最后一个身份按请求停止，或收到终止信号。不重新启动。"
+"Normal end: ``anet stop --all``, the last identity stopped on request "
+"(through the node, or on its own control API with ``POST /shutdown``, as "
+"ANet Inbox and ANet Local stop it, also while it is still starting), or a"
+" termination signal (``SIGINT``, ``SIGTERM``). Not restarted."
+msgstr ""
+"正常结束：``anet stop --all``；最后一个身份按请求停止（通过节点，或在其自身控制 API 上通过 ``POST /shut"
+"down`` 停止，ANet Inbox 和 ANet Local 即以此方式停止身份，身份仍在启动时亦然）；或收到终止信号（``SIGIN"
+"T``、``SIGTERM``）。不重新启动。"
 
-#: ../../topics/node.rst:73
+#: ../../topics/node.rst:75
 msgid "``2``"
 msgstr ""
 
-#: ../../topics/node.rst:74
+#: ../../topics/node.rst:76
 msgid "Go fatal error. Restarted."
 msgstr "Go 致命错误。重新启动。"
 
-#: ../../topics/node.rst:75
+#: ../../topics/node.rst:77
 msgid "``3``"
 msgstr ""
 
-#: ../../topics/node.rst:76
+#: ../../topics/node.rst:78
 msgid "The last running identity failed. Restarted."
 msgstr "最后一个运行中的身份失败。重新启动。"
 
-#: ../../topics/node.rst:77
+#: ../../topics/node.rst:79
 msgid "``70``"
 msgstr ""
 
-#: ../../topics/node.rst:78
+#: ../../topics/node.rst:80
 msgid "Panic in the node layer. Restarted."
 msgstr "节点层 panic。重新启动。"
 
-#: ../../topics/node.rst:79
+#: ../../topics/node.rst:81
 msgid "``78``"
 msgstr ""
 
-#: ../../topics/node.rst:80
+#: ../../topics/node.rst:82
 msgid ""
 "Configuration refused (``node.json``, or every identity refused its "
 "``config.json`` or data directory). Not restarted: a restart would be "
@@ -183,29 +188,29 @@ msgstr ""
 "配置被拒绝（``node.json``，或所有身份都拒绝了各自的 ``config.json`` "
 "或数据目录）。不重新启动：重新启动会以同样的原因被拒绝。"
 
-#: ../../topics/node.rst:86
+#: ../../topics/node.rst:88
 msgid "Service manager"
 msgstr "服务管理器"
 
-#: ../../topics/node.rst:88
+#: ../../topics/node.rst:90
 msgid ""
 "``anet up`` starts the node of a home under the platform's service "
 "manager, which restarts it after a failure only:"
 msgstr "``anet up`` 在平台的服务管理器下启动主目录的节点，服务管理器仅在失败后重新启动节点："
 
-#: ../../topics/node.rst:95
+#: ../../topics/node.rst:97
 msgid "Platform"
 msgstr "平台"
 
-#: ../../topics/node.rst:96
+#: ../../topics/node.rst:98
 msgid "Arrangement"
 msgstr "安排"
 
-#: ../../topics/node.rst:97
+#: ../../topics/node.rst:99
 msgid "Linux"
 msgstr ""
 
-#: ../../topics/node.rst:98
+#: ../../topics/node.rst:100
 msgid ""
 "A transient systemd user unit (``systemd-run --user``) named ``anet-"
 "node`` for ``~/.anet`` and ``anet-node-<hash>`` for any other home, with "
@@ -220,11 +225,11 @@ msgstr ""
 " 10 次，在 anet 主目录中运行。节点结束后单元即被移除。其标准输出和标准错误记录在日志中（``journalctl --user -u "
 "anet-node``）。"
 
-#: ../../topics/node.rst:105
+#: ../../topics/node.rst:107
 msgid "macOS"
 msgstr ""
 
-#: ../../topics/node.rst:106
+#: ../../topics/node.rst:108
 #, python-brace-format
 msgid ""
 "A launchd agent ``org.anet0.<service name>`` loaded for the login "
@@ -236,11 +241,11 @@ msgstr ""
 "{SuccessfulExit = false}`` 和 ``ThrottleInterval = 10``。其属性列表保存在 "
 "``<home>/node/launchd.plist``。登录时不会自动启动该代理。"
 
-#: ../../topics/node.rst:110
+#: ../../topics/node.rst:112
 msgid "Windows"
 msgstr ""
 
-#: ../../topics/node.rst:111
+#: ../../topics/node.rst:113
 msgid ""
 "A scheduled task ``\\ANet\\<service name>`` without a trigger, whose "
 "action is a restarting parent process (``anet daemon --restart-on-"
@@ -251,7 +256,7 @@ msgstr ""
 "--restart-on-failure``）：节点以 78 以外的非零状态结束后，它重新启动节点，最多每 10 秒一次；节点以状态 0 "
 "结束时，它也随之结束。"
 
-#: ../../topics/node.rst:117
+#: ../../topics/node.rst:119
 msgid ""
 "A service manager keeps the values of the environment variables it is "
 "given: systemd in the transient unit file under "
@@ -271,15 +276,17 @@ msgid ""
 "check ``node.service``."
 msgstr ""
 "服务管理器会保存传给它的环境变量的值：systemd 保存在 ``/run/user/<uid>/systemd/transient/`` "
-"下的临时单元文件中（``systemctl --user show`` 也会显示），launchd 保存在属性列表中。因此节点只获得一组固定"
-"的变量：``PATH``、``HOME``、``USER``、``LOGNAME``、区域设置变量、``TZ``、``TMPDIR``、各 "
-"``XDG_*`` 目录、``SSL_CERT_FILE``、``SSL_CERT_DIR``、代理变量和 ``ANET_LANG``，以及"
-"指明主目录的 ``ANET_HOME``。代理变量可能携带代理的凭据；之所以仍然传递，是因为否则节点无法经由该代理访问 Hub。``ANET"
-"_SERVICE_ENV`` 以逗号分隔列出其他变量，供从环境变量读取模型服务密钥的智能体使用；这些变量的值同样由服务管理器保存。保存在文件"
-"或 ``config.json`` 中的密钥不受影响。节点在每次启动时将以此方式获得的变量名称（绝不包括其值）写入 ``node/node."
-"log``，``anet doctor`` 在检查项 ``node.service`` 中显示这些名称。"
+"下的临时单元文件中（``systemctl --user show`` 也会显示），launchd "
+"保存在属性列表中。因此节点只获得一组固定的变量：``PATH``、``HOME``、``USER``、``LOGNAME``、区域设置变量、``TZ``、``TMPDIR``、各"
+" ``XDG_*`` 目录、``SSL_CERT_FILE``、``SSL_CERT_DIR``、代理变量和 "
+"``ANET_LANG``，以及指明主目录的 "
+"``ANET_HOME``。代理变量可能携带代理的凭据；之所以仍然传递，是因为否则节点无法经由该代理访问 "
+"Hub。``ANET_SERVICE_ENV`` "
+"以逗号分隔列出其他变量，供从环境变量读取模型服务密钥的智能体使用；这些变量的值同样由服务管理器保存。保存在文件或 ``config.json`` "
+"中的密钥不受影响。节点在每次启动时将以此方式获得的变量名称（绝不包括其值）写入 ``node/node.log``，``anet doctor``"
+" 在检查项 ``node.service`` 中显示这些名称。"
 
-#: ../../topics/node.rst:132
+#: ../../topics/node.rst:134
 msgid ""
 "The node is started without a service manager, as a detached process, "
 "when the service manager is not available (no user session of systemd, "
@@ -294,13 +301,13 @@ msgstr ""
 "``node.service`` 检查项中报告这一安排。``ANET_SUPERVISOR`` 也可以明确指定 "
 "``systemd``、``launchd`` 或 ``schtasks``。"
 
-#: ../../topics/node.rst:139
+#: ../../topics/node.rst:141
 msgid ""
 "``anet uninstall`` stops the node and takes it off the service manager "
 "(it unloads the launchd agent and deletes the scheduled task)."
 msgstr "``anet uninstall`` 停止节点并将其从服务管理器中移除（卸载 launchd 代理并删除计划任务）。"
 
-#: ../../topics/node.rst:142
+#: ../../topics/node.rst:144
 msgid ""
 "``anet daemon`` runs the node in the foreground, for a service unit "
 "written by the operator; such a unit should restart on failure and not "
@@ -309,11 +316,11 @@ msgstr ""
 "``anet daemon`` 在前台运行节点，供运营人员自行编写的服务单元使用；这样的单元应在失败后重新启动，而在状态 0 或 78 "
 "之后不重新启动。"
 
-#: ../../topics/node.rst:148
+#: ../../topics/node.rst:150
 msgid "``node.json``"
 msgstr ""
 
-#: ../../topics/node.rst:150
+#: ../../topics/node.rst:152
 msgid ""
 "``<home>/node/node.json`` configures the node. It is written with "
 "defaults at the first start; an operator may edit it while the node is "
@@ -322,15 +329,15 @@ msgstr ""
 "``<home>/node/node.json`` "
 "配置节点。节点首次启动时以缺省值写出该文件；运营人员可以在节点停止期间编辑它。出现未知的键时拒绝启动，每个键对应一句说明。"
 
-#: ../../topics/node.rst:177
+#: ../../topics/node.rst:179
 msgid "Key"
 msgstr "键"
 
-#: ../../topics/node.rst:179
+#: ../../topics/node.rst:181
 msgid "``control_addr``"
 msgstr ""
 
-#: ../../topics/node.rst:180
+#: ../../topics/node.rst:182
 msgid ""
 "The node control API, loopback only. When the port is taken, the node "
 "binds the next free port below it (down to 39710). The node writes the "
@@ -342,37 +349,37 @@ msgstr ""
 "``node.json``；客户端只从这个文件读取地址，并且只在 ``node.lock`` "
 "被持有期间读取，因此过时的文件绝不会把令牌引向其他进程。"
 
-#: ../../topics/node.rst:185
+#: ../../topics/node.rst:187
 msgid "``identities``"
 msgstr ""
 
-#: ../../topics/node.rst:186
+#: ../../topics/node.rst:188
 msgid ""
 "``\"all\"`` or a list of identity names that the node starts with ``anet "
 "up --all`` and after a restart by the service manager."
 msgstr "``\"all\"`` 或一组身份名：``anet up --all`` 以及服务管理器重新启动之后，节点启动这些身份。"
 
-#: ../../topics/node.rst:188
+#: ../../topics/node.rst:190
 msgid "``hubs.prefer``, ``hubs.exclude``"
 msgstr ""
 
-#: ../../topics/node.rst:189
+#: ../../topics/node.rst:191
 msgid "Hub URLs (``https`` origins) the hub pool prefers or never uses."
 msgstr "hub 池优先使用或从不使用的 hub URL（``https`` 源）。"
 
-#: ../../topics/node.rst:190
+#: ../../topics/node.rst:192
 msgid "``push.enabled``"
 msgstr ""
 
-#: ../../topics/node.rst:191
+#: ../../topics/node.rst:193
 msgid "Push connections to the hubs."
 msgstr "到各 hub 的推送连接。"
 
-#: ../../topics/node.rst:192
+#: ../../topics/node.rst:194
 msgid "``peer.*``"
 msgstr ""
 
-#: ../../topics/node.rst:193
+#: ../../topics/node.rst:195
 msgid ""
 "The peer-to-peer endpoint. ``peer.port`` is chosen at random in "
 "49152-65535 at the first start and written back. ``peer.enabled: false`` "
@@ -381,7 +388,7 @@ msgstr ""
 "点对点端点。``peer.port`` 在首次启动时于 49152-65535 范围内随机选定并写回。``peer.enabled: "
 "false`` 关闭直接投递；此后投递始终经由 hub。"
 
-#: ../../topics/node.rst:198
+#: ../../topics/node.rst:200
 msgid ""
 "The node directory also holds ``node.lock``, ``control_token.txt`` (mode "
 "``0600``), ``peer.key`` (the device's endpoint key, mode ``0600``) and "
@@ -390,11 +397,11 @@ msgstr ""
 "节点目录中还有 ``node.lock``、``control_token.txt``\\ （权限 "
 "``0600``）、``peer.key``\\ （设备的端点密钥，权限 ``0600``）和 ``node.log``。"
 
-#: ../../topics/node.rst:204
+#: ../../topics/node.rst:206
 msgid "Node control API"
 msgstr "节点控制接口"
 
-#: ../../topics/node.rst:206
+#: ../../topics/node.rst:208
 msgid ""
 "The node control API listens on ``control_addr`` and requires "
 "``Authorization: Bearer <node/control_token.txt>``. It applies the "
@@ -415,98 +422,98 @@ msgstr ""
 "且不含未知成员（400）。``GET /ping`` 应答 ``internal/localpeer`` "
 "的监听者证明；客户端在发送令牌之前先验证监听者。"
 
-#: ../../topics/node.rst:220
+#: ../../topics/node.rst:222
 msgid "Route"
 msgstr "路由"
 
-#: ../../topics/node.rst:221
+#: ../../topics/node.rst:223
 msgid "Body"
 msgstr "请求体"
 
-#: ../../topics/node.rst:222
+#: ../../topics/node.rst:224
 msgid "Answer"
 msgstr "应答"
 
-#: ../../topics/node.rst:223
+#: ../../topics/node.rst:225
 msgid "``POST /node/status``"
 msgstr ""
 
-#: ../../topics/node.rst:224 ../../topics/node.rst:240
-#: ../../topics/node.rst:243
+#: ../../topics/node.rst:226 ../../topics/node.rst:242
+#: ../../topics/node.rst:245
 #, python-brace-format
 msgid "``{}``"
 msgstr ""
 
-#: ../../topics/node.rst:225
+#: ../../topics/node.rst:227
 msgid ""
 "Version, PID, start time, home, service manager, hosted identities (name,"
 " AID, state, control address, reason, recorded panics), hub pool and peer"
 " endpoint."
 msgstr "版本、PID、启动时间、主目录、服务管理器、被承载的身份（名称、AID、状态、控制地址、原因、记录的 panic）、hub 池和点对点端点。"
 
-#: ../../topics/node.rst:228
+#: ../../topics/node.rst:230
 msgid "``POST /node/identities/start``"
 msgstr ""
 
-#: ../../topics/node.rst:229 ../../topics/node.rst:233
+#: ../../topics/node.rst:231 ../../topics/node.rst:235
 #, python-brace-format
 msgid "``{\"name\"}``"
 msgstr ""
 
-#: ../../topics/node.rst:230
+#: ../../topics/node.rst:232
 msgid ""
 "Starts a hosted identity; idempotent. The identity must exist (the API "
 "does not create identities)."
 msgstr "启动一个被承载的身份；可重复调用。该身份必须已经存在（此接口不创建身份）。"
 
-#: ../../topics/node.rst:232
+#: ../../topics/node.rst:234
 msgid "``POST /node/identities/stop``"
 msgstr ""
 
-#: ../../topics/node.rst:234
+#: ../../topics/node.rst:236
 msgid ""
 "Stops it and answers when it has closed; ``node_exiting`` is true when it"
 " was the last running identity."
 msgstr "停止该身份，并在其关闭后应答；它是最后一个运行中的身份时，``node_exiting`` 为真。"
 
-#: ../../topics/node.rst:236
+#: ../../topics/node.rst:238
 msgid "``POST /node/hubs``"
 msgstr ""
 
-#: ../../topics/node.rst:237
+#: ../../topics/node.rst:239
 #, python-brace-format
 msgid "``{\"refresh\": bool}``"
 msgstr ""
 
-#: ../../topics/node.rst:238
+#: ../../topics/node.rst:240
 msgid "Hub pool and roster state."
 msgstr "hub 池与名册的状态。"
 
-#: ../../topics/node.rst:239
+#: ../../topics/node.rst:241
 msgid "``POST /node/peer``"
 msgstr ""
 
-#: ../../topics/node.rst:241
+#: ../../topics/node.rst:243
 msgid "Endpoint ID, relay, connections and counters."
 msgstr "端点 ID、中继、连接和计数器。"
 
-#: ../../topics/node.rst:242
+#: ../../topics/node.rst:244
 msgid "``POST /node/shutdown``"
 msgstr ""
 
-#: ../../topics/node.rst:244
+#: ../../topics/node.rst:246
 msgid "Stops every identity, then the node."
 msgstr "停止所有身份，然后停止节点。"
 
-#: ../../topics/node.rst:248
+#: ../../topics/node.rst:250
 msgid "Commands"
 msgstr "命令"
 
-#: ../../topics/node.rst:250
+#: ../../topics/node.rst:252
 msgid "``anet up [name] [--all]``"
 msgstr ""
 
-#: ../../topics/node.rst:251
+#: ../../topics/node.rst:253
 msgid ""
 "Starts the node of the selected home if it is not running, then asks it "
 "to start the identity (``--all``: every enabled identity). A new identity"
@@ -516,31 +523,31 @@ msgstr ""
 "所选主目录的节点未运行时先启动节点，然后请节点启动该身份（``--all``：所有已启用的身份）。与以前一样，新身份在首次使用时创建。``ANET_DATA_DIR``"
 " 指向主目录根时，它在该主目录的节点中启动缺省身份。"
 
-#: ../../topics/node.rst:256
+#: ../../topics/node.rst:258
 msgid "``anet stop [name] [--all]``"
 msgstr ""
 
-#: ../../topics/node.rst:257
+#: ../../topics/node.rst:259
 msgid ""
 "Stops the identity inside the node and returns when it has closed; the "
 "node ends with its last identity. ``--all`` stops the node."
 msgstr "在节点中停止该身份，并在其关闭后返回；节点随最后一个身份结束。``--all`` 停止节点。"
 
-#: ../../topics/node.rst:260
+#: ../../topics/node.rst:262
 msgid "``anet daemon [--all]``"
 msgstr ""
 
-#: ../../topics/node.rst:261
+#: ../../topics/node.rst:263
 msgid ""
 "Runs the node in the foreground with the selected identity, or every "
 "enabled one with ``--all``."
 msgstr "在前台运行节点，承载所选身份；使用 ``--all`` 时承载所有已启用的身份。"
 
-#: ../../topics/node.rst:264
+#: ../../topics/node.rst:266
 msgid "``anet status --json``"
 msgstr ""
 
-#: ../../topics/node.rst:265
+#: ../../topics/node.rst:267
 msgid ""
 "Keeps every member it had and adds ``node`` (PID and hosted identities), "
 "``hubs`` (the identity's mailbox hubs with role and state) and ``peer`` "
@@ -549,19 +556,19 @@ msgstr ""
 "保留原有的全部成员，并增加 ``node``\\ （PID 和被承载的身份）、``hubs``\\ （该身份的邮箱 hub 及其角色和状态）和 "
 "``peer``\\ （是否启用、状态、端点 ID、中继、打开的连接）。"
 
-#: ../../topics/node.rst:269
+#: ../../topics/node.rst:271
 msgid "``anet node status|hubs [--refresh]|peer [--json]``"
 msgstr ""
 
-#: ../../topics/node.rst:270
+#: ../../topics/node.rst:272
 msgid "The node control routes."
 msgstr "节点控制接口的各路由。"
 
-#: ../../topics/node.rst:272
+#: ../../topics/node.rst:274
 msgid "``anet doctor``"
 msgstr ""
 
-#: ../../topics/node.rst:273
+#: ../../topics/node.rst:275
 msgid ""
 "Adds the checks ``node.config``, ``node.running``, ``node.service`` and "
 "``node.identity.<name>`` for an identity that failed."
@@ -569,11 +576,11 @@ msgstr ""
 "增加检查项 ``node.config``、``node.running``、``node.service``，以及针对失败身份的 "
 "``node.identity.<name>``。"
 
-#: ../../topics/node.rst:278
+#: ../../topics/node.rst:280
 msgid "Logs"
 msgstr "日志"
 
-#: ../../topics/node.rst:280
+#: ../../topics/node.rst:282
 msgid ""
 "``node/node.log`` records the node's own events: start, migration, "
 "identities started, stopped or failed, panics with their stacks, and the "
@@ -583,7 +590,7 @@ msgstr ""
 "``node/node.log`` 记录节点自身的事件：启动、迁移、身份的启动、停止或失败、panic "
 "及其调用栈，以及结束和退出状态。在后台启动的节点，其标准输出和标准错误也写入该文件。"
 
-#: ../../topics/node.rst:285
+#: ../../topics/node.rst:287
 msgid ""
 "Each identity writes to its own ``daemon.log`` in its own data directory "
 "(the node root for the default identity, ``ids/<name>`` for a named one, "
@@ -596,11 +603,11 @@ msgstr ""
 "``ids/<name>``，独立节点为独立数据目录）：其中包括该身份的守护进程及其模块的日志、它何时在节点中启动，以及为何被停止。任何身份的日志行都不会写入其他身份的日志。``anet"
 " logs`` 显示所选身份（``--id`` 或 ``ANET_ID``）的日志。"
 
-#: ../../topics/node.rst:294
+#: ../../topics/node.rst:296
 msgid "Migration from 0.3.x"
 msgstr "从 0.3.x 迁移"
 
-#: ../../topics/node.rst:296
+#: ../../topics/node.rst:298
 msgid ""
 "The first start of the node in a home (``anet up`` or ``anet daemon``) "
 "migrates it; the steps run at every start and are idempotent, so an "
@@ -609,7 +616,7 @@ msgstr ""
 "节点在某个主目录中首次启动（``anet up`` 或 ``anet "
 "daemon``）时迁移该主目录；各步骤在每次启动时都会执行且具有幂等性，因此中断的迁移会在下次启动时继续。"
 
-#: ../../topics/node.rst:300
+#: ../../topics/node.rst:302
 msgid ""
 "For each identity of the home whose data directory is held by a running "
 "0.3.x daemon, the node asks that daemon to stop (``POST /shutdown`` with "
@@ -619,7 +626,7 @@ msgstr ""
 "对于主目录中数据目录被正在运行的 0.3.x 守护进程持有的每个身份，节点请该守护进程停止（在完成监听者检查后，用其令牌发送 ``POST "
 "/shutdown``），并为其数据锁最多等待 20 秒。原先在运行的身份随后在节点中启动。"
 
-#: ../../topics/node.rst:304
+#: ../../topics/node.rst:306
 msgid ""
 "Each identity's ``config.json`` loses ``modules.p2p.socket``, "
 "``advertise``, ``lan`` and ``dial_timeout_ms`` (and ``modules.p2p`` when "
@@ -633,13 +640,13 @@ msgstr ""
 "``config.json.v03``，只保存一次。其他内容不变：成员顺序，以及 ANet Inbox 和 ANet Local "
 "编辑的部分（``modules.service``、``inbound``）都保持原样。"
 
-#: ../../topics/node.rst:310
+#: ../../topics/node.rst:312
 msgid ""
 "The node directory is created with ``node.json`` defaults, the control "
 "token and a new ``peer.key``."
 msgstr "节点目录随 ``node.json`` 缺省值、控制令牌和新的 ``peer.key`` 一起创建。"
 
-#: ../../topics/node.rst:313
+#: ../../topics/node.rst:315
 msgid ""
 "No identity data (KEL, keys, interactions) changes. Downgrading to 0.3.x "
 "is not supported; ``config.json.v03`` allows the earlier configuration to"
@@ -665,4 +672,10 @@ msgstr "身份数据（KEL、密钥、交互记录）均不改变。不支持降
 #~ "及其调用栈，以及结束和退出状态。进程的标准日志仍是节点根目录（缺省身份的数据目录，或独立数据目录）中的 "
 #~ "``daemon.log``，因此 ``anet logs`` 的显示与以前相同。具名身份自己的 "
 #~ "``daemon.log`` 记录它何时在节点中启动、为何被停止，以及进程日志的位置。"
+
+#~ msgid ""
+#~ "Normal end: ``anet stop --all``, the "
+#~ "last identity stopped on request, or "
+#~ "a termination signal. Not restarted."
+#~ msgstr "正常结束：``anet stop --all``、最后一个身份按请求停止，或收到终止信号。不重新启动。"
 

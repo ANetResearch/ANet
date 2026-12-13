@@ -87,6 +87,10 @@ var beforeMigrate func(n *Node)
 // identityStartHook, set by tests, runs first in every identity start, under its recovery.
 var identityStartHook func(name string)
 
+// identityReadyHook, set by tests, holds back the node's view of a started identity's answer while
+// it returns false.
+var identityReadyHook func(name string) bool
+
 // Node is one running node process.
 type Node struct {
 	l          Layout
@@ -295,9 +299,14 @@ func (n *Node) run(ctx context.Context) (int, error) {
 		n.opts.Ready(n)
 	}
 	if !n.anyRunning() {
+		// A failure is restarted by the service manager; a refused configuration and identities
+		// that were all stopped cleanly (on request, while they started) are not (3.5.1).
 		code := ExitFailed
-		if n.allRefusedForConfig() {
+		switch {
+		case n.allRefusedForConfig():
 			code = ExitConfig
+		case !n.anyFailed():
+			code = ExitOK
 		}
 		n.logf("node: no identity is running; the node ends")
 		n.shutdown(code)
@@ -419,6 +428,21 @@ func (n *Node) anyRunning() bool {
 		s := h.state
 		h.mu.Unlock()
 		if s == StateRunning || s == StateStarting {
+			return true
+		}
+	}
+	return false
+}
+
+// anyFailed reports whether a hosted identity is in the state failed.
+func (n *Node) anyFailed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, h := range n.ids {
+		h.mu.Lock()
+		s := h.state
+		h.mu.Unlock()
+		if s == StateFailed {
 			return true
 		}
 	}
@@ -600,15 +624,22 @@ func (n *Node) startIdentity(h *hosted, owner *identityOwner, idctx context.Cont
 		select {
 		case <-ended:
 			h.mu.Lock()
-			why := h.reason
+			why, state := h.reason, h.state
 			h.mu.Unlock()
+			// Stopped on request before the node saw it answer: a client that waited for the
+			// identity's own /status and then sent its /shutdown (ANet Inbox, a harness). That is
+			// a clean stop, not a failed start.
+			if state == StateStopped {
+				n.logf("node: %s was stopped while it started", h.name)
+				return nil
+			}
 			if why == "" {
 				why = "the identity's control API ended at once"
 			}
 			return &StartError{Name: h.name, Code: "failed", Sentences: []string{why}}
 		default:
 		}
-		if identityAnswers(dl) {
+		if (identityReadyHook == nil || identityReadyHook(h.name)) && identityAnswers(dl) {
 			h.mu.Lock()
 			if h.state == StateStarting {
 				h.state, h.since, h.ran = StateRunning, time.Now(), true
@@ -682,7 +713,7 @@ func (n *Node) runIdentity(h *hosted, d *daemon.Daemon, ctx context.Context, end
 	if closeErr != nil {
 		n.logf("node: %s close: %v", h.name, oneLine(closeErr))
 	}
-	state, reason, byRequest := h.state, h.reason, h.stopped
+	state, reason := h.state, h.reason
 	wasRunning := h.ran
 	h.mu.Unlock()
 	close(ended)
@@ -692,12 +723,16 @@ func (n *Node) runIdentity(h *hosted, d *daemon.Daemon, ctx context.Context, end
 	} else {
 		n.logf("node: %s stopped", h.name)
 	}
-	// The node ends when no identity runs (3.5.4): with a failure status when a failure ended
-	// the last one, so that the service manager starts it again. An identity that failed while
-	// it started is the start's business (run, or the caller of the control API).
+	// The node ends when no identity runs (3.5.4): with a failure status only when a failure
+	// ended the last one (a panic, a control API that ended with an error, a close that did not
+	// finish), so that the service manager starts it again; every clean end is 0 and is not
+	// restarted (3.5.1). A clean end is also the identity's own: POST /shutdown on its control
+	// API, as ANet Inbox, ANet Local and anet 0.3.x stop it, ends its control API without a node
+	// request, and was taken for a failure (status 3). An identity that failed while it started
+	// is the start's business (run, or the caller of the control API).
 	if wasRunning && !n.anyRunning() {
 		code := ExitOK
-		if !byRequest {
+		if state == StateFailed {
 			code = ExitFailed
 		}
 		n.shutdown(code)
