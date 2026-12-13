@@ -15,9 +15,9 @@ require (
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/bwesterb/go-ristretto v1.2.4 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
-	filippo.io/edwards25519 v1.2.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 )
 
