@@ -254,6 +254,10 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /v4/hubs", h.hHubs)
 	mux.HandleFunc("POST /v4/mailbox/standby", h.hStandby)
 	mux.HandleFunc("POST /v4/mailbox/standby:leave", h.hStandbyLeave)
+	mux.HandleFunc("GET /hub/kels", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"hubs": []any{}}) })
+	mux.HandleFunc("GET /x402/issuance/head", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"seq": 1, "id": "head-1"})
+	})
 	mux.HandleFunc("POST /agents/{aid}/keys", h.hKeys)
 	mux.HandleFunc("POST /agents/kel:push", h.hKELPush)
 	mux.HandleFunc("POST /mailbox/revoke", h.hRevoke)

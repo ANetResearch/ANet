@@ -52,6 +52,8 @@ func answerLimit(route string) int64 {
 		return maxPollAnswer
 	case "/v4/hubs":
 		return maxHubsAnswer
+	case "/hub/kels":
+		return 4 << 20 // up to 256 hub key histories
 	}
 	return maxSmallAnswer
 }

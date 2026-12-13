@@ -50,6 +50,7 @@ type Pool struct {
 	detachCtx    context.Context
 	detachCancel context.CancelFunc
 	detaching    sync.WaitGroup
+	shared       sharedAnswers // anonymous answers every identity at a hub shares
 
 	mu      sync.Mutex
 	started bool
