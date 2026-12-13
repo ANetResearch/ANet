@@ -109,6 +109,8 @@ type Node struct {
 	peerKey    ed25519.PrivateKey // guarded by peerMu once the node runs
 	peerMu     sync.RWMutex       // peer and peerKey: replaced by a rotation of the peer key
 	rotateMu   sync.Mutex         // one rotation at a time
+	relayMu    sync.Mutex         // relaysSet
+	relaysSet  string             // the relay map last given to the peer stack (relaysKey)
 	tokens     atomic.Value       // nodesvc.PeerTokens, set once the token client runs
 	peerState  atomic.Value       // string: off, unavailable, failed, running (read by the services' goroutines)
 	ctx        context.Context    // the node layer's goroutines belong to nodeOwner
@@ -292,8 +294,8 @@ func (n *Node) run(ctx context.Context) (int, error) {
 		Dir: n.l.Dir(), Prefer: n.cfg.Hubs.Prefer, Exclude: n.cfg.Hubs.Exclude, Push: n.cfg.Push.Enabled,
 		UserAgent: "anet/" + version.V, Logf: n.logf,
 		Events: func(e nodesvc.HubEvent) {
-			if p := n.peerNow(); e.Kind == nodesvc.RelaysChanged && p != nil && n.peerStateNow() == "running" {
-				p.SetRelays(n.hubs.Relays(), homeRelay(n.hubs.Relays()))
+			if e.Kind == nodesvc.RelaysChanged {
+				n.syncRelays()
 			}
 		},
 	}); err != nil {

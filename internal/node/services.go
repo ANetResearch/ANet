@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base32"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -98,6 +99,9 @@ func (n *Node) startPeer() {
 		return
 	}
 	relays := n.hubs.Relays()
+	n.relayMu.Lock()
+	n.relaysSet = relaysKey(relays)
+	n.relayMu.Unlock()
 	err := peer.Start(n.ctx, nodesvc.PeerConfig{
 		Key: key, Relays: relays, HomeRelay: homeRelay(relays), Port: n.cfg.Peer.Port,
 		IPv6: n.cfg.Peer.IPv6, LAN: n.cfg.Peer.LAN, PortMap: n.cfg.Peer.PortMap,
@@ -156,6 +160,35 @@ func (n *Node) spoolDir(to string) string {
 		}
 	}
 	return ""
+}
+
+// syncRelays gives the running peer stack the pool's relays when they differ from what it was
+// last given (4.1.3). The pool announces a roster change (RelaysChanged); the relays also follow
+// the hosted identities' mailbox hubs (an identity attached, a standby chosen), which the locator
+// watch catches on its next tick.
+func (n *Node) syncRelays() {
+	p := n.peerNow()
+	if p == nil || n.peerStateNow() != "running" {
+		return
+	}
+	rs := n.hubs.Relays()
+	k := relaysKey(rs)
+	n.relayMu.Lock()
+	same := k == n.relaysSet
+	n.relaysSet = k
+	n.relayMu.Unlock()
+	if !same {
+		p.SetRelays(rs, homeRelay(rs))
+	}
+}
+
+// relaysKey is a relay list as one comparable string.
+func relaysKey(rs []nodesvc.Relay) string {
+	var b strings.Builder
+	for _, r := range rs {
+		fmt.Fprintf(&b, "%s|%s|%d|%t\n", r.URL, r.Hub, r.QADPort, r.Home)
+	}
+	return b.String()
 }
 
 // rosterRelay reports whether u is a relay of the held roster, when the hub pool can say (D2); a

@@ -119,6 +119,7 @@ func (n *Node) watchLocator(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		n.syncRelays()
 		p := n.peerNow()
 		if p == nil || n.peerStateNow() != "running" {
 			continue

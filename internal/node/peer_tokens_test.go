@@ -242,3 +242,57 @@ func TestLocatorWatchNotifies(t *testing.T) {
 		t.Fatal("notified without a change")
 	}
 }
+
+// relayPool is a hub pool whose relays a test changes.
+type relayPool struct {
+	nodesvc.UnavailableHubPool
+	mu     sync.Mutex
+	relays []nodesvc.Relay
+}
+
+func (p *relayPool) Relays() []nodesvc.Relay {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]nodesvc.Relay(nil), p.relays...)
+}
+
+// relayStack records the relay maps it is given.
+type relayStack struct {
+	stubPeerStack
+	set chan string
+}
+
+func (s *relayStack) SetRelays(rs []nodesvc.Relay, home string) { s.set <- home }
+
+// The peer stack follows the pool's relays: a change the pool did not announce (an identity
+// attached, a standby chosen) reaches it at the locator watch's next tick, once; an unchanged list
+// is not given again.
+func TestPeerStackFollowsThePoolsRelays(t *testing.T) {
+	old := locatorEvery
+	locatorEvery = 20 * time.Millisecond
+	defer func() { locatorEvery = old }()
+	l := testHome(t, "default")
+	pool := &relayPool{relays: []nodesvc.Relay{{URL: "https://a.test/", Home: true}}}
+	st := &relayStack{stubPeerStack: stubPeerStack{started: make(chan struct{})}, set: make(chan string, 8)}
+	startTestNode(t, Options{Layout: l, Requested: []string{"default"}, Peer: st, Hubs: pool})
+	<-st.started
+	time.Sleep(100 * time.Millisecond)
+	if len(st.set) != 0 {
+		t.Fatalf("relays given again unchanged (%d times)", len(st.set))
+	}
+	pool.mu.Lock()
+	pool.relays = []nodesvc.Relay{{URL: "https://b.test/", Home: true}, {URL: "https://a.test/"}}
+	pool.mu.Unlock()
+	select {
+	case home := <-st.set:
+		if home != "https://b.test/" {
+			t.Fatalf("home relay %q", home)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new relays never reached the peer stack")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if len(st.set) != 0 {
+		t.Fatalf("the same relays given %d more times", len(st.set))
+	}
+}
