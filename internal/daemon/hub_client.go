@@ -739,6 +739,10 @@ func (d *Daemon) moduleHubDo(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != base.Scheme || req.URL.Host != base.Host || !strings.HasPrefix(path, prefix+"/") {
 		return nil, fmt.Errorf("anet: a module's hub request goes to this node's hub %s only", hub)
 	}
+	if resp := d.sharedModuleGet(req, hub, strings.TrimPrefix(path, prefix)); resp != nil {
+		// The supply head every identity at the hub shares (hubpool_shared.go).
+		return resp, nil
+	}
 	resp, err := d.hubTransmit(req, hub, strings.TrimPrefix(path, prefix), -1)
 	if err != nil {
 		return nil, err

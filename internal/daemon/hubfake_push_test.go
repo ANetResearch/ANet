@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -595,4 +598,64 @@ func TestWatch4503FallsBackToRelayStatus(t *testing.T) {
 		defer req.rxStats.mu.Unlock()
 		return req.rxStats.m[cntDAckConfirmedHub] > 0 && req.rxStats.m[cntWatchFallback] > 0
 	})
+}
+
+// Idle cost per node: two identities in one node's hub pool at the same hub read GET /hub/kels
+// and GET /x402/issuance/head once between them; without the pool each reads its own.
+func TestSharedHubReadsOncePerNode(t *testing.T) {
+	srv := newFakeHub(t)
+	enableFakePush(t, srv)
+	ctx := context.Background()
+	pool := startTestPool(t)
+	a := buildPoolDaemon(t, srv.URL, pool)
+	b := buildPoolDaemon(t, srv.URL, pool)
+	for i, d := range []*Daemon{a, b} {
+		if err := d.RegisterWithHub(ctx, srv.URL, fmt.Sprintf("Agent %d", i), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitPool(t, "both attached", func() bool { return a.poolView() != nil && b.poolView() != nil })
+	h := fakeHubAt(t, srv.URL)
+	k0 := h.hubKELReadCount()
+	for _, d := range []*Daemon{a, b} {
+		if _, err := d.syncHubKELs(ctx, 10*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := h.hubKELReadCount() - k0; n != 1 {
+		t.Fatalf("/hub/kels read %d times by two identities of one node", n)
+	}
+	heads := func() int {
+		n := 0
+		for _, r := range hubRequests(t, srv.URL) {
+			if r.path == issuanceHeadPath {
+				n++
+			}
+		}
+		return n
+	}
+	for _, d := range []*Daemon{a, b} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+issuanceHeadPath, nil)
+		resp, err := d.moduleHubDo(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !strings.Contains(string(body), `"head-1"`) {
+			t.Fatalf("the supply head: %d %s", resp.StatusCode, body)
+		}
+	}
+	if n := heads(); n != 1 {
+		t.Fatalf("/x402/issuance/head read %d times by two identities of one node", n)
+	}
+	// Without a pool, each identity reads its own.
+	plain := newPlainTestDaemon(t, srv.URL, false)
+	if err := plain.RegisterWithHub(ctx, srv.URL, "Plain", nil); err != nil {
+		t.Fatal(err)
+	}
+	k1 := h.hubKELReadCount()
+	if _, err := plain.syncHubKELs(ctx, 10*time.Minute); err != nil || h.hubKELReadCount() != k1+1 {
+		t.Fatalf("a daemon without a pool did not read /hub/kels itself (%v)", err)
+	}
 }

@@ -541,16 +541,18 @@ func decodeHubKELs(body []byte) (out []hubKELEntry, skipped int, err error) {
 // syncHubKELs reads this node's hub's /hub/kels and pins every hub KEL it
 // lists by pinHubKEL. It reports whether a pinned KEL changed. Without a
 // hub it does nothing. It does not bound itself: refreshHubKELs and the
-// sync loop do.
-func (d *Daemon) syncHubKELs(ctx context.Context) (bool, error) {
+// sync loop do. The answer is the same for every identity at the hub, so
+// one at most maxAge old that the node's hub pool already holds serves
+// (sharedHubGet).
+func (d *Daemon) syncHubKELs(ctx context.Context, maxAge time.Duration) (bool, error) {
 	hub := strings.TrimRight(d.config().HubURL, "/")
 	if hub == "" || d.ix == nil {
 		return false, nil
 	}
 	cctx, cancel := context.WithTimeout(ctx, hubCallTimeout)
 	defer cancel()
-	var raw json.RawMessage
-	if err := d.hubGet(cctx, hub, hubKELsPath, nil, &raw); err != nil {
+	raw, err := d.sharedHubGet(cctx, hub, hubKELsPath, maxAge)
+	if err != nil {
 		return false, err
 	}
 	entries, skipped, err := decodeHubKELs(raw)
@@ -583,7 +585,7 @@ func (d *Daemon) refreshHubKELs(ctx context.Context) bool {
 		if !d.peers.mayReadHubKELs(now, hubKELRefreshMS) {
 			return false, nil
 		}
-		changed, err := d.syncHubKELs(ctx)
+		changed, err := d.syncHubKELs(ctx, time.Duration(hubKELRefreshMS)*time.Millisecond)
 		if err != nil {
 			d.logOnce("hub-kels-refresh", "anet: reading the hub key histories: %v", err)
 		}
@@ -608,7 +610,7 @@ func (d *Daemon) hubKELSyncLoop(ctx context.Context) {
 			}
 			_, _ = d.peers.hubKELFlights.do("", func() (bool, error) {
 				d.peers.mayReadHubKELs(d.nowMS(), 0)
-				if _, err := d.syncHubKELs(ctx); err != nil {
+				if _, err := d.syncHubKELs(ctx, hubKELSyncEvery.get()); err != nil {
 					d.logOnce("hub-kels-sync", "anet: reading the hub key histories: %v", err)
 				}
 				return false, nil
