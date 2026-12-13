@@ -936,7 +936,7 @@ func (d *Daemon) paidFactsFor(to, ix string, held []interactions.HeldCap) (paidF
 	if ix == "" {
 		return f, role, nil
 	}
-	row, err := d.ix.Get(ix)
+	row, err := d.ix.Head(ix) // the goal of a capability call is its id
 	switch {
 	case errors.Is(err, interactions.ErrNotFound):
 		if p, perr := d.ix.GetPending(ix); perr == nil && p.FromAID == to {

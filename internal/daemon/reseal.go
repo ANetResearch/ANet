@@ -138,7 +138,7 @@ func (d *Daemon) ixKeysForSeal(ix string) (sealIXKeys, error) {
 	if own != nil {
 		out.own = &seal.RK{Suite: own.Suite, Pub: bytes.Clone(own.Pub)}
 	}
-	row, err := d.ix.Get(ix)
+	row, err := d.ix.Head(ix)
 	switch {
 	case errors.Is(err, interactions.ErrNotFound):
 		return out, nil
@@ -231,7 +231,7 @@ func (d *Daemon) sealKeys(ctx context.Context, to, ixID string, refresh bool) (*
 	}
 	now := d.nowMS()
 	pin := ""
-	ix, err := d.ix.Get(ixID)
+	ix, err := d.ix.Head(ixID)
 	switch {
 	case err == nil && ix.Role == interactions.RoleOutbound:
 		pin = interactions.PinOutbound

@@ -1265,7 +1265,7 @@ func (d *Daemon) confirmRowTx(tx *interactions.Tx, row *interactions.OutboxRow, 
 // the message for good, with the note's reason ("" shows as refused).
 func (d *Daemon) applyRefusalTx(tx *interactions.Tx, row *interactions.OutboxRow, n seal.Note) (bool, error) {
 	reason := n.Reason
-	ix, err := tx.Get(row.IX)
+	ix, err := tx.Head(row.IX)
 	if errors.Is(err, interactions.ErrNotFound) || errors.Is(err, interactions.ErrContentGone) {
 		return false, nil
 	}

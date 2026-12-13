@@ -180,3 +180,51 @@ func TestWaitClassNoStatusMessage(t *testing.T) {
 		}
 	}
 }
+
+// Delivery states what Project states, key for key, without the message bodies (connectivity v2
+// 4.4.5): pending with detail, wait, order and give-up time, confirmed, unconfirmed, a terminal task,
+// a peer's message that claims a state, and a task with no message of this node's.
+func TestDeliveryIsWhatProjectStates(t *testing.T) {
+	handed := time.Date(2026, 10, 1, 14, 5, 0, 0, time.UTC)
+	peerMsg := interactions.Message{Seq: 2, SenderAID: peer, Kind: interactions.MsgText, Body: "hello", MsgID: "p1",
+		Metadata: `{"anet.delivery":"confirmed","anet.delivery_wait":"rate_limited"}`}
+	pending := []stored.OutboxMsg{{MsgID: "m3", Detail: a2ashape.DeliveryQueuedAtHub, Wait: "mailbox_full",
+		Delegation: true, Handed: true, HandedAt: handed, Exp: handed.Add(14 * 24 * time.Hour), Ordered: true}}
+	cases := map[string]stored.Source{
+		"pending": dlvSource(interactions.StateSubmitted, ownMsg(1, "m1", `{"anet.delivery":"confirmed"}`), peerMsg, ownMsg(3, "m3", "")),
+		"confirmed": dlvSource(interactions.StateWorking, ownMsg(1, "m1", `{"anet.delivery":"confirmed","anet.delivery_detail":"x"}`)),
+		"unconfirmed": dlvSource(interactions.StateFailed, ownMsg(1, "m1", `{"anet.delivery":"unconfirmed","anet.delivery_detail":"sent"}`)),
+		"peer only":   dlvSource(interactions.StateWorking, peerMsg),
+		"none":        dlvSource(interactions.StateSubmitted),
+		"terminal":    dlvSource(interactions.StateCanceled, ownMsg(3, "m3", "")),
+	}
+	for name, src := range cases {
+		if name == "pending" || name == "terminal" {
+			src.Outbox = pending
+		}
+		opt := stored.Options{NoResponseAfter: 15 * time.Minute}
+		want := map[string]any{}
+		meta := stored.Project(src, opt).Metadata
+		for _, k := range []string{a2ashape.KeyDelivery, a2ashape.KeyDeliveryDetail, a2ashape.KeyDeliveryWait,
+			a2ashape.KeyDeliverySince, a2ashape.KeyDeliveryEndsAt, a2ashape.KeyDeliveryOrdered} {
+			if v, ok := meta[k]; ok {
+				want[k] = v
+			}
+		}
+		for i := range src.Messages {
+			src.Messages[i].Body = ""
+		}
+		got := stored.Delivery(src, opt)
+		if len(got) != len(want) {
+			t.Fatalf("%s: Delivery %v, Project %v", name, got, want)
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Fatalf("%s: Delivery %v, Project %v", name, got, want)
+			}
+		}
+		if name == "pending" && (got[a2ashape.KeyDeliveryOrdered] != true || got[a2ashape.KeyDeliveryEndsAt] == nil) {
+			t.Fatalf("pending: %v", got)
+		}
+	}
+}

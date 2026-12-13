@@ -147,7 +147,7 @@ func (d *Daemon) Watch(ix string) (*interactions.Interaction, <-chan Event, func
 
 // publishState publishes the interaction's current state after a write.
 func (d *Daemon) publishState(ix string) {
-	cur, err := d.ix.Get(ix)
+	cur, err := d.ix.Head(ix)
 	if err != nil {
 		return
 	}

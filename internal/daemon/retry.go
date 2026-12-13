@@ -103,7 +103,7 @@ func (d *Daemon) goneAbandoned(row *interactions.OutboxRow) error {
 	if _, _, err := d.ix.OutboxState(row.ID); !errors.Is(err, interactions.ErrNotFound) {
 		return nil
 	}
-	msg, err := d.ix.MessageByMsgID(row.IX, hex.EncodeToString(row.MID))
+	msg, err := d.ix.MessageHeadByMsgID(row.IX, hex.EncodeToString(row.MID))
 	if err != nil {
 		return nil
 	}
@@ -116,7 +116,7 @@ func (d *Daemon) goneAbandoned(row *interactions.OutboxRow) error {
 	if sent {
 		reason = reasonDeliveryUnconfirmed
 	}
-	if ix, err := d.ix.Get(row.IX); err == nil && ix.ResultMeta != "" {
+	if ix, err := d.ix.Head(row.IX); err == nil && ix.ResultMeta != "" {
 		var rm map[string]any
 		if json.Unmarshal([]byte(ix.ResultMeta), &rm) == nil {
 			if r, ok := rm[a2ashape.KeyReason].(string); ok && r != "" {

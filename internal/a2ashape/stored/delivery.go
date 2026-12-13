@@ -62,6 +62,26 @@ func (p *projector) setDelivery(i int) {
 	}
 }
 
+// Delivery is the task's delivery keys exactly as Project places them on the task's metadata,
+// computed from what they depend on alone: the interaction's peer and state, the messages' senders,
+// ids, times and metadata (their bodies are not read), the queued rows and NoResponseAfter. The
+// delivery event is computed after every send and every confirmation (DLV-S-36); a whole projection
+// there read and decoded a 4 MiB payload each time (connectivity v2 4.4.5).
+func Delivery(src Source, opt Options) map[string]any {
+	m := map[string]any{}
+	if src.Interaction == nil {
+		return m
+	}
+	p := &projector{ix: src.Interaction, msgs: src.Messages, opt: opt, outbox: src.Outbox,
+		metas: make([]map[string]any, len(src.Messages))}
+	for i, msg := range src.Messages {
+		p.metas[i] = a2ashape.DecodeObject([]byte(msg.Metadata))
+		p.setDelivery(i)
+	}
+	p.deliveryMeta(m)
+	return m
+}
+
 // deliveryMeta puts the task's delivery keys in m: those of the latest
 // message this node queued on it (DLV-W-21a), none when there is no such
 // message.
