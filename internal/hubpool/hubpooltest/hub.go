@@ -52,6 +52,8 @@ type Hub struct {
 	RevokedIDs                                 []string
 	// RevokeStatus, when set, answers /mailbox/revoke with it.
 	RevokeStatus int
+	// StandbyStatus, when set, refuses /v4/mailbox/standby with it (reason standby_full).
+	StandbyStatus int
 	// Polls counts the signed polls; WaitPolls those with wait_ms.
 	Polls, WaitPolls int
 }
@@ -439,6 +441,16 @@ func (h *Hub) hHubs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) hStandby(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	st := h.StandbyStatus
+	if st != 0 {
+		h.StandbyPosts++
+	}
+	h.mu.Unlock()
+	if st != 0 {
+		refuse(w, st, "standby_full", 0)
+		return
+	}
 	raw, _ := io.ReadAll(r.Body)
 	var req struct {
 		AID     string `json:"aid"`

@@ -616,7 +616,7 @@ func (c *pushConn) onSubErr(f subErrFrame) {
 	}
 	c.subFailed(cs, f.Reason, retry)
 	if f.Reason == "unknown_aid" && cs.s.role == roleStandby {
-		cs.s.m.wakeStandby()
+		cs.s.m.standbyUnregistered(c.h.key)
 	}
 }
 

@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,6 +57,7 @@ func nodeChecks(add func(id, status, detail, hint string), layout daemon.Layout)
 		}
 	}
 	rosterCheck(add, nl.Dir())
+	standbyQueueCheck(add, filepath.Join(layout.Root, "hubq"))
 	if nl.Standalone {
 		add("node.service", stInfo, "a node of a data directory outside the anet home runs without a service manager", "")
 		return
@@ -108,5 +110,19 @@ func rosterCheck(add func(id, status, detail, hint string), dir string) {
 		add("node.roster", stInfo, "the hub roster is confirmed by one roster hub so far; the node asks a second one every 10 minutes", "")
 	default:
 		add("node.roster", stOK, "the hub roster is held and confirmed by two roster hubs", "")
+	}
+}
+
+// standbyQueueCheck reports revocations a standby hub refused (connectivity v2 3.3.4): they stay
+// pending, and envelopes that hub hands over under the revoked capabilities stay refused.
+func standbyQueueCheck(add func(id, status, detail, hint string), dir string) {
+	refused, err := hubpool.QueueRefusals(dir)
+	if err != nil {
+		add("standby.revocations", stWarn, err.Error(), "")
+		return
+	}
+	for hub, why := range refused {
+		add("standby.revocations", stWarn, "the standby hub "+hub+" refused a revocation ("+why+"); it stays pending and envelopes that hub hands over under the revoked capabilities are refused",
+			"anet hub standby list; replace the standby with anet hub standby remove and add if it keeps refusing")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // Roles of a hub for one identity (3.3.1).
@@ -42,6 +43,33 @@ func (m *member) standbyKeys() []string {
 		out = append(out, s.key)
 	}
 	return out
+}
+
+// registeredStandbyKeys are the standby hubs whose registration the hub accepted: only these are
+// subscribed, so a hub that refused it, or was never sent one, learns nothing of the identity
+// (review L-1).
+func (m *member) registeredStandbyKeys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for _, s := range m.standbys {
+		if st := m.sbState[s.key]; st != nil && st.registered {
+			out = append(out, s.key)
+		}
+	}
+	return out
+}
+
+// standbyUnregistered records that the standby hub at key does not hold the identity's mailbox
+// (unknown_aid): its subscription ends and the registration is sent again.
+func (m *member) standbyUnregistered(key string) {
+	m.mu.Lock()
+	if st := m.sbState[key]; st != nil {
+		st.registered, st.retryAt = false, time.Time{}
+	}
+	m.mu.Unlock()
+	m.wakeStandby()
+	safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
 }
 
 // standbyList is a copy of the standby hubs.

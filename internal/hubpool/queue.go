@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ type queueItem struct {
 	Body   []byte   `json:"body,omitempty"`
 	CapIDs [][]byte `json:"cap_ids,omitempty"`
 	Added  int64    `json:"added"`
+	// Refused is the standby's last permanent refusal of a revocation ("<status> <reason>"),
+	// "" while none: the revocation stays queued and pending (anet doctor reports it).
+	Refused string `json:"refused,omitempty"`
 }
 
 // queueFile is the file of one queue.
@@ -138,7 +142,9 @@ func (m *member) publish(pub nodesvc.Publication) error {
 			m.queues[sb.aid] = q
 		}
 		q.hubKey = sb.key
-		q.add(pub, now)
+		if err := q.add(pub, now); err != nil {
+			errs = append(errs, err)
+		}
 		q.retryAt = time.Time{}
 		if err := q.saveLocked(); err != nil {
 			errs = append(errs, err)
@@ -151,32 +157,66 @@ func (m *member) publish(pub nodesvc.Publication) error {
 
 // add merges pub into the queue: a key set or a KEL replaces a queued one of its kind (only the
 // newest matters), revocations are merged into one item.
-func (q *queue) add(pub nodesvc.Publication, now int64) {
+// errQueueFull: the queue holds maxQueueItems items; the publication was not queued.
+var errQueueFull = errors.New("hubpool: the publication queue of a standby hub is full")
+
+func (q *queue) add(pub nodesvc.Publication, now int64) error {
 	kind := uint8(pub.Kind)
-	for i := range q.items {
-		if q.items[i].Kind != kind {
-			continue
-		}
-		if pub.Kind == nodesvc.PublishRevocations {
-			for _, id := range pub.CapIDs {
-				if !containsID(q.items[i].CapIDs, id) && len(q.items[i].CapIDs) < hubapi.MailboxRevokeMaxIDs {
-					q.items[i].CapIDs = append(q.items[i].CapIDs, append([]byte(nil), id...))
-				}
+	if pub.Kind == nodesvc.PublishRevocations {
+		// Merged into the revocation items, each at most MailboxRevokeMaxIDs ids; a new item
+		// takes what the last one cannot.
+		var rest [][]byte
+		for _, id := range pub.CapIDs {
+			if !q.holdsRevocation(id) {
+				rest = append(rest, id)
 			}
-		} else {
+		}
+		for i := range q.items {
+			if q.items[i].Kind != kind {
+				continue
+			}
+			for len(rest) > 0 && len(q.items[i].CapIDs) < hubapi.MailboxRevokeMaxIDs {
+				q.items[i].CapIDs = append(q.items[i].CapIDs, append([]byte(nil), rest[0]...))
+				rest = rest[1:]
+			}
+		}
+		for len(rest) > 0 {
+			if len(q.items) >= maxQueueItems {
+				return errQueueFull
+			}
+			n := min(len(rest), hubapi.MailboxRevokeMaxIDs)
+			it := queueItem{Kind: kind, Added: now}
+			for _, id := range rest[:n] {
+				it.CapIDs = append(it.CapIDs, append([]byte(nil), id...))
+			}
+			q.items = append(q.items, it)
+			rest = rest[n:]
+		}
+		return nil
+	}
+	for i := range q.items {
+		if q.items[i].Kind == kind {
 			q.items[i].Body = append([]byte(nil), pub.Body...)
 			q.items[i].Added = now
+			q.items[i].Refused = ""
+			return nil
 		}
-		return
 	}
 	if len(q.items) >= maxQueueItems {
-		return
+		return errQueueFull
 	}
-	it := queueItem{Kind: kind, Body: append([]byte(nil), pub.Body...), Added: now}
-	for _, id := range pub.CapIDs {
-		it.CapIDs = append(it.CapIDs, append([]byte(nil), id...))
+	q.items = append(q.items, queueItem{Kind: kind, Body: append([]byte(nil), pub.Body...), Added: now})
+	return nil
+}
+
+// holdsRevocation reports whether a revocation of id is queued.
+func (q *queue) holdsRevocation(id []byte) bool {
+	for _, it := range q.items {
+		if it.Kind == uint8(nodesvc.PublishRevocations) && containsID(it.CapIDs, id) {
+			return true
+		}
 	}
-	q.items = append(q.items, it)
+	return false
 }
 
 func containsID(ids [][]byte, id []byte) bool {
@@ -191,23 +231,32 @@ func containsID(ids [][]byte, id []byte) bool {
 // done removes what was sent: the item, unless a newer publication of its kind replaced it
 // meanwhile; for revocations, the capability ids that were sent.
 func (q *queue) done(sent queueItem) {
+	if sent.Kind == uint8(nodesvc.PublishRevocations) {
+		kept := q.items[:0]
+		for _, it := range q.items {
+			if it.Kind == sent.Kind {
+				ids := make([][]byte, 0, len(it.CapIDs))
+				for _, id := range it.CapIDs {
+					if !containsID(sent.CapIDs, id) {
+						ids = append(ids, id)
+					}
+				}
+				if len(ids) == 0 {
+					continue
+				}
+				it.CapIDs = ids
+			}
+			kept = append(kept, it)
+		}
+		q.items = kept
+		return
+	}
 	for i := range q.items {
 		it := &q.items[i]
 		if it.Kind != sent.Kind {
 			continue
 		}
-		if it.Kind == uint8(nodesvc.PublishRevocations) {
-			kept := make([][]byte, 0, len(it.CapIDs))
-			for _, id := range it.CapIDs {
-				if !containsID(sent.CapIDs, id) {
-					kept = append(kept, id)
-				}
-			}
-			it.CapIDs = kept
-			if len(kept) > 0 {
-				return
-			}
-		} else if !bytes.Equal(it.Body, sent.Body) {
+		if !bytes.Equal(it.Body, sent.Body) {
 			return
 		}
 		q.items = append(q.items[:i], q.items[i+1:]...)
@@ -224,21 +273,19 @@ func (m *member) revocationPending(hubAID string, capID []byte) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.queues[hubAID]
-	if q == nil {
-		return false
-	}
-	for _, it := range q.items {
-		if it.Kind == uint8(nodesvc.PublishRevocations) && containsID(it.CapIDs, capID) {
-			return true
-		}
-	}
-	return false
+	return q != nil && q.holdsRevocation(capID)
 }
 
 // queueStep sends the head of every queue that is due and says how long until the next is due.
-// Queues of hubs that are no longer standbys are dropped.
+// A queue is dropped only when a usable roster is held and its hub is not a standby of the
+// identity any more; without one (a first start, a raised key epoch, an expired roster) every
+// queue is kept, unsent, and still answers revocationPending (review M-2).
 func (m *member) queueStep(now time.Time) time.Duration {
 	wait := time.Hour
+	usable := false
+	if rs := m.p.rosterState(); rs != nil {
+		usable = rs.current() != nil
+	}
 	m.mu.Lock()
 	current := map[string]string{}
 	for _, sb := range m.standbys {
@@ -248,9 +295,11 @@ func (m *member) queueStep(now time.Time) time.Duration {
 	for aid, q := range m.queues {
 		key, ok := current[aid]
 		if !ok {
-			q.items = nil
-			_ = q.saveLocked()
-			delete(m.queues, aid)
+			if usable {
+				q.items = nil
+				_ = q.saveLocked()
+				delete(m.queues, aid)
+			}
 			continue
 		}
 		q.hubKey = key
@@ -278,7 +327,8 @@ func (m *member) queueStep(now time.Time) time.Duration {
 			err := m.sendQueued(q, it)
 			m.mu.Lock()
 			permanent := err != nil && isPermanent(err)
-			if err == nil || permanent {
+			revocation := it.Kind == uint8(nodesvc.PublishRevocations)
+			if err == nil || permanent && !revocation {
 				q.done(it)
 				q.failures = 0
 				_ = q.saveLocked()
@@ -292,6 +342,19 @@ func (m *member) queueStep(now time.Time) time.Duration {
 				continue
 			}
 			steps := m.p.timing.QueueSteps
+			if permanent {
+				// A revocation stays pending until the standby confirms it (3.3.4, SR-11):
+				// its refusal keeps the step-0 refusal on, is recorded in the queue file for
+				// anet doctor, and is retried at the longest interval (review M-1).
+				if q.items[0].Refused == "" {
+					m.p.logf("hubpool: %s: %s refused a revocation (%d %s); envelopes it hands over under the revoked capabilities stay refused",
+						m.name, hostOf(q.hubKey), statusOf(err), reasonOf(err))
+				}
+				q.items[0].Refused = strconv.Itoa(statusOf(err)) + " " + reasonOf(err)
+				_ = q.saveLocked()
+				m.p.cnt.inc(cntQueueRevokeRefused)
+				q.failures = len(steps) - 1
+			}
 			d := jitter(steps[min(q.failures, len(steps)-1)], 0.25)
 			q.failures++
 			q.retryAt = now.Add(d)
@@ -344,4 +407,37 @@ func (m *member) sendQueued(q *queue, it queueItem) error {
 		h.https(exchangeOK(err))
 	}
 	return err
+}
+
+// QueueRefusals reads the queue files in dir (an identity's <data>/hubq) and names each standby
+// hub (by AID) that refused a revocation still pending there, with its refusal.
+func QueueRefusals(dir string) (map[string]string, error) {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, e := range ents {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".json") || name == standbyFile {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		var qf queueFile
+		if json.Unmarshal(b, &qf) != nil || qf.Hub == "" {
+			continue
+		}
+		for _, it := range qf.Items {
+			if it.Kind == uint8(nodesvc.PublishRevocations) && it.Refused != "" && len(it.CapIDs) > 0 {
+				out[qf.Hub] = it.Refused
+			}
+		}
+	}
+	return out, nil
 }

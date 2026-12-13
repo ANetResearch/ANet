@@ -332,7 +332,7 @@ func (p *Pool) reconcile() {
 			want[m.homeKey] = map[string]string{}
 		}
 		want[m.homeKey][m.name] = roleHome
-		for _, sb := range m.standbyKeys() {
+		for _, sb := range m.registeredStandbyKeys() {
 			if sb == m.homeKey {
 				continue
 			}

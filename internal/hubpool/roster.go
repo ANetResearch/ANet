@@ -135,7 +135,14 @@ type rosterState struct {
 	keyVoid     bool
 	keyRotated  bool
 	lastKick    time.Time
-	kickCh      chan string
+	// refreshMu serialises refreshes: each fetchFrom verifies against the state it read and then
+	// stores what it accepted, so two at once could roll the key state back (review M-3).
+	refreshMu sync.Mutex
+	// broken: hubs.json exists but does not read (or its token-key log does not): the roster
+	// client fetches nothing and never writes the file, so a local fault cannot reset the key
+	// state to the compiled keys (review L-2, L-3); anet doctor reports it.
+	broken bool
+	kickCh chan string
 }
 
 // loadRosterState reads hubs.json (a missing file is a party without state) and applies the key
@@ -152,11 +159,13 @@ func loadRosterState(p *Pool, dir string) (*rosterState, error) {
 		return rs, nil
 	}
 	if err != nil {
+		rs.broken = true
 		return rs, err
 	}
 	var hj hubsJSON
 	if err := json.Unmarshal(b, &hj); err != nil || hj.Format != hubsFormat {
-		return rs, fmt.Errorf("%s is not readable; it is rebuilt by the next refresh", hubsFile)
+		rs.broken = true
+		return rs, fmt.Errorf("%s does not read; the roster is not fetched until it is repaired or removed", hubsFile)
 	}
 	persisted := fedroster.KeyState{Epoch: hj.Epoch}
 	if k, err := hubapi.DecodeB64(hj.CurrentKey, ed25519.PublicKeySize); err == nil {
@@ -178,9 +187,14 @@ func loadRosterState(p *Pool, dir string) (*rosterState, error) {
 		rs.provisional = hj.Provisional
 	}
 	rs.keyVoid, rs.keyRotated = hj.KeyVoid, hj.KeyRotated
-	if log, err := fedroster.LoadTokenKeyLog(hj.TokenKeys); err == nil {
-		rs.log = log
+	log, err := fedroster.LoadTokenKeyLog(hj.TokenKeys)
+	if err != nil {
+		rs.broken = true
+		return rs, fmt.Errorf("the token-key log in %s does not read: %v; the roster is not fetched until it is repaired or removed", hubsFile, err)
 	}
+	rs.log = log
+	// The sightings follow the held roster: none of a roster the epoch rule discarded (review L-2).
+	rs.log.Retain(rs.ks.Held)
 	for _, kj := range hj.KELs {
 		kb, err := hubapi.DecodeB64(kj.KEL, -1)
 		if err != nil {
@@ -207,7 +221,7 @@ func loadRosterState(p *Pool, dir string) (*rosterState, error) {
 
 // save writes hubs.json (0600, atomically).
 func (rs *rosterState) save() {
-	if rs.dir == "" {
+	if rs.dir == "" || rs.broken {
 		return
 	}
 	rs.mu.Lock()
@@ -344,6 +358,10 @@ func (rs *rosterState) kick(why string) {
 // run refreshes at start when the held state is missing or older than the refresh interval,
 // then every 6 h ±10 % (every 10 minutes while provisional), and when kicked.
 func (rs *rosterState) run(ctx context.Context) {
+	if rs.broken {
+		rs.p.logf("hubpool: %s does not read; the roster is not fetched and the file is left as it is", hubsFile)
+		return
+	}
 	if len(rs.p.fedKeys()) == 0 && rs.heldKey() == nil {
 		// No federation key is compiled in and none is held: no roster can be verified, so none
 		// is asked for. Every identity stays on its home hub (3.4.2 after the expiry grace).
@@ -427,9 +445,11 @@ var errNoAnswer = errors.New("hubpool: no roster hub answered")
 // refresh asks the candidates until two distinct roster hubs have answered (SR-9). With one
 // answer the result is provisional and the refresh repeats every 10 minutes (rev 3, N-13).
 func (rs *rosterState) refresh(ctx context.Context, why string) error {
-	if len(rs.p.fedKeys()) == 0 && rs.heldKey() == nil {
+	if rs.broken || len(rs.p.fedKeys()) == 0 && rs.heldKey() == nil {
 		return errNoAnswer
 	}
+	rs.refreshMu.Lock()
+	defer rs.refreshMu.Unlock()
 	answered := map[string]bool{}
 	changed := false
 	for _, base := range rs.candidates() {
@@ -536,13 +556,14 @@ func (rs *rosterState) fetchFrom(ctx context.Context, base string) (source strin
 		oldSeq = rs.held.Seq
 	}
 	rotated := ks.Current != nil && !ks.Current.Equal(next.Current)
+	hadHeld := rs.held != nil
 	rs.ks = next
 	rs.held = newHeldRoster(next.Held)
 	rs.keyVoid = false
 	if rotated {
 		rs.keyRotated = true
 	}
-	if next.Held.Seq > oldSeq {
+	if next.Held.Seq > oldSeq || !hadHeld {
 		changed = true
 		rs.p.cnt.inc(cntRosterAccepted)
 		rs.log.Retain(next.Held)

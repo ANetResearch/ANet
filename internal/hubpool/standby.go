@@ -20,6 +20,7 @@ import (
 
 	"github.com/ANetResearch/ANet/internal/hubapi"
 	"github.com/ANetResearch/ANet/internal/nodesvc"
+	"github.com/ANetResearch/ANet/internal/safego"
 )
 
 // StandbyPath and StandbyLeavePath are the standby routes (3.3.6).
@@ -270,6 +271,10 @@ func (m *member) standbyStep(now time.Time) time.Duration {
 			err := m.postStandby(sb)
 			m.mu.Lock()
 			if err == nil {
+				if !st.registered {
+					// Subscribed from now on (review L-1).
+					safego.Go(m.p.ctx, "hubpool.reconcile", m.p.reconcile)
+				}
 				st.registered, st.failures, st.retryAt = true, 0, time.Time{}
 				st.nextPost = nextUTCDayRandom(now)
 			} else {

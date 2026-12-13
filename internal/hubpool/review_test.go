@@ -1,0 +1,234 @@
+package hubpool
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ANetResearch/ANetCore/identity/identitytest"
+
+	"github.com/ANetResearch/ANet/internal/hubapi"
+	"github.com/ANetResearch/ANet/internal/hubpool/hubpooltest"
+	"github.com/ANetResearch/ANet/internal/nodesvc"
+)
+
+// fastQueues shortens the queue retries.
+func fastQueues(o Options) Options {
+	if o.Timing.BackoffSteps == nil {
+		o.Timing = fastTiming()
+	}
+	o.Timing.QueueSteps = []time.Duration{20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond}
+	return o
+}
+
+// Review M-1: a standby that refuses a revocation with a 4xx does not end the step-0 refusal: the
+// revocation stays pending, is recorded for anet doctor and retried; it clears only when the hub
+// accepts it.
+func TestRefusedRevocationStaysPending(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	for _, n := range f.names {
+		f.serve(n, f.names, "")
+	}
+	p := startPool(t, fastQueues(f.options()), true)
+	eventually(t, "a roster", func() bool { return p.Status().Roster != nil })
+	id := newFakeID(t, "default", "https://hub1.test", f.hubs["hub1.test"].HubAID())
+	f.hubs["hub1.test"].Register(id.c.KEL())
+	v := attach(t, p, id)
+	sb := f.hubs["hub2.test"]
+	eventually(t, "the standby", func() bool { return sb.Ch.Subscribed(id.AID()) })
+	for _, status := range []int{400, 403, 409} {
+		sb.Locked(func(h *hubpooltest.Hub) { h.RevokeStatus = status })
+		capID := []byte(fmt.Sprintf("cap-%d-0123456789", status))[:16]
+		if err := v.Publish(nodesvc.Publication{Kind: nodesvc.PublishRevocations, CapIDs: [][]byte{capID}}); err != nil {
+			t.Fatal(err)
+		}
+		n := p.cnt.get(cntQueueRevokeRefused)
+		eventually(t, "a refusal", func() bool { return p.cnt.get(cntQueueRevokeRefused) >= n+2 })
+		if !v.RevocationPending(sb.HubAID(), capID) {
+			t.Fatalf("a %d refusal ended the pending revocation", status)
+		}
+	}
+	refused, err := QueueRefusals(id.dir)
+	if err != nil || refused[sb.HubAID()] == "" {
+		t.Fatalf("QueueRefusals %v %v", refused, err)
+	}
+	sb.Locked(func(h *hubpooltest.Hub) { h.RevokeStatus = 0 })
+	eventually(t, "confirmed", func() bool {
+		var n int
+		sb.Locked(func(h *hubpooltest.Hub) { n = len(h.RevokedIDs) })
+		return n == 3
+	})
+	eventually(t, "nothing pending", func() bool {
+		r, _ := QueueRefusals(id.dir)
+		return len(r) == 0
+	})
+}
+
+// Review M-2: queues persisted for a standby survive a start without a usable roster (first
+// start, raised key epoch, expired roster) and still answer revocationPending.
+func TestQueuesSurviveAStartWithoutRoster(t *testing.T) {
+	hubSelf, _ := identitytest.Hub()
+	h := newTestHub(t)
+	id := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(id.c.KEL())
+	capID := bytes.Repeat([]byte{9}, 16)
+	b, _ := json.Marshal(queueFile{V: 1, Hub: hubSelf.AID(), Items: []queueItem{{Kind: uint8(nodesvc.PublishRevocations), CapIDs: [][]byte{capID}, Added: 1}}})
+	path := filepath.Join(id.dir, hubSelf.AID()+".json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := startPool(t, fastQueues(Options{}), true)
+	v := attach(t, p, id)
+	eventually(t, "a subscription", func() bool { return h.Ch.Subscribed(id.AID()) })
+	time.Sleep(300 * time.Millisecond) // several member steps
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("the queue file was removed without a usable roster")
+	}
+	if !v.RevocationPending(hubSelf.AID(), capID) {
+		t.Fatal("the revocation is no longer pending")
+	}
+}
+
+// Review L-7: revocations beyond 1,000 ids go into a further item, every id stays pending until
+// sent, and a full queue is an error for the caller.
+func TestRevocationQueueOverflow(t *testing.T) {
+	q := &queue{}
+	var ids [][]byte
+	for i := 0; i < 1500; i++ {
+		ids = append(ids, []byte(fmt.Sprintf("%016d", i)))
+	}
+	if err := q.add(nodesvc.Publication{Kind: nodesvc.PublishRevocations, CapIDs: ids}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.items) != 2 || len(q.items[0].CapIDs) != hubapi.MailboxRevokeMaxIDs || len(q.items[1].CapIDs) != 500 {
+		t.Fatalf("items %d", len(q.items))
+	}
+	if !q.holdsRevocation(ids[1499]) {
+		t.Fatal("the 1,500th id is not pending")
+	}
+	q.done(q.items[0])
+	if len(q.items) != 1 || q.holdsRevocation(ids[0]) || !q.holdsRevocation(ids[1499]) {
+		t.Fatal("done removed the wrong ids")
+	}
+	for i := 0; len(q.items) < maxQueueItems; i++ {
+		q.items = append(q.items, queueItem{Kind: uint8(nodesvc.PublishKEL)})
+	}
+	if err := q.add(nodesvc.Publication{Kind: nodesvc.PublishKeys, Body: []byte("{}")}, 2); err != errQueueFull {
+		t.Fatalf("a full queue answered %v", err)
+	}
+}
+
+// Review L-1: a standby that refuses the registration receives no subscription for the identity;
+// once it accepts one, the identity is subscribed there.
+func TestStandbySubscribedOnlyAfterRegistration(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	for _, n := range f.names {
+		f.serve(n, f.names, "")
+	}
+	sb := f.hubs["hub2.test"]
+	sb.Locked(func(h *hubpooltest.Hub) { h.StandbyStatus = 507 })
+	p := startPool(t, fastQueues(f.options()), true)
+	eventually(t, "a roster", func() bool { return p.Status().Roster != nil })
+	id := newFakeID(t, "default", "https://hub1.test", f.hubs["hub1.test"].HubAID())
+	f.hubs["hub1.test"].Register(id.c.KEL())
+	attach(t, p, id)
+	eventually(t, "refused registrations", func() bool {
+		var n int
+		sb.Locked(func(h *hubpooltest.Hub) { n = h.StandbyPosts })
+		return n >= 2
+	})
+	for _, r := range sb.Requests() {
+		if r.Path == "/v4/push" || r.Path == hubapi.RelayPollPath {
+			t.Fatalf("%s at a standby that refused the registration", r.Path)
+		}
+	}
+	sb.Locked(func(h *hubpooltest.Hub) { h.StandbyStatus = 0 })
+	eventually(t, "the subscription after the registration", func() bool { return sb.Ch.Subscribed(id.AID()) })
+}
+
+// Review M-3: concurrent refreshes never store an older roster than one already accepted.
+func TestConcurrentRefreshesNeverRollBack(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	f.serve("hub1.test", nil, "")
+	f.serve("hub2.test", nil, "")
+	p := startPool(t, f.options(), true)
+	if err := p.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	maxSeen := uint64(1)
+	var wg sync.WaitGroup
+	for seq := uint64(2); seq <= 12; seq++ {
+		mu.Lock()
+		f.sign(seq)
+		f.serve("hub1.test", nil, "")
+		mu.Unlock()
+		for i := 0; i < 4; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = p.Refresh(context.Background())
+				s := p.Status().Roster.Seq
+				mu.Lock()
+				if s < maxSeen {
+					t.Errorf("seq went back from %d to %d", maxSeen, s)
+				}
+				maxSeen = max(maxSeen, s)
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+	}
+}
+
+// Review L-2, L-3: an unreadable hubs.json is left as it is and no roster is fetched (the key
+// state is not reset to the compiled keys); a raised key epoch also drops the token-key
+// sightings of the discarded roster.
+func TestBrokenHubsJSONFailsClosed(t *testing.T) {
+	f := newFederation(t, map[string]string{"hub1.test": "cn-east", "hub2.test": "cn-north"}, "hub1.test", "hub2.test")
+	f.serve("hub1.test", []string{"hub2.test"}, "")
+	f.serve("hub2.test", []string{"hub2.test"}, "")
+	p := startPool(t, f.options(), true)
+	if err := p.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dir := p.cfg.Dir
+	_ = p.Close(context.Background())
+	// A raised epoch: no sightings survive.
+	rs3, _ := loadRosterState(New(Options{FedKeys: f.options().FedKeys, Epoch: 2}), dir)
+	for _, e := range rs3.log.Entries() {
+		if len(e.Via) != 0 {
+			t.Fatalf("a sighting of the discarded epoch survived: %+v", e)
+		}
+	}
+	// A broken file.
+	bdir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bdir, hubsFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts := f.options()
+	opts.Timing = fastTiming()
+	p2 := New(opts)
+	if err := p2.Start(context.Background(), nodesvc.HubPoolConfig{Dir: bdir, Push: true}); err != nil {
+		t.Fatal(err)
+	}
+	defer p2.Close(context.Background())
+	before := len(f.hubs["hub1.test"].Requests()) + len(f.hubs["hub2.test"].Requests())
+	if err := p2.Refresh(context.Background()); err == nil {
+		t.Fatal("a refresh ran with an unreadable hubs.json")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if after := len(f.hubs["hub1.test"].Requests()) + len(f.hubs["hub2.test"].Requests()); after != before {
+		t.Fatal("hubs were asked with an unreadable hubs.json")
+	}
+	_ = p2.Close(context.Background())
+	if b, _ := os.ReadFile(filepath.Join(bdir, hubsFile)); string(b) != "{not json" {
+		t.Fatal("the unreadable hubs.json was overwritten")
+	}
+}
