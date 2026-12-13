@@ -1385,7 +1385,7 @@ msgid ""
 msgstr ""
 "每个协议栈都是一个\\ *基准对等程序*：它从标准输入读取 JSON "
 "行格式的请求，并在标准输出上应答，与守护进程驱动进程外对等协议栈的方式相同。请求包括 "
-"``start``（对等方或中继）、``dial``、``path``、``wait_direct``、``rtt``、``send``、``hold``、``close``、``stats``"
+"``start``\\ （对等方或中继）、``dial``、``path``、``wait_direct``、``rtt``、``send``、``hold``、``close``、``stats``"
 " 与 ``stop``；对等方之间的每个流都以一个字节开头，用于选择回显、接收或保持。``tools/netbench/PROTOCOL.md``"
 " 是其契约；``netbench conform`` 在测量之前检查协议栈是否符合契约。时间在每个对等程序内部以单调时钟测量。"
 
@@ -1433,3 +1433,516 @@ msgstr ""
 "``ip``、``iptables`` 与 "
 "``tc``；它从不改动主机自身的网络接口、路由或防火墙。驱动程序只停止它自己启动的进程，依据所记录的进程标识符，在被中断时也是如此。"
 
+
+# ANet end to end, the dual-stack lab, link shaping and peer throughput
+# (tools/netbench, work package B1).
+
+msgid "**ANet's own hub path, measured end to end** (provisional): an idle identity makes about 3,600 hub requests per hour, each a database write at the hub, and a message waits for the recipient's next poll, about 0.6 s at the median. When the home hub stops, its identities can neither send nor receive until it returns (:ref:`netbench-anet`)."
+msgstr "**ANet 自身的 Hub 路径，端到端测量**\\ （暂定）：一个空闲身份每小时向 Hub 发出约 3,600 个请求，每个请求都在 Hub 上触发一次数据库写入；一条消息要等待接收方的下一次轮询，中位数约 0.6 s。归属 Hub 停止时，其身份在它恢复之前既不能发送也不能接收（:ref:`netbench-anet`）。"
+
+msgid "ANet end to end"
+msgstr "ANet 端到端"
+
+msgid "The candidates above were measured as transports. The ``anet`` stack measures ANet itself: an ``anet-hub`` and ``anet`` daemons as they are released, started by the bench peer ``tools/netbench/peers/anet`` in the same laboratory, with every exchange carried as an ANet message. Its first measurements describe the hub path of anet 0.3.9 and anet-hub 0.3.3: a message waits in the recipient's mailbox until the recipient's next poll, which a node sends once per second for each of its identities. They are the baseline for ANet 0.4.0, whose push channel, standby hubs and peer links are measured with the same scenarios once they are built; the targets below are those of that design."
+msgstr "上文的候选方案是作为传输层测量的。``anet`` 协议栈测量的是 ANet 本身：由基准对等程序 ``tools/netbench/peers/anet`` 在同一实验室中启动与发布版本一致的 ``anet-hub`` 与 ``anet`` 守护进程，每一次交互都以 ANet 消息承载。首批测量描述 anet 0.3.9 与 anet-hub 0.3.3 的 Hub 路径：消息在接收方的邮箱中等待，直到接收方下一次轮询，节点为其每个身份每秒轮询一次。这些结果是 ANet 0.4.0 的基线；0.4.0 的推送通道、备用 Hub 与对等链路建成后，将以相同的场景测量，下文的目标值即出自该设计。"
+
+msgid "How a message is measured"
+msgstr "消息的测量方法"
+
+msgid "Every identity of a bench node offers capabilities that the bench peer serves itself through the daemon's service module: ``bench.echo`` returns its data, ``bench.sink`` takes one binary attachment and returns the number of bytes it received, ``bench.sink64`` does the same for bytes carried base64 in the arguments, and ``bench.note`` answers after a delay. ``bench.sink`` is published with a files admission of one file, which a capability call needs to carry an attachment, and only to the identities on its allow list. A message is a call of one of them: the sending daemon seals it and hands it to its outbox, the hub stores it, the recipient fetches it, runs the capability and returns the result. The times come from three places that share one clock:"
+msgstr "基准节点的每个身份都提供由基准对等程序通过守护进程的 service 模块自行实现的能力：``bench.echo`` 原样返回数据，``bench.sink`` 接收一个二进制附件并返回收到的字节数，``bench.sink64`` 对以 base64 放在参数中的字节做同样处理，``bench.note`` 延迟一段时间后应答。``bench.sink`` 以允许一个文件的文件准入发布（能力调用只有在此条件下才能携带附件），且只对其允许列表上的身份开放。一条消息就是对其中一个能力的一次调用：发送方守护进程将其封装并交给发件队列，Hub 存储它，接收方取回、执行该能力并返回结果。时间取自共用同一时钟的三处："
+
+msgid "the sending daemon's event stream for the task (``POST /tasks/events``), which reports the delivery confirmation and the arrival of the result as they happen;"
+msgstr "发送方守护进程针对该任务的事件流（``POST /tasks/events``），它在投递确认与结果到达时即时报告；"
+
+msgid "a front before the hub, which forwards to it as nginx does before a production hub, counts every request and records when the hub answered the ``POST /relay/send`` that committed an envelope;"
+msgstr "Hub 之前的前置代理，它像生产环境中 Hub 前的 nginx 一样转发请求，统计每个请求，并记录 Hub 应答提交信封的 ``POST /relay/send`` 的时刻；"
+
+msgid "the recipient's bench capability, which records when the call reached it, that is, at the end of the recipient's receive pipeline."
+msgstr "接收方的基准能力，它记录调用到达的时刻，即接收方接收流水线的终点。"
+
+msgid "Before the first timed message, two identities exchange contact credentials: the first message is a first contact, after which each side has the other on its allow list, so that the messages that follow travel under a contact credential and carry no sender identity, as between two contacts. The identities are put on the hub's admission list, so that they register without proof of work, quota or probation."
+msgstr "在第一条计时消息之前，两个身份交换联系人凭据：第一条消息是首次联系，此后双方都把对方列入允许列表，后续消息在联系人凭据下传输，不携带发送方身份，与两个联系人之间的通信相同。这些身份被加入 Hub 的准入列表，因此注册时无需工作量证明、配额或观察期。"
+
+msgid "Scenarios"
+msgstr "场景"
+
+msgid "Measures"
+msgstr "测量内容"
+
+msgid "``push``"
+msgstr "``push``"
+
+msgid "For one message at a time: the hub's commit to the recipient's pipeline, the request to the commit, to the delivery confirmation and to the result; and messages whose result comes 10 s late"
+msgstr "逐条发送消息：从 Hub 提交到接收方流水线的时间，从请求到提交、到投递确认、到结果的时间；以及结果延迟 10 s 返回的消息"
+
+msgid "Lab ``flat``"
+msgstr "实验室 ``flat``"
+
+msgid "``idle-hub``"
+msgstr "``idle-hub``"
+
+msgid "One idle node with 1, 4 and 16 identities: hub requests and HTTP bytes per hour, bytes on the node's uplink, hub database writes"
+msgstr "一个拥有 1、4、16 个身份的空闲节点：每小时的 Hub 请求数与 HTTP 字节数、节点上行链路上的字节数、Hub 数据库写入次数"
+
+msgid "``failover``"
+msgstr "``failover``"
+
+msgid "Two hubs; the home hub's process is stopped by its recorded process identifier for one minute: when sending resumes, when mail from another hub arrives, when the returned hub serves its identities again"
+msgstr "两个 Hub；按记录的进程标识停止归属 Hub 的进程一分钟：测量何时恢复发送、来自另一个 Hub 的邮件何时到达、恢复后的 Hub 何时重新为其身份提供服务"
+
+msgid "``failover-3hub``"
+msgstr "``failover-3hub``"
+
+msgid "Three hubs: the recipient's home hub stops, the sender's hub restarts so that its knowledge of the recipient is cold, and the sender sends"
+msgstr "三个 Hub：接收方的归属 Hub 停止，发送方的 Hub 重启以使其对接收方的缓存失效，然后发送方发送消息"
+
+msgid "``failover-7h``"
+msgstr "``failover-7h``"
+
+msgid "The home hub stays down; probes in both directions show how long sending continues and whether mail still arrives (7 hours in the acceptance run)"
+msgstr "归属 Hub 持续停机；双向探测显示发送能持续多久、邮件是否仍能到达（验收运行中为 7 小时）"
+
+msgid "``loss-dial``"
+msgstr "``loss-dial``"
+
+msgid "Repeated first messages to a known peer with 1 %, 5 % and 20 % loss per uplink: none may stall"
+msgstr "在每条上行链路 1 %、5 % 与 20 % 丢包下，向已知对端反复发送首条消息：不允许任何一次停滞"
+
+msgid "Lab ``loss1``, ``loss5``, ``loss20``"
+msgstr "实验室 ``loss1``、``loss5``、``loss20``"
+
+msgid "``p2p-matrix``"
+msgstr "``p2p-matrix``"
+
+msgid "Fresh pairs per NAT topology: the share of messages each path delivered"
+msgstr "每种 NAT 拓扑使用新建的端点对：统计各条路径投递的消息比例"
+
+msgid "Lab NAT topologies"
+msgstr "实验室 NAT 拓扑"
+
+msgid "``relay-blackhole``"
+msgstr "``relay-blackhole``"
+
+msgid "A delivery in flight when the direct path, after its relay path was retired, is black-holed; it must complete over a reopened relay path within 5 s"
+msgstr "中继路径退役后，在投递进行中将直连路径置为黑洞；投递必须在 5 s 内经重新打开的中继路径完成"
+
+msgid "Lab ``cone-cone``"
+msgstr "实验室 ``cone-cone``"
+
+msgid "``peer-throughput``"
+msgstr "``peer-throughput``"
+
+msgid "One call with 4 MiB of random bytes as a binary attachment, from the submit call to the sender's confirmation by dack (T); the bytes on the sender's link and the split of T; the same bytes base64 in the arguments (reported only); and B, the go-iroh peer moving one stream of the envelope's size between the same places. Pass when T is at most 1.12 s and T minus B at most 0.35 s; when B exceeds 0.77 s, only the second condition is judged. Judged only on a direct path"
+msgstr "一次携带 4 MiB 随机字节二进制附件的调用，从提交调用到发送方凭 dack 确认（T）；发送方链路上的字节数及 T 的分解；以 base64 放在参数中的相同字节（仅报告）；以及 B，即 go-iroh 对等程序在相同位置之间以一条流传输信封大小的数据所需的时间。T 不超过 1.12 s 且 T 减 B 不超过 0.35 s 时通过；B 超过 0.77 s 时只判定第二个条件。仅在直连路径上判定"
+
+msgid "Lab ``flat``, ``cone-cone``, links shaped to 100 Mbit/s"
+msgstr "实验室 ``flat``、``cone-cone``，链路限速为 100 Mbit/s"
+
+msgid "``soak``"
+msgstr "``soak``"
+
+msgid "Two nodes and a hub with a message each way every minute, network outages of one side and a hub restart: failures and memory growth (72 hours in the acceptance run)"
+msgstr "两个节点与一个 Hub，每分钟双向各发送一条消息，一侧周期性断网，Hub 重启一次：统计失败与内存增长（验收运行中为 72 小时）"
+
+msgid "Baseline: anet 0.3.9 on the hub path"
+msgstr "基线：Hub 路径上的 anet 0.3.9"
+
+msgid "The numbers in this section are **provisional**: the host was shared and busy, and the windows are short. The message times and the hub failures come from the first part of the laboratory campaign, on two public hosts with 20 ms per uplink; it started while the 1-minute load average was 3.3 and ended at 10.4. The idle node (with an idle window of one minute instead of an hour), the paths between two cone NATs and the black hole come from development runs in the laboratory, the soak (three minutes instead of 72 hours) from a run on loopback, all while the load average was between 13 and 37. Counts that a timer sets, such as an idle node's requests per hour, do not depend on these conditions; times measured on the busy host are upper bounds of what a quiet host shows. The HTTP bytes at the hub's front in these runs leave out the request bodies; the bench counts them since. The remaining parts of the campaign (``campaign-anet.sh``) start only while the load average is below 4 and replace these numbers. The result files are in ``tools/netbench/published/2026-12-13`` (campaign) and ``tools/netbench/published/2026-12-12/anet-provisional`` (development runs)."
+msgstr "本节数据为\\ **暂定**\\ ：主机为共享主机且负载较高，测量窗口较短。消息时间与 Hub 故障数据来自实验室测量的第一部分，在两台公网主机上进行，每条上行链路 20 ms；该部分开始时 1 分钟平均负载为 3.3，结束时为 10.4。空闲节点（空闲窗口为一分钟而非一小时）、两个锥形 NAT 之间的路径与黑洞场景来自实验室中的开发运行，长稳测试（三分钟而非 72 小时）来自回环接口上的运行，这些运行期间平均负载在 13 至 37 之间。由定时器决定的计数（例如空闲节点每小时的请求数）不受这些条件影响；在高负载主机上测得的时间是空闲主机结果的上限。这些运行中 Hub 前置代理统计的 HTTP 字节未包含请求体；此后基准程序已将其计入。测量的其余部分（``campaign-anet.sh``）只在平均负载低于 4 时启动，并将替换这些数据。结果文件位于 ``tools/netbench/published/2026-12-13``\\ （正式测量）与 ``tools/netbench/published/2026-12-12/anet-provisional``\\ （开发运行）。"
+
+msgid "Hub path, two public hosts, 20 ms per uplink: one message at a time (provisional)"
+msgstr "Hub 路径，两台公网主机，每条上行链路 20 ms：逐条发送消息（暂定）"
+
+msgid "Interval"
+msgstr "区间"
+
+msgid "P50"
+msgstr "P50"
+
+msgid "Hub commit to the recipient's pipeline"
+msgstr "Hub 提交到接收方流水线"
+
+msgid "Request to the hub's commit"
+msgstr "请求到 Hub 提交"
+
+msgid "Request to the delivery confirmation"
+msgstr "请求到投递确认"
+
+msgid "The same, result 10 s later"
+msgstr "同上，结果延迟 10 s"
+
+msgid "Request to the result (round trip)"
+msgstr "请求到结果（往返）"
+
+msgid "Idle node (two public hosts, 20 ms per uplink): what one node costs its hub per hour (provisional)"
+msgstr "空闲节点（两台公网主机，每条上行链路 20 ms）：一个节点每小时给 Hub 带来的开销（暂定）"
+
+msgid "Identities"
+msgstr "身份数"
+
+msgid "Hub requests"
+msgstr "Hub 请求数"
+
+msgid "Per identity"
+msgstr "每个身份"
+
+msgid "HTTP at the hub"
+msgstr "Hub 处 HTTP 字节"
+
+msgid "Node uplink"
+msgstr "节点上行链路"
+
+msgid "Hub writes per identity"
+msgstr "每个身份的 Hub 写入次数"
+
+msgid "Memory per identity"
+msgstr "每个身份的内存"
+
+msgid "Hub failure (two public hosts, 20 ms per uplink, outage 60 s) (provisional)"
+msgstr "Hub 故障（两台公网主机，每条上行链路 20 ms，停机 60 s）（暂定）"
+
+msgid "Event"
+msgstr "事件"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "When"
+msgstr "发生时机"
+
+msgid "Sending by an identity of the stopped hub, from the stop"
+msgstr "停机 Hub 的身份发送消息，自停止起计"
+
+msgid "only after the home hub returned"
+msgstr "仅在归属 Hub 恢复之后"
+
+msgid "Mail from another hub to an identity of the stopped hub, from the stop"
+msgstr "来自另一个 Hub、发给停机 Hub 身份的邮件，自停止起计"
+
+msgid "Three hubs, the sender's hub restarted cold: mail, from the send"
+msgstr "三个 Hub，发送方的 Hub 冷启动：邮件，自发送起计"
+
+msgid "only after the recipient's home hub returned"
+msgstr "仅在接收方的归属 Hub 恢复之后"
+
+msgid "Polling again, from the hub's return"
+msgstr "重新开始轮询，自 Hub 恢复起计"
+
+msgid "Sending while the home hub stays down (10 min outage)"
+msgstr "归属 Hub 持续停机期间的发送（停机 10 min）"
+
+msgid "none"
+msgstr "无"
+
+msgid "0 % of the mail to it arrived"
+msgstr "发给它的邮件 0 % 到达"
+
+msgid "Paths that delivered, by network (fresh pairs, a few messages each) (provisional)"
+msgstr "按网络统计的投递路径（新建端点对，每对数条消息）（暂定）"
+
+msgid "Network"
+msgstr "网络"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Relay"
+msgstr "中继"
+
+msgid "Hub"
+msgstr "Hub"
+
+msgid "First delivery, P50"
+msgstr "首次投递，P50"
+
+msgid "One large message"
+msgstr "一条大消息"
+
+msgid "0.6 Mbit/s (1 MiB)"
+msgstr "0.6 Mbit/s（1 MiB）"
+
+msgid "1.1 Mbit/s (4 MiB)"
+msgstr "1.1 Mbit/s（4 MiB）"
+
+msgid "Soak (loopback): two nodes and a hub for 3 min, a message each way every 20 s, no network outages of one side, 1 hub restart (provisional)"
+msgstr "长稳测试（回环接口）：两个节点与一个 Hub 运行 3 min，每 20 s 双向各发送一条消息，一侧无断网，Hub 重启 1 次（暂定）"
+
+msgid "Measure"
+msgstr "测量项"
+
+msgid "Value"
+msgstr "数值"
+
+msgid "Messages"
+msgstr "消息数"
+
+msgid "Not completed within 5 minutes"
+msgstr "5 分钟内未完成"
+
+msgid "Round trip, P50 / P99"
+msgstr "往返，P50 / P99"
+
+msgid "1.2 s / 2.2 s"
+msgstr "1.2 s / 2.2 s"
+
+msgid "Memory growth, node A"
+msgstr "内存增长，节点 A"
+
+msgid "Memory growth, node B"
+msgstr "内存增长，节点 B"
+
+msgid "Memory growth, hub"
+msgstr "内存增长，Hub"
+
+msgid "**An idle identity costs its hub one request per second.** One idle identity made 3,650 hub requests per hour, and a node with 16 identities 57,496, or 3,594 per identity, as the design estimated (3,606 and 57,700). Nearly all of them are ``POST /relay/poll``, each of which anet-hub 0.3.3 answers with a database write (``agent.last_seen_at``); the hub writes about 3,600 times per hour for every idle identity. The polls of one identity put 5.9 MB per hour on the node's uplink, with the TCP and IP headers, more than a hundred times the 50 KB per hour that the design allows an idle node of ANet 0.4.0. Each identity runs its own daemon of 28 to 29 MiB."
+msgstr "**空闲身份每秒给 Hub 带来一个请求。**\\ 一个空闲身份每小时发出 3,650 个 Hub 请求，拥有 16 个身份的节点为 57,496 个，即每个身份 3,594 个，与设计估算（3,606 与 57,700）一致。其中几乎全部是 ``POST /relay/poll``，anet-hub 0.3.3 对每个请求都执行一次数据库写入（``agent.last_seen_at``）；Hub 为每个空闲身份每小时写入约 3,600 次。一个身份的轮询每小时在节点上行链路上产生 5.9 MB 流量（含 TCP 与 IP 头），是设计为 ANet 0.4.0 空闲节点规定的每小时 50 KB 的一百多倍。每个身份运行一个独立的守护进程，占用 28 至 29 MiB。"
+
+msgid "**A message waits for the recipient's next poll.** From the hub's commit to the recipient's pipeline, half of the messages waited less than 584 ms and the slowest 1.1 s: a wait spread over the poll interval of one second. The sender held the delivery confirmation after a median of 698 ms, sooner than the design's estimate of at least 2 s, and the result after 1.6 s. All 55 confirmations were implicit (counter ``dack-confirmed-implicit``): a message of the recipient on the task carried them, also for the five calls whose result came 10 seconds later. The status check that the sender makes two seconds after sending did not decide the time."
+msgstr "**消息要等待接收方的下一次轮询。**\\ 从 Hub 提交到接收方流水线，一半消息的等待时间少于 584 ms，最慢为 1.1 s：等待时间分布在一秒的轮询间隔内。发送方在中位数 698 ms 时获得投递确认，早于设计估算的至少 2 s，在 1.6 s 时获得结果。全部 55 次确认都是隐式确认（计数器 ``dack-confirmed-implicit``）：由接收方在该任务上的一条消息携带，结果延迟 10 秒的五次调用也是如此。发送方在发送两秒后进行的状态查询并未决定确认时间。"
+
+msgid "**A hub outage stops its identities.** The home hub was stopped for one minute. Its identity could not send until the hub returned: its message was confirmed 94 seconds after the stop, 34 seconds after the return. Mail to it from an identity of another hub arrived 65 seconds after the stop. With three hubs, and the sender's hub restarted so that its knowledge of the recipient was cold, mail arrived 92 seconds after it was sent, again only after the recipient's home hub returned. During an outage of ten minutes none of the identity's messages was delivered and none reached it. The returned hub served its identities again within 116 ms."
+msgstr "**Hub 停机会使其身份停止工作。**\\ 归属 Hub 被停止一分钟。在 Hub 恢复之前，其身份无法发送：其消息在停止后 94 秒、恢复后 34 秒得到确认。另一个 Hub 的身份发给它的邮件在停止后 65 秒到达。在三个 Hub 的场景中，发送方的 Hub 重启后对接收方的缓存已失效，邮件在发送后 92 秒到达，同样是在接收方的归属 Hub 恢复之后。在十分钟的停机期间，该身份的消息没有一条被投递，也没有消息到达它。恢复后的 Hub 在 116 ms 内重新为其身份提供服务。"
+
+msgid "**Large messages are slow through the mailbox.** A message of 1 MiB between two cone NATs in the laboratory took 14 seconds from the request to the recipient's answer (0.6 Mbit/s), and one of 4 MiB on loopback 29 seconds (1.1 Mbit/s). In these runs the data travelled base64 in the arguments of a capability call; the bench now sends it as a binary attachment, as ``peer-throughput`` below does."
+msgstr "**大消息经邮箱传输较慢。**\\ 在实验室中，两个锥形 NAT 之间一条 1 MiB 的消息从请求到接收方应答用时 14 秒（0.6 Mbit/s），回环接口上一条 4 MiB 的消息用时 29 秒（1.1 Mbit/s）。这些运行中数据以 base64 形式放在能力调用的参数中传输；基准程序现在以二进制附件发送，与下文的 ``peer-throughput`` 相同。"
+
+msgid "**No message was lost** in the short soak, through a hub restart, and memory grew by less than 1 MiB in each process. Slow leaks need the 72-hour run."
+msgstr "短时长稳测试中\\ **没有丢失任何消息**\\ ，包括经历一次 Hub 重启，各进程内存增长均不足 1 MiB。发现缓慢泄漏需要 72 小时的运行。"
+
+msgid "Between two cone NATs every message went through the hub, as anet 0.3.9 has no peer path in this configuration, and ``relay-blackhole`` reported that it does not apply: no pair reached a direct path. ``loss-dial`` and ``p2p-matrix`` on the other NAT topologies have no provisional numbers."
+msgstr "在两个锥形 NAT 之间，每条消息都经由 Hub 传输，因为 anet 0.3.9 在此配置下没有对等路径；``relay-blackhole`` 报告不适用：没有任何一对端点建立直连路径。``loss-dial`` 以及其他 NAT 拓扑上的 ``p2p-matrix`` 尚无暂定数据。"
+
+msgid "Peer throughput"
+msgstr "对等吞吐量"
+
+msgid "The acceptance of ANet 0.4.0 includes one direct-path call of 4 MiB on links shaped to 100 Mbit/s per uplink and direction (section 8.4 of the connectivity design, rev 5). The first run of ``peer-throughput`` was a short check of the harness in the laboratory, with two calls on a host whose load average was 7 to 8, so its numbers are provisional. anet 0.3.9 has no direct path, and the call went through the hub, so the verdict is not judged. Its split shows where the time went on the hub path: 1.8 s before the payload began to leave the sender, 0.44 s to upload it to the hub, and 2.1 s until the recipient had polled, downloaded and processed it. The baseline B, go-iroh moving the 4.33 MB envelope between the same two hosts, took 0.50 s, below the 0.66 s that the design estimated."
+msgstr "ANet 0.4.0 的验收包括在每条上行链路每个方向限速 100 Mbit/s 的链路上进行一次 4 MiB 的直连路径调用（连通性设计第 8.4 节，rev 5）。``peer-throughput`` 的首次运行是在实验室中对测量工具的简短检查，在平均负载为 7 至 8 的主机上进行了两次调用，因此数据为暂定。anet 0.3.9 没有直连路径，调用经由 Hub 传输，因此不作判定。其时间分解显示了 Hub 路径上的耗时：载荷开始离开发送方之前用时 1.8 s，上传到 Hub 用时 0.44 s，接收方轮询、下载并处理完毕又用时 2.1 s。基线 B，即 go-iroh 在相同两台主机之间传输 4.33 MB 信封所需的时间，为 0.50 s，低于设计估算的 0.66 s。"
+
+msgid "Peer throughput: one call with a 4 MiB attachment, links shaped to 100 Mbit/s, medians (provisional)"
+msgstr "对等吞吐量：一次携带 4 MiB 附件的调用，链路限速 100 Mbit/s，取中位数（暂定）"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "T"
+msgstr "T"
+
+msgid "B (go-iroh)"
+msgstr "B（go-iroh）"
+
+msgid "T - B"
+msgstr "T - B"
+
+msgid "On the payload"
+msgstr "按载荷计"
+
+msgid "Verdict"
+msgstr "判定"
+
+msgid "Two public hosts"
+msgstr "两台公网主机"
+
+msgid "hub"
+msgstr "Hub"
+
+msgid "not judged, the call took the hub path; the acceptance is a direct-path call (would be: fail, T and T-B)"
+msgstr "未判定，调用经由 Hub 路径；验收针对的是直连路径调用（若判定则为：未通过，判定 T 与 T-B）"
+
+msgid "Peer throughput: bytes and the split of T (provisional)"
+msgstr "对等吞吐量：字节数与 T 的分解（暂定）"
+
+msgid "Envelope"
+msgstr "信封"
+
+msgid "Sender's link"
+msgstr "发送方链路"
+
+msgid "Sender"
+msgstr "发送方"
+
+msgid "Transfer"
+msgstr "传输"
+
+msgid "Receiver"
+msgstr "接收方"
+
+msgid "Confirmation"
+msgstr "确认"
+
+msgid "Base64 variant (not judged)"
+msgstr "base64 变体（不判定）"
+
+msgid "Against the targets of ANet 0.4.0"
+msgstr "对照 ANet 0.4.0 的目标"
+
+msgid "Section 8.4 of the connectivity design sets the acceptance numbers of ANet 0.4.0. The table puts each beside what anet 0.3.9 measured here. Rows that only the push channel, standby hubs or peer links can fill show what the hub path does instead; they are measured with the same scenarios once those parts are built."
+msgstr "连通性设计第 8.4 节规定了 ANet 0.4.0 的验收指标。下表将每项指标与此处测得的 anet 0.3.9 数值并列。只有推送通道、备用 Hub 或对等链路才能满足的行列出了 Hub 路径的实际表现；这些部分建成后将以相同的场景测量。"
+
+msgid "Acceptance numbers of ANet 0.4.0 and the baseline measured here (provisional)"
+msgstr "ANet 0.4.0 的验收指标与此处测得的基线（暂定）"
+
+msgid "anet 0.3.9 and anet-hub 0.3.3, measured"
+msgstr "anet 0.3.9 与 anet-hub 0.3.3 实测"
+
+msgid "Target for 0.4.0"
+msgstr "0.4.0 目标"
+
+msgid "Hub HTTP requests per idle node per hour, 1 identity"
+msgstr "每个空闲节点每小时的 Hub HTTP 请求数，1 个身份"
+
+msgid "at most 12"
+msgstr "至多 12"
+
+msgid "Same, 16 identities"
+msgstr "同上，16 个身份"
+
+msgid "at most 12, plus one WebSocket per mailbox hub"
+msgstr "至多 12，另加每个邮箱 Hub 一条 WebSocket"
+
+msgid "Hub database writes per idle identity per hour"
+msgstr "每个空闲身份每小时的 Hub 数据库写入次数"
+
+msgid "3,590 (derived from the polls)"
+msgstr "3,590（由轮询次数推算）"
+
+msgid "at most 1"
+msgstr "至多 1"
+
+msgid "Push traffic per idle connection"
+msgstr "每条空闲连接的推送流量"
+
+msgid "no push channel: the node polls"
+msgstr "无推送通道：节点轮询"
+
+msgid "at most 150 pings per hour each way, at most 60 KB/h"
+msgstr "每个方向每小时至多 150 次 ping，至多 60 KB/h"
+
+msgid "Hub commit to the recipient's pipeline, P50 / P99"
+msgstr "Hub 提交到接收方流水线，P50 / P99"
+
+msgid "584 ms / 1.1 s"
+msgstr "584 ms / 1.1 s"
+
+msgid "at most RTT + 50 ms / RTT + 500 ms"
+msgstr "至多 RTT + 50 ms / RTT + 500 ms"
+
+msgid "Request to delivery confirmation, both online, P50"
+msgstr "请求到投递确认，双方在线，P50"
+
+msgid "at most 400 ms"
+msgstr "至多 400 ms"
+
+msgid "Sending after the home hub fails"
+msgstr "归属 Hub 故障后的发送"
+
+msgid "93.5 s, only after the home hub returned"
+msgstr "93.5 s，仅在归属 Hub 恢复之后"
+
+msgid "resumes within 15 s (P95)"
+msgstr "15 s 内恢复（P95）"
+
+msgid "Mail to an identity whose home hub is down"
+msgstr "发给归属 Hub 停机身份的邮件"
+
+msgid "65.3 s, only after the home hub returned"
+msgstr "65.3 s，仅在归属 Hub 恢复之后"
+
+msgid "arrives through the standby within 60 s (P95)"
+msgstr "60 s 内经备用 Hub 到达（P95）"
+
+msgid "Sending during a long outage of the home hub"
+msgstr "归属 Hub 长时间停机期间的发送"
+
+msgid "none during an outage of 10 min"
+msgstr "10 min 停机期间无发送"
+
+msgid "continues for at least 5.5 h, then stops"
+msgstr "至少持续 5.5 h，然后停止"
+
+msgid "Direct paths, cone and cone / public and symmetric"
+msgstr "直连路径，锥形与锥形 / 公网与对称型"
+
+msgid "Cone and cone: 0 % of messages; Public and symmetric: –"
+msgstr "锥形与锥形：0 % 的消息；公网与对称型：–"
+
+msgid "5 of 5 pairs, direct within 1 s"
+msgstr "5 对中 5 对，1 s 内建立直连"
+
+msgid "First delivery through the relay, P50"
+msgstr "经中继的首次投递，P50"
+
+msgid "no first delivery took the relay path (cone and cone, loopback)"
+msgstr "没有首次投递经由中继路径（锥形与锥形，回环接口）"
+
+msgid "at most 300 ms"
+msgstr "至多 300 ms"
+
+msgid "Throughput of one pair (one large message)"
+msgstr "一对端点的吞吐量（一条大消息）"
+
+msgid "Cone and cone: 0.6 Mbit/s (1 MiB) through the hub; Loopback: 1.1 Mbit/s (4 MiB) through the hub"
+msgstr "锥形与锥形：0.6 Mbit/s（1 MiB），经由 Hub；回环接口：1.1 Mbit/s（4 MiB），经由 Hub"
+
+msgid "at least 30 Mbit/s through the relay"
+msgstr "经中继至少 30 Mbit/s"
+
+msgid "Direct-path call of 4 MiB, submit to dack"
+msgstr "4 MiB 直连路径调用，提交到 dack"
+
+msgid "T 5.3 s, B 504 ms: not judged, the call took the hub path; the acceptance is a direct-path call (would be: fail, T and T-B)"
+msgstr "T 5.3 s，B 504 ms：未判定，调用经由 Hub 路径；验收针对的是直连路径调用（若判定则为：未通过，判定 T 与 T-B）"
+
+msgid "T at most 1.12 s (30 Mbit/s on the payload) and T - B at most 0.35 s on links shaped to 100 Mbit/s"
+msgstr "在限速 100 Mbit/s 的链路上，T 至多 1.12 s（按载荷计 30 Mbit/s）且 T - B 至多 0.35 s"
+
+msgid "Repeated dials under 1 to 20 % loss"
+msgstr "1 % 至 20 % 丢包下的反复拨号"
+
+msgid "no stall; each completes or falls back within 3 s"
+msgstr "无停滞；每次拨号都在 3 s 内完成或回退"
+
+msgid "Relay path after a stable direct path"
+msgstr "直连路径稳定后的中继路径"
+
+msgid "does not apply, no peer-to-peer configuration (cone and cone, loopback)"
+msgstr "不适用，无对等配置（锥形与锥形，回环接口）"
+
+msgid "closed within 35 s of the direct path's selection"
+msgstr "选定直连路径后 35 s 内关闭"
+
+msgid "Delivery in flight when the direct path is black-holed"
+msgstr "直连路径被置为黑洞时正在进行的投递"
+
+msgid "does not apply: no pair reached a direct path"
+msgstr "不适用：没有任何一对端点建立直连路径"
+
+msgid "completes over the reopened relay path within 5 s"
+msgstr "5 s 内经重新打开的中继路径完成"
+
+msgid "Idle node's own traffic (node uplink)"
+msgstr "空闲节点自身的流量（节点上行链路）"
+
+msgid "at most 50 KB/h with a relay connection"
+msgstr "有中继连接时至多 50 KB/h"
+
+msgid "Hub with 10,000 subscribed idle nodes"
+msgstr "订阅 10,000 个空闲节点的 Hub"
+
+msgid "not measured here: load test of ANetHub 0.4.0"
+msgstr "此处不测量：由 ANetHub 0.4.0 的负载测试测量"
+
+msgid "at most 1 GiB, at most 1 CPU core-second per second"
+msgstr "至多 1 GiB，每秒至多 1 个 CPU 核心秒"
+
+msgid "The laboratory campaign of the ``anet`` stack with the windows of the design (one hour idle, a seven-hour outage, a 72-hour soak), and then ANet 0.4.0 with its push channel, standby hubs and peer links, measured with the same scenarios."
+msgstr "以设计规定的窗口（空闲一小时、停机七小时、长稳测试 72 小时）对 ``anet`` 协议栈进行实验室测量，随后以相同的场景测量带有推送通道、备用 Hub 与对等链路的 ANet 0.4.0。"
+
+msgid "The dual-stack topologies ``dual-cone``, ``dual-sym`` and ``dual-broken`` add IPv6 to the same hosts: global addresses from ``3fff::/20`` (the documentation prefix of RFC 9637, which is never routed), a ``/64`` for each home network behind its router, and on each router a stateful IPv6 firewall that admits only replies from the Internet, as home routers do. In ``dual-broken`` the routers drop all IPv6 that leaves the home networks, as on hosts whose IPv6 connectivity does not work. Two operations change the network while a scenario runs: an outage of one side, during which every packet on its uplink interface is dropped, and a black hole between the two peer sides that leaves the relay host reachable."
+msgstr "双栈拓扑 ``dual-cone``、``dual-sym`` 与 ``dual-broken`` 为同一批主机增加 IPv6：全局地址取自 ``3fff::/20``\\ （RFC 9637 规定的文档前缀，永不路由），路由器后的每个家庭网络各一个 ``/64``，每台路由器上配置有状态 IPv6 防火墙，与家用路由器一样只放行来自互联网的应答。在 ``dual-broken`` 中，路由器丢弃所有离开家庭网络的 IPv6 流量，模拟 IPv6 连通性失效的主机。场景运行期间有两种改变网络的操作：一侧断网（其上行链路接口上的每个数据包都被丢弃），以及在两个对端侧之间设置黑洞（中继主机仍可达）。"
+
+msgid "For the ``anet`` stack the links are also shaped in rate (``netbench lab up <topology> -rate 100mbit``): on each uplink a token bucket filter below netem lets packets leave at 100 Mbit/s after their delay, and a second one on the bridge port toward the uplink shapes the incoming direction, so every uplink carries at most 100 Mbit/s each way and a direct path has a round trip of 40 ms. After shaping, the laboratory measures what it built: for each side one TCP transfer of 16 MiB up to the relay host and one down, whose steady rate must lie between 85 % and 110 % of the configured rate, or the laboratory is removed again. The first check measured 95.6 to 100.3 Mbit/s on two public hosts and 98.0 to 99.3 Mbit/s behind two cone NATs; a TCP transfer of 16 MiB averaged about 85 Mbit/s with its slow start."
+msgstr "对于 ``anet`` 协议栈，链路还会限速（``netbench lab up <topology> -rate 100mbit``）：每条上行链路在 netem 之下挂接一个令牌桶过滤器，使数据包在延迟之后以 100 Mbit/s 发出；朝向该上行链路的网桥端口上另有一个令牌桶过滤器限制入方向，因此每条上行链路每个方向至多承载 100 Mbit/s，直连路径的往返时间为 40 ms。限速之后，实验室会测量其构建结果：每一侧向中继主机上传和下载各一次 16 MiB 的 TCP 传输，其稳态速率必须在配置速率的 85 % 至 110 % 之间，否则实验室会被拆除。首次检查在两台公网主机上测得 95.6 至 100.3 Mbit/s，在两个锥形 NAT 之后测得 98.0 至 99.3 Mbit/s；一次 16 MiB 的 TCP 传输包括慢启动在内平均约 85 Mbit/s。"
+
+msgid "For the ``anet`` stack, ``ANETHUB_SRC=<ANetHub checkout> ./bin/netbench build anet`` builds the bench peer together with ``anet`` and ``anet-hub`` (with the build tag ``netbench``, which from ANet 0.4.0 removes the waiting time before a node's first relay admission and is never used for releases), ``./bin/netbench build goiroh`` the go-iroh peer of the throughput baseline, and ``campaign-anet.sh`` runs the section :ref:`netbench-anet`; ``site/tables.py <directory> anet`` prints its tables."
+msgstr "对于 ``anet`` 协议栈，``ANETHUB_SRC=<ANetHub checkout> ./bin/netbench build anet`` 会同时构建基准对等程序以及 ``anet`` 与 ``anet-hub``\\ （带构建标签 ``netbench``，自 ANet 0.4.0 起它会取消节点首次中继准入前的等待时间，且从不用于发布版本），``./bin/netbench build goiroh`` 构建吞吐量基线所用的 go-iroh 对等程序，``campaign-anet.sh`` 运行 :ref:`netbench-anet` 一节的测量；``site/tables.py <directory> anet`` 输出其表格。"

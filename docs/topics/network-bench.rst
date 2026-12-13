@@ -839,9 +839,9 @@ runs).
 #. **Large messages are slow through the mailbox.** A message of 1 MiB
    between two cone NATs in the laboratory took 14 seconds from the request
    to the recipient's answer (0.6 Mbit/s), and one of 4 MiB on loopback 29
-   seconds (1.1 Mbit/s). The data travels base64 in the arguments of a
-   capability call; how much of the time the host's load caused, the
-   laboratory campaign will show.
+   seconds (1.1 Mbit/s). In these runs the data travelled base64 in the
+   arguments of a capability call; the bench now sends it as a binary
+   attachment, as ``peer-throughput`` below does.
 #. **No message was lost** in the short soak, through a hub restart, and
    memory grew by less than 1 MiB in each process. Slow leaks need the
    72-hour run.
