@@ -485,9 +485,12 @@ func (d *Daemon) startRelayLoop(hubURL string) {
 		d.relayStop()
 	}
 	loopCtx, cancel := context.WithCancel(d.ctx)
-	d.relayStop = cancel
+	done := make(chan struct{})
+	d.relayStop, d.relayDone = cancel, done
 	d.mu.Unlock()
-	d.goBackground(func() { d.receiveLoop(loopCtx, hubURL) })
+	if !d.goBackground(func() { defer close(done); d.receiveLoop(loopCtx, hubURL) }) {
+		close(done)
+	}
 }
 
 func (d *Daemon) relayLoop(ctx context.Context) {

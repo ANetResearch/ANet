@@ -264,6 +264,7 @@ type Daemon struct {
 	// nor lose one of the two (redteam F9).
 	cfgWrite  sync.Mutex
 	relayStop context.CancelFunc // cancels the currently-running relay poll loop, if any
+	relayDone chan struct{}      // closed when that loop's goroutine has returned (tests wait on it)
 	// poolHubs is the node's hub pool as this identity sees it while attached in place of the
 	// relay poll loop (hubpool_identity.go); nil otherwise.
 	poolHubs nodesvc.IdentityHubs
