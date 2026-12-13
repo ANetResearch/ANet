@@ -191,8 +191,8 @@ func TestDeliveryIsWhatProjectStates(t *testing.T) {
 	pending := []stored.OutboxMsg{{MsgID: "m3", Detail: a2ashape.DeliveryQueuedAtHub, Wait: "mailbox_full",
 		Delegation: true, Handed: true, HandedAt: handed, Exp: handed.Add(14 * 24 * time.Hour), Ordered: true}}
 	cases := map[string]stored.Source{
-		"pending": dlvSource(interactions.StateSubmitted, ownMsg(1, "m1", `{"anet.delivery":"confirmed"}`), peerMsg, ownMsg(3, "m3", "")),
-		"confirmed": dlvSource(interactions.StateWorking, ownMsg(1, "m1", `{"anet.delivery":"confirmed","anet.delivery_detail":"x"}`)),
+		"pending":     dlvSource(interactions.StateSubmitted, ownMsg(1, "m1", `{"anet.delivery":"confirmed"}`), peerMsg, ownMsg(3, "m3", "")),
+		"confirmed":   dlvSource(interactions.StateWorking, ownMsg(1, "m1", `{"anet.delivery":"confirmed","anet.delivery_detail":"x"}`)),
 		"unconfirmed": dlvSource(interactions.StateFailed, ownMsg(1, "m1", `{"anet.delivery":"unconfirmed","anet.delivery_detail":"sent"}`)),
 		"peer only":   dlvSource(interactions.StateWorking, peerMsg),
 		"none":        dlvSource(interactions.StateSubmitted),
