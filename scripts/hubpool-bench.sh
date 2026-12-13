@@ -81,7 +81,9 @@ idle_one(){
   rm -rf "$d"; mkdir -p "$d/hub" "$d/home" "$d/xdg"
   hp=$(free_port); tp=$(free_port)
   local tapurl="http://127.0.0.1:$tp"
-  "$BIN/anet-hub" -addr "127.0.0.1:$hp" -data "$d/hub" -public-url "$tapurl" >"$d/hub.log" 2>&1 </dev/null &
+  # Every identity joins from the same address: the per-address /register bucket must hold them all.
+  "$BIN/anet-hub" -addr "127.0.0.1:$hp" -data "$d/hub" -public-url "$tapurl" -register-burst $((2 * n + 4)) \
+    >"$d/hub.log" 2>&1 </dev/null &
   hub_pid=$!
   python3 "$SCRIPTS/hubpool/counttap.py" --listen "127.0.0.1:$tp" --upstream "127.0.0.1:$hp" --stats "$d/tap.json" \
     >"$d/tap.log" 2>&1 </dev/null &
@@ -105,12 +107,12 @@ idle_one(){
     an --id "$name" hub-register "$tapurl" --name "idle $i" --passphrase-later >"$d/reg-$i.log" 2>&1 \
       || { stop_all; die "hub-register $name failed: $(tail -3 "$d/reg-$i.log")"; }
   done
-  # Every identity up over push.
+  # Every identity registered, and its home hub up over push.
   for ((t0 = 0; t0 < 240; t0++)); do
     ok=0
     for ((i = 1; i <= n; i++)); do
       name=default; [ "$i" -gt 1 ] && name=id$i
-      [ "$(an --id "$name" status --json | jq_py '[h for h in d.get("hubs",[]) if h.get("role")=="home"][0]["transport"]+" "+[h for h in d.get("hubs",[]) if h.get("role")=="home"][0]["state"]')" = "push up" ] && ok=$((ok + 1))
+      [ "$(an --id "$name" status --json | jq_py 'd["hub"]["state"]+" "+[h for h in d.get("hubs",[]) if h.get("role")=="home"][0]["transport"]+" "+[h for h in d.get("hubs",[]) if h.get("role")=="home"][0]["state"]')" = "registered push up" ] && ok=$((ok + 1))
     done
     [ "$ok" = "$n" ] && break
     sleep 0.5
@@ -131,7 +133,7 @@ out = {"target": "idle-hub", "identities": n, "seconds": dur,
        "http_requests_per_hour": round((b["requests"] - a["requests"]) * h, 1),
        "routes": routes,
        "connections_opened": b["connections"] - a["connections"],
-       "websockets_open": b["websockets"],
+       "websockets_opened": b["websockets"],
        "bytes_per_hour_up": round((b["bytes_up"] - a["bytes_up"]) * h),
        "bytes_per_hour_down": round((b["bytes_down"] - a["bytes_down"]) * h),
        "ws_bytes_per_hour_up": round((b["ws_bytes_up"] - a["ws_bytes_up"]) * h),
