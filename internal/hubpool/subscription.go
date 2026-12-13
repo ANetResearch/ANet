@@ -20,6 +20,8 @@ type subscription struct {
 	h    *hub
 	m    *member
 	role string
+	// pinRefused: the identity's join pin differs from the hub's (logged once, review L-4).
+	pinRefused bool
 
 	mu        sync.Mutex
 	loaded    bool

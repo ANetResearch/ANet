@@ -453,7 +453,7 @@ func (c *pushConn) sendSub(cs *connSub) {
 	}
 	cs.s.load(c.hubAID)
 	sig, err := cs.s.m.id.Sign(nodesvc.SignRequest{Action: relayauth.ActionPush, HubAID: c.hubAID,
-		Method: http.MethodGet, PathAndQuery: PushPath, Body: body})
+		Method: http.MethodGet, PathAndQuery: PushPath, Body: body, HubURL: c.h.key, RosterPinned: c.h.inRoster()})
 	if err != nil || sig.AID != cs.aid || !c.h.p.noteTS(cs.aid, c.hubAID, sig.TS) {
 		c.subFailed(cs, "", 0)
 		return

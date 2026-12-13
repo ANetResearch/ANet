@@ -479,3 +479,44 @@ func TestPoolIdentitySignsLikeTheHubClient(t *testing.T) {
 		}
 	}
 }
+
+// Review L-5: with a notice too old, only the poll, its ack and the push subscription are signed,
+// each as itself (action, method and path together). Review L-4: a request for the home hub under
+// another AID than the identity pinned is refused unless the roster pins it.
+func TestPoolSignGateAndPin(t *testing.T) {
+	srv := newFakeHub(t)
+	d := newPlainTestDaemon(t, srv.URL, false)
+	pi := &poolIdentity{d: d}
+	hubAID := fakeHubAt(t, srv.URL).self.AID()
+	if _, _, err := d.hubIdentity(context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	d.setIdentityGate(func() GateState { return GateState{false, IdentityNoticeStale, reasonNoticeStale} })
+	for _, c := range []struct {
+		action, method, path string
+		ok                   bool
+	}{
+		{relayauth.ActionPoll, "POST", hubapi.RelayPollPath, true},
+		{relayauth.ActionAck, "POST", hubapi.RelayAckPath, true},
+		{relayauth.ActionPush, "GET", hubapi.PushPath, true},
+		{relayauth.ActionStandby, "POST", hubapi.RelayPollPath, false},
+		{relayauth.ActionPoll, "GET", hubapi.PushPath, false},
+		{relayauth.ActionPush, "POST", hubapi.PushPath, false},
+		{relayauth.ActionKeys, "POST", "/agents/x/keys", false},
+	} {
+		_, err := pi.Sign(nodesvc.SignRequest{Action: c.action, HubAID: hubAID, Method: c.method, PathAndQuery: c.path})
+		if (err == nil) != c.ok {
+			t.Errorf("%s %s %s with the gate in notice_stale: %v", c.action, c.method, c.path, err)
+		}
+	}
+	holdGateOpen(d)
+	other := testAIDs(t, 1)[0]
+	req := nodesvc.SignRequest{Action: relayauth.ActionPoll, HubAID: other, Method: "POST", PathAndQuery: hubapi.RelayPollPath, HubURL: srv.URL}
+	if _, err := pi.Sign(req); err == nil {
+		t.Fatal("signed for the home hub under an AID this identity did not pin")
+	}
+	req.RosterPinned = true
+	if _, err := pi.Sign(req); err != nil {
+		t.Fatalf("the roster's pin was refused: %v", err)
+	}
+}

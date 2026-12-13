@@ -343,3 +343,50 @@ func TestDetachSpreadsWatchesBeforeUnsub(t *testing.T) {
 		t.Fatalf("the watches closed within %s: not spread", last.Sub(first))
 	}
 }
+
+// Review L-4: at a hub outside the roster, an identity whose join pin differs from the hub's pin
+// is not subscribed and signs nothing there. Review L-6: a pin change under an open connection
+// ends it and subscribes again under the new AID.
+func TestPinConflictsAndPinChange(t *testing.T) {
+	h := newTestHub(t)
+	a := newFakeID(t, "default", h.url, h.HubAID())
+	h.Register(a.c.KEL())
+	other, _ := identitytest.Hub()
+	b := newFakeID(t, "beta", h.url, other.AID())
+	h.Register(b.c.KEL())
+	p := startPool(t, Options{}, true)
+	attach(t, p, a)
+	eventually(t, "a subscribed", func() bool { return h.Ch.Subscribed(a.AID()) })
+	attach(t, p, b)
+	time.Sleep(200 * time.Millisecond)
+	if h.Ch.Subscribed(b.AID()) {
+		t.Fatal("an identity with another join pin was subscribed")
+	}
+	b.mu.Lock()
+	signs := append([]string(nil), b.signs...)
+	b.mu.Unlock()
+	if len(signs) != 0 {
+		t.Fatalf("the identity with another pin signed %v", signs)
+	}
+	// L-6: the hub's pin changes (as a roster change would): the connection ends and the
+	// subscription starts again.
+	p.Detach("beta")
+	hb := p.hubByKey(mustKey(t, h.url))
+	subs := h.Ch.Count(func(c *hubChannels) int { return c.Subs })
+	hb.mu.Lock()
+	hb.aid = other.AID() // the pin the connection was "made" under
+	hb.mu.Unlock()
+	hb.refreshPin() // back to the identity's pin: a change
+	eventually(t, "a new subscription after the pin change", func() bool {
+		return h.Ch.Count(func(c *hubChannels) int { return c.Subs }) > subs
+	})
+}
+
+func mustKey(t *testing.T, u string) string {
+	t.Helper()
+	k, err := hubKey(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}

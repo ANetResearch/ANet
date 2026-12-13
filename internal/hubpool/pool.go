@@ -134,6 +134,18 @@ func (p *Pool) Start(ctx context.Context, cfg nodesvc.HubPoolConfig) error {
 	p.ctx, p.cancel = context.WithCancel(ctx)
 	p.detachCtx, p.detachCancel = context.WithCancel(context.Background())
 	p.httpc = newClients(p.opts.RootCAs, cfg.UserAgent, p.opts.DialContext)
+	p.httpc.rosterPinned = func(base string) bool {
+		k, err := hubKey(base)
+		if err != nil {
+			return false
+		}
+		if rs := p.rosterState(); rs != nil {
+			if r := rs.current(); r != nil {
+				return r.entryByKey(k) != nil
+			}
+		}
+		return false
+	}
 	p.mu.Unlock()
 	rs, err := loadRosterState(p, cfg.Dir)
 	if err != nil {

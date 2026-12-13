@@ -127,10 +127,21 @@ func (p *poolIdentity) Sign(req nodesvc.SignRequest) (nodesvc.Signature, error) 
 	if req.HubAID == "" {
 		return nodesvc.Signature{}, errors.New("anet: no pinned hub AID to sign for")
 	}
+	if req.HubURL != "" && sameHub(req.HubURL, d.config().HubURL) {
+		// The home hub: only the AID this identity pinned at join, unless the roster pins
+		// another for a roster hub (the pool says so with RosterPinned) (review L-4).
+		if pin := d.knownHubAID(req.HubURL); pin != "" && pin != req.HubAID && !req.RosterPinned {
+			return nodesvc.Signature{}, errors.New("anet: the pool asked to sign for another hub AID than this identity pinned for its home hub")
+		}
+	}
 	if g := d.identityGate(); !g.Open {
+		// With a notice too old, only the requests whose answers bring a fresh notice: the
+		// poll, its ack and the push subscription, each as itself (KEL D-1; review L-5).
 		path, _, _ := strings.Cut(req.PathAndQuery, "?")
 		passes := g.State == IdentityNoticeStale &&
-			(path == hubapi.RelayPollPath || path == hubapi.RelayAckPath || path == hubapi.PushPath)
+			(req.Action == relayauth.ActionPoll && req.Method == http.MethodPost && path == hubapi.RelayPollPath ||
+				req.Action == relayauth.ActionAck && req.Method == http.MethodPost && path == hubapi.RelayAckPath ||
+				req.Action == relayauth.ActionPush && req.Method == http.MethodGet && path == hubapi.PushPath)
 		if !passes {
 			return nodesvc.Signature{}, &gateClosedError{state: g.State}
 		}

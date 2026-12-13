@@ -22,7 +22,7 @@ type member struct {
 	name, aid        string
 	homeKey, homeAID string
 	view             *identityView
-	leaving          bool // Detach is closing its watches (under the pool's lock)
+	leaving          bool            // Detach is closing its watches (under the pool's lock)
 	ctx              context.Context // the identity's context: its owner, its lifetime
 	cancel           context.CancelFunc
 

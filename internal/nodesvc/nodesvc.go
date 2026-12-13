@@ -51,6 +51,11 @@ type SignRequest struct {
 	Method       string
 	PathAndQuery string
 	Body         []byte
+	// HubURL is the hub's API URL ("" when the caller does not say), and RosterPinned whether
+	// HubAID is the roster's entry for it: the identity refuses to sign for its home hub under
+	// another AID than it pinned at join unless the roster pins it (review L-4).
+	HubURL       string
+	RosterPinned bool
 }
 
 // Signature is an identity's answer to a SignRequest: the values of the X-ANet-AID, X-ANet-TS,

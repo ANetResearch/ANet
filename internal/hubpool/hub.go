@@ -104,12 +104,36 @@ func (h *hub) refreshPin() {
 	urls := h.p.pushURLsFor(h.key)
 	h.mu.Lock()
 	changed := aid != h.aid
+	old := h.aid
 	h.aid = aid
+	var conn *pushConn
+	if changed && old != "" {
+		// The hub's AID changed under an open connection (a roster change): the connection,
+		// signed for the old AID, ends, and every subscription starts again with the cursors,
+		// drained rounds and revocation lookups of the new AID (review L-6).
+		for name, s := range h.subs {
+			h.subs[name] = newSubscription(h, s.m, s.role)
+		}
+		conn = h.conn
+	}
 	h.mu.Unlock()
+	if conn != nil {
+		conn.cancel()
+	}
 	h.setURLs(urls)
 	if changed {
 		h.poke()
 	}
+}
+
+// inRoster reports whether the hub is a roster hub (its AID pinned by the roster).
+func (h *hub) inRoster() bool {
+	if rs := h.p.rosterState(); rs != nil {
+		if r := rs.current(); r != nil {
+			return r.entryByKey(h.key) != nil
+		}
+	}
+	return false
 }
 
 func (h *hub) setURLs(urls []string) {
@@ -156,10 +180,21 @@ func (h *hub) setMembers(names map[string]string, members map[string]*member) {
 
 // subsSnapshot are the subscriptions, ordered by identity name.
 func (h *hub) subsSnapshot() []*subscription {
+	roster := h.inRoster()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]*subscription, 0, len(h.subs))
 	for _, s := range h.subs {
+		if !roster && s.role == roleHome && s.m.homeAID != "" && h.aid != "" && s.m.homeAID != h.aid {
+			// A hub outside the roster pinned at join by another identity as another AID: this
+			// identity signs nothing for an AID it did not pin (review L-4).
+			if !s.pinRefused {
+				s.pinRefused = true
+				h.p.cnt.inc(cntHubAIDMismatch)
+				h.p.logf("hubpool: %s: %s was pinned as another hub by another identity of this node; this identity is not subscribed there", s.m.name, hostOf(h.key))
+			}
+			continue
+		}
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].m.name < out[j].m.name })

@@ -59,6 +59,8 @@ func answerLimit(route string) int64 {
 // clients are the pool's HTTP clients: per side, one for ordinary requests and one for WebSocket
 // upgrades (HTTP/1.1 only), the two of a side sharing its TLS session cache.
 type clients struct {
+	// rosterPinned reports whether the hub at an API URL is a roster hub (the pool sets it).
+	rosterPinned         func(base string) bool
 	signedHTTP, anonHTTP *http.Client
 	signedWS, anonWS     *http.Client
 	userAgent            string
@@ -279,7 +281,8 @@ func (c *clients) signedRaw(ctx context.Context, id nodesvc.HubIdentity, base, h
 		return reply{}, err
 	}
 	for attempt := 0; ; attempt++ {
-		sig, err := id.Sign(nodesvc.SignRequest{Action: action, HubAID: hubAID, Method: method, PathAndQuery: u.RequestURI(), Body: raw})
+		sig, err := id.Sign(nodesvc.SignRequest{Action: action, HubAID: hubAID, Method: method, PathAndQuery: u.RequestURI(), Body: raw,
+			HubURL: base, RosterPinned: c.rosterPinned != nil && c.rosterPinned(base)})
 		if err != nil {
 			return reply{}, err
 		}
