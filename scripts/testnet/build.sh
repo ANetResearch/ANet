@@ -8,7 +8,7 @@
 #                                                        另出 anet-min、anet-shell 两个变体
 #   bash scripts/testnet/build.sh --arch arm64 -o DIR    指定架构 / 输出目录
 #
-# 产物:<输出目录>/linux-<arch>/{anet, anet-<变体>…, anet-hub, anet-hub-admin, anetpeer, anetfixture,
+# 产物:<输出目录>/linux-<arch>/{anet, anet-<变体>…, anet-hub, anet-hub-admin, anetfixture,
 # a2aprobe 与 a2ashape-hermes.test(scripts/joint-a2a.sh 用;ANet/tools/a2aprobe 存在时),
 # anet-official(ANet/cmd/anet-official 存在时), SHA256SUMS, MANIFEST}。默认输出目录见 topology.env
 # 的 TESTNET_BUILD_DIR(空 = 工作区根下的 .testnet-build)。
@@ -69,7 +69,6 @@ main(){
     for v in "${variants[@]}"; do
       go_build "$anet_root" ./cmd/anet          "$dir/anet-${v%%=*}"   "$arch" "${v#*=}"   anet
     done
-    go_build "$anet_root" ./tools/anetpeer      "$dir/anetpeer"        "$arch" ""          plain
     go_build "$anet_root" ./tools/anetfixture   "$dir/anetfixture"     "$arch" ""          plain
     if [ -d "$anet_root/tools/a2aprobe" ]; then
       # joint-a2a.sh: the a2a-go client, and the Hermes contract as a test binary (hosts have no go).
